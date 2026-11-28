@@ -3279,7 +3279,7 @@ pub(super) mod tests {
             let (member, early_agent, late_agent) =
                 (Keys::generate(), Keys::generate(), Keys::generate());
             for key in [&member, &early_agent, &late_agent] {
-                state
+                let membership = state
                     .db
                     .add_relay_member(
                         community,
@@ -3290,6 +3290,7 @@ pub(super) mod tests {
                     )
                     .await
                     .expect("add member");
+                assert!(membership.outcome, "fixture membership was inserted");
             }
             let auth_tag = |agent: &Keys| {
                 let tag = buzz_sdk::nip_oa::compute_auth_tag(&member, &agent.public_key(), "")
@@ -3390,7 +3391,7 @@ pub(super) mod tests {
                     current.snapshot.expect("republished roster").event.id,
                     roster_id
                 );
-                state
+                let membership = state
                     .db
                     .add_relay_member(
                         community,
@@ -3401,6 +3402,7 @@ pub(super) mod tests {
                     )
                     .await
                     .expect("re-admit member");
+                assert!(membership.outcome, "fixture membership was restored");
                 surviving.push(connect(member.clone(), None).await);
             }
 
