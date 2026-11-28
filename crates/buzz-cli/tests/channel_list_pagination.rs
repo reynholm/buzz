@@ -179,7 +179,8 @@ async fn filtered_member_list_pages_past_ten_thousand_same_second_memberships() 
         .collect();
     assert_eq!(ids, [channel_id(10_000), channel_id(11_000)]);
     assert_eq!(filters.len(), 46);
-    for (index, pair) in filters.chunks_exact(2).enumerate() {
+    let (pairs, _) = filters.as_chunks::<2>();
+    for (index, pair) in pairs.iter().enumerate() {
         assert_eq!(pair[0]["kinds"], json!([39002]));
         assert_eq!(pair[1]["kinds"], json!([39000]));
         if index > 0 {

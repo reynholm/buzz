@@ -268,7 +268,7 @@ struct SearchChannel<'a> {
 /// Whether `channels list` prints the event with its selected filters.
 fn is_listed(event: &serde_json::Value, visibility: Option<&str>, exclude_archived: bool) -> bool {
     let tags = event.get("tags").and_then(|tags| tags.as_array());
-    let tags = tags.into_iter().flatten().filter_map(|tag| tag.as_array());
+    let mut tags = tags.into_iter().flatten().filter_map(|tag| tag.as_array());
     if let Some(visibility) = visibility {
         let marker = if visibility == "open" {
             "public"
@@ -284,8 +284,7 @@ fn is_listed(event: &serde_json::Value, visibility: Option<&str>, exclude_archiv
     }
     !exclude_archived
         || !tags
-            .filter(|tag| tag.first().and_then(|key| key.as_str()) == Some("archived"))
-            .last()
+            .rfind(|tag| tag.first().and_then(|key| key.as_str()) == Some("archived"))
             .and_then(|tag| tag.get(1))
             .is_some_and(|value| value.as_str() == Some("true"))
 }
