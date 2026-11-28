@@ -200,6 +200,9 @@ impl DbError {
             E::NotFound(_) | E::ChannelNotFound(_) | E::MemberNotFound(_) => "not_found",
             E::AccessDenied(_) => "access_denied",
             E::NipFiBindingRequired => "nip_fi_binding_required",
+            // Preserve the classification from the deferred SQL check while
+            // the two enforcement paths coexist.
+            E::CreatedAtFloorRejected => "database:23514",
             _ => "other",
         };
         kind.to_owned()
