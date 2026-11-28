@@ -1,5 +1,5 @@
-//! Recovery regressions use the production writer constructor and its commit-time floor.
-//! A separate unguarded fixture pool is used only to seed events accepted before the outage.
+//! Recovery regressions use the production writer and its timestamp floor.
+//! Historical acceptance is seeded directly in each test's isolated database.
 use super::*;
 use buzz_core::managed_delivery::ReportStamp;
 use buzz_db::channel::{ChannelType, ChannelVisibility};
@@ -89,7 +89,7 @@ async fn old_report_recovery(already_accepted: bool, deleted: bool, recovery_kin
             .sign_with_keys(&author)
             .unwrap();
         if already_accepted {
-            seed_previously_accepted_event(&state, &tracer, &tenant, event.clone(), auth()).await;
+            seed_historical_report(&state, &tenant, channel, &event).await;
         }
         if !already_accepted {
             let rejected =
@@ -100,10 +100,7 @@ async fn old_report_recovery(already_accepted: bool, deleted: bool, recovery_kin
             let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM managed_deliveries WHERE community_id=$1 AND author=$2 AND delivery_key=$3")
                 .bind(community.as_uuid()).bind(author.public_key().to_bytes().as_slice())
                 .bind(Uuid::parse_str(&key).unwrap()).fetch_one(&pool).await.unwrap();
-            assert_eq!(
-                count, 0,
-                "deferred floor failure must roll back canonical binding"
-            );
+            assert_eq!(count, 0, "floor failure must roll back canonical binding");
         }
         if deleted {
             sqlx::query("UPDATE events SET deleted_at=now() WHERE community_id=$1 AND id=$2")
@@ -240,32 +237,60 @@ async fn authenticated_http_state() -> Arc<crate::state::AppState> {
     Arc::new(state)
 }
 
-// Historical setup models an already-committed report, not a recovery write.
-// Never use this unarmed pool for the operation under test.
-async fn seed_previously_accepted_event(
+// Seed a report already present when recovery starts. Use a separate fixture
+// connection without the legacy floor GUC so the production writer remains armed.
+async fn seed_historical_report(
     production: &crate::state::AppState,
-    tracer: &Arc<dyn buzz_conformance::Tracer>,
     tenant: &TenantContext,
-    event: nostr::Event,
-    auth: IngestAuth,
-) {
-    let db_url = &production.config.database_url;
-    let historical_pool = sqlx::PgPool::connect(db_url).await.unwrap();
-    let historical_state = build_canvas_ingest_state(db_url, &historical_pool).await;
-    ingest_event_inner(&historical_state, tracer, tenant, event.clone(), auth)
+    channel: Uuid,
+    event: &nostr::Event,
+) -> chrono::DateTime<Utc> {
+    let community = tenant.community();
+    let historical_pool = sqlx::PgPool::connect(&production.config.database_url)
         .await
         .unwrap();
-    // Simulate an event accepted before deployment of the canonical-key ledger.
-    sqlx::query(
-        "DELETE FROM managed_deliveries WHERE community_id=$1 AND author=$2 AND delivery_key=$3",
+    let received_at = sqlx::query_scalar(
+        "INSERT INTO events (community_id, id, pubkey, created_at, kind, tags, content, sig, channel_id, d_tag) \
+         VALUES ($1,$2,$3,to_timestamp($4),$5,$6,$7,$8,$9,$10) RETURNING received_at",
     )
-    .bind(tenant.community().as_uuid())
-    .bind(event.pubkey.to_bytes().as_slice())
-    .bind(buzz_core::managed_delivery::delivery_key(&event).unwrap())
-    .execute(&historical_pool)
+    .bind(community.as_uuid())
+    .bind(event.id.as_bytes().as_slice())
+    .bind(event.pubkey.as_bytes().as_slice())
+    .bind(event.created_at.as_secs() as f64)
+    .bind(i32::from(event.kind.as_u16()))
+    .bind(serde_json::to_value(&event.tags).unwrap())
+    .bind(&event.content)
+    .bind(event.sig.serialize().as_slice())
+    .bind(channel)
+    .bind(buzz_db::event::extract_d_tag(event))
+    .fetch_one(&historical_pool)
     .await
-    .unwrap();
+    .expect("seed signed historical report");
     historical_pool.close().await;
+
+    if let Some(meta) = resolve_nip10_thread_meta(community, event, channel, production)
+        .await
+        .expect("resolve historical thread")
+    {
+        let meta = meta.as_params();
+        production
+            .db
+            .insert_thread_metadata(
+                community,
+                meta.event_id,
+                meta.event_created_at,
+                meta.channel_id,
+                meta.parent_event_id,
+                meta.parent_event_created_at,
+                meta.root_event_id,
+                meta.root_event_created_at,
+                meta.depth,
+                meta.broadcast,
+            )
+            .await
+            .expect("seed historical thread metadata");
+    }
+    received_at
 }
 
 #[tokio::test]
@@ -351,7 +376,7 @@ async fn managed_old_report_still_enforces_signature_route_membership_and_archiv
     )
     .await
     .is_err());
-    seed_previously_accepted_event(&state, &tracer, &tenant, event.clone(), auth(&author)).await;
+    seed_historical_report(&state, &tenant, channel, &event).await;
     state
         .db
         .add_member(
@@ -505,18 +530,7 @@ async fn old_journal_recovery(already_accepted: bool, accepted_candidate: bool, 
             .sign_with_keys(&author)
             .unwrap();
         if already_accepted {
-            seed_previously_accepted_event(
-                &state,
-                &tracer,
-                &tenant,
-                event.clone(),
-                IngestAuth::Http {
-                    pubkey: author.public_key(),
-                    scopes: vec![Scope::MessagesWrite],
-                    auth_method: HttpAuthMethod::Nip98,
-                },
-            )
-            .await;
+            seed_historical_report(&state, &tenant, channel, &event).await;
         }
         let aged_candidate = EventBuilder::new(event.kind, &event.content)
             .tags(event.tags.clone())
@@ -525,25 +539,21 @@ async fn old_journal_recovery(already_accepted: bool, accepted_candidate: bool, 
             .sign_with_keys(&author)
             .unwrap();
         if accepted_candidate {
-            let historical_pool = sqlx::PgPool::connect(&state.config.database_url)
-                .await
-                .unwrap();
-            let historical_state =
-                build_canvas_ingest_state(&state.config.database_url, &historical_pool).await;
-            ingest_event_inner(
-                &historical_state,
-                &tracer,
-                &tenant,
-                aged_candidate.clone(),
-                IngestAuth::Http {
-                    pubkey: author.public_key(),
-                    scopes: vec![Scope::MessagesWrite],
-                    auth_method: HttpAuthMethod::Nip98,
-                },
+            let received_at =
+                seed_historical_report(&state, &tenant, channel, &aged_candidate).await;
+            sqlx::query(
+                "INSERT INTO managed_deliveries (community_id, author, delivery_key, channel_id, event, received_at) \
+                 VALUES ($1,$2,$3,$4,$5,$6)",
             )
+            .bind(community.as_uuid())
+            .bind(author.public_key().as_bytes().as_slice())
+            .bind(Uuid::parse_str(&key).unwrap())
+            .bind(channel)
+            .bind(serde_json::to_value(&aged_candidate).unwrap())
+            .bind(received_at)
+            .execute(state.db.pool())
             .await
-            .unwrap();
-            historical_pool.close().await;
+            .expect("seed the candidate committed before its acknowledgement was lost");
         }
         let id = hex::encode(Sha256::digest(
             serde_json::to_vec(&(&relay, &signer, &key)).unwrap(),
@@ -1183,7 +1193,7 @@ async fn managed_retry_ignores_cached_authority(restriction: &str) {
             .sign_with_keys(&agent)
             .unwrap();
         let tracer: Arc<dyn buzz_conformance::Tracer> = Arc::new(VecTracer::default());
-        seed_previously_accepted_event(&state, &tracer, &tenant, original.clone(), auth()).await;
+        seed_historical_report(&state, &tenant, channel, &original).await;
         // Confirm the ordinary fast path has a warm allowed restriction.
         state
             .restriction_state_cached(community, agent.public_key().as_bytes())

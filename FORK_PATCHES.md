@@ -3193,6 +3193,70 @@ New module: `false`.
 
 - Verify: `just ci`
 
+## `crates/buzz-db/src/store/event_deletion/postgres_tests.rs`
+
+Verify the application timestamp floor during the mixed-version rollout while preserving canonical managed delivery and push follow-ups
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db`
+
+## `crates/buzz-db/src/store/event_floor_postgres_tests.rs`
+
+Verify the application timestamp floor during the mixed-version rollout while preserving canonical managed delivery and push follow-ups
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-db`
+
+## `crates/buzz-db/src/store/event_hydration/postgres_tests.rs`
+
+Verify the application timestamp floor during the mixed-version rollout while preserving canonical managed delivery and push follow-ups
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db`
+
+## `crates/buzz-db/src/store/personal_read/participation_postgres_tests.rs`
+
+Verify the application timestamp floor during the mixed-version rollout while preserving canonical managed delivery and push follow-ups
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db`
+
+## `crates/buzz-db/src/store/personal_read/postgres_tests.rs`
+
+Verify the application timestamp floor during the mixed-version rollout while preserving canonical managed delivery and push follow-ups
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db`
+
+## `crates/buzz-db/src/store/personal_read/threads_postgres_tests.rs`
+
+Verify the application timestamp floor during the mixed-version rollout while preserving canonical managed delivery and push follow-ups
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db`
+
+## `crates/buzz-db/src/test_support/recent_pass_tests.rs`
+
+Verify the application timestamp floor during the mixed-version rollout while preserving canonical managed delivery and push follow-ups
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db`
+
+## `scripts/seed-admin-dashboard.sh`
+
+Verify the application timestamp floor during the mixed-version rollout while preserving canonical managed delivery and push follow-ups
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db`
+
 ## `crates/buzz-db/src/runtime/tests.rs`
 
 Integrate existing reynholm/buzz main 33f54de2 without retiring fork patches
