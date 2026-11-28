@@ -11789,6 +11789,70 @@ New module: `false`.
 
 - Verify: `just ci`
 
+## `crates/buzz-db/src/store/admission_postgres_tests.rs`
+
+Check tenant and parent references in admitted transactions before the foreign-key retirement phase
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-db/src/store/product_feedback.rs`
+
+Check tenant and parent references in admitted transactions before the foreign-key retirement phase
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-db/src/store/reference_check.rs`
+
+Check tenant and parent references in admitted transactions before the foreign-key retirement phase
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-db/src/store/reference_check_postgres_tests.rs`
+
+Check tenant and parent references in admitted transactions before the foreign-key retirement phase
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-db/src/store/relay_invite.rs`
+
+Check tenant and parent references in admitted transactions before the foreign-key retirement phase
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-db/src/store/relay_invite/claim_owner.rs`
+
+Check tenant and parent references in admitted transactions before the foreign-key retirement phase
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-db/src/store/workflow/deletion_tests.rs`
+
+Check tenant and parent references in admitted transactions before the foreign-key retirement phase
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-db/src/store/workflow/reference_tests.rs`
+
+Check tenant and parent references in admitted transactions before the foreign-key retirement phase
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
 ## `crates/buzz-db/src/store/workflow/deletion.rs`
 
 Track partial upstream replay from group A step 62 (359839f70).
@@ -14831,3 +14895,11 @@ Exercise the shared Mobile relay error formatter
 New module: `true`.
 
 - Verify: `cd mobile && flutter test`
+
+## `docs/nips/NIP-FI.md`
+
+Document community roster removal for agents with a recorded owner
+
+New module: `false`.
+
+- Verify: `python3 scripts/fork/sync.py validate`
