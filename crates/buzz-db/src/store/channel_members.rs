@@ -521,6 +521,12 @@ impl LockedMemberSnapshot {
         }
         let tags = serde_json::to_value(&event.tags)?;
         validate_channel_roster_snapshot(&mut self.tx, channel_id, &tags).await?;
+        crate::replica_fence::guard_event_created_at_floor(
+            &mut self.tx,
+            created_at,
+            Some(channel_id),
+        )
+        .await?;
         sqlx::query(superseded_with_mentions_sql!(
             "UPDATE events SET deleted_at = NOW() WHERE community_id = $1 AND kind = $2 AND pubkey = $3 AND channel_id = $4 AND deleted_at IS NULL"
         ))
@@ -2963,6 +2969,7 @@ mod postgres_tests {
                     join_role: join_role.map(str::to_string),
                     ..Default::default()
                 },
+                &owner,
             )
             .await
             .expect("flag channel");
@@ -4180,6 +4187,7 @@ mod postgres_tests {
                 join_role: Some("guest".into()),
                 ..Default::default()
             },
+            &owner,
         )
         .await
         .expect("make announce channel");
@@ -4331,6 +4339,7 @@ mod postgres_tests {
         let update = tokio::spawn({
             let pool = pool.clone();
             let channel_id = channel.id;
+            let owner = owner.clone();
             async move {
                 crate::channel::update_channel(
                     &pool,
@@ -4340,6 +4349,7 @@ mod postgres_tests {
                         join_role: Some("member".into()),
                         ..Default::default()
                     },
+                    &owner,
                 )
                 .await
             }
@@ -4619,6 +4629,7 @@ mod postgres_tests {
         let update = tokio::spawn({
             let pool = pool.clone();
             let channel_id = channel.id;
+            let owner = owner.clone();
             async move {
                 let updates = crate::channel::ChannelUpdate {
                     join_role: Some("guest".into()),
@@ -4626,7 +4637,10 @@ mod postgres_tests {
                 };
                 match writer {
                     SettingsWriter::UpdateChannel => {
-                        crate::channel::update_channel(&pool, community, channel_id, updates).await
+                        crate::channel::update_channel(
+                            &pool, community, channel_id, updates, &owner,
+                        )
+                        .await
                     }
                     SettingsWriter::Kind9002 => {
                         let edit_event = nostr::EventBuilder::new(nostr::Kind::Custom(9002), "")
@@ -5770,6 +5784,7 @@ mod postgres_tests {
                 visibility: Some("private".into()),
                 ..Default::default()
             },
+            &other_owner,
         )
         .await
         .expect("make the channel private");

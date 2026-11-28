@@ -2688,6 +2688,30 @@ New module: `false`.
 
 - Verify: `just ci`
 
+## `scripts/ci-runtime-selection.mjs`
+
+Keep mobile native and image workflow selection aligned with the fork CI
+
+New module: `false`.
+
+- Verify: `node --test scripts/ci-selection.test.mjs`
+
+## `scripts/ci-selection.test.mjs`
+
+Keep mobile native and image workflow selection aligned with the fork CI
+
+New module: `false`.
+
+- Verify: `node --test scripts/ci-selection.test.mjs`
+
+## `scripts/push-gateway-image-inputs-changed.sh`
+
+Keep mobile native and image workflow selection aligned with the fork CI
+
+New module: `true`.
+
+- Verify: `node --test scripts/ci-selection.test.mjs`
+
 ## `.github/workflows/codex-security-review.yml`
 
 Integrate existing reynholm/buzz main 33f54de2 without retiring fork patches
@@ -3169,6 +3193,70 @@ New module: `false`.
 
 - Verify: `just ci`
 
+## `crates/buzz-db/src/store/event_deletion/postgres_tests.rs`
+
+Verify the application timestamp floor during the mixed-version rollout while preserving canonical managed delivery and push follow-ups
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db`
+
+## `crates/buzz-db/src/store/event_floor_postgres_tests.rs`
+
+Verify the application timestamp floor during the mixed-version rollout while preserving canonical managed delivery and push follow-ups
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-db`
+
+## `crates/buzz-db/src/store/event_hydration/postgres_tests.rs`
+
+Verify the application timestamp floor during the mixed-version rollout while preserving canonical managed delivery and push follow-ups
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db`
+
+## `crates/buzz-db/src/store/personal_read/participation_postgres_tests.rs`
+
+Verify the application timestamp floor during the mixed-version rollout while preserving canonical managed delivery and push follow-ups
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db`
+
+## `crates/buzz-db/src/store/personal_read/postgres_tests.rs`
+
+Verify the application timestamp floor during the mixed-version rollout while preserving canonical managed delivery and push follow-ups
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db`
+
+## `crates/buzz-db/src/store/personal_read/threads_postgres_tests.rs`
+
+Verify the application timestamp floor during the mixed-version rollout while preserving canonical managed delivery and push follow-ups
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db`
+
+## `crates/buzz-db/src/test_support/recent_pass_tests.rs`
+
+Verify the application timestamp floor during the mixed-version rollout while preserving canonical managed delivery and push follow-ups
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db`
+
+## `scripts/seed-admin-dashboard.sh`
+
+Verify the application timestamp floor during the mixed-version rollout while preserving canonical managed delivery and push follow-ups
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db`
+
 ## `crates/buzz-db/src/runtime/tests.rs`
 
 Integrate existing reynholm/buzz main 33f54de2 without retiring fork patches
@@ -3369,6 +3457,54 @@ Integrate existing reynholm/buzz main 33f54de2 without retiring fork patches
 New module: `false`.
 
 - Verify: `just ci`
+
+## `crates/buzz-db/src/store/thread_window.rs`
+
+Apply cursor and auxiliary time bounds while preserving relay filter semantics
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db`
+
+## `crates/buzz-db/src/store/thread_window/postgres_tests.rs`
+
+Apply cursor and auxiliary time bounds while preserving relay filter semantics
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db`
+
+## `crates/buzz-relay/src/api/bridge/thread_window.rs`
+
+Apply cursor and auxiliary time bounds while preserving relay filter semantics
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db`
+
+## `crates/buzz-relay/src/api/bridge/thread_window/postgres_tests.rs`
+
+Apply cursor and auxiliary time bounds while preserving relay filter semantics
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db`
+
+## `docs/bridge-channel-window.md`
+
+Apply cursor and auxiliary time bounds while preserving relay filter semantics
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db`
+
+## `docs/nips/NIP-CW.md`
+
+Apply cursor and auxiliary time bounds while preserving relay filter semantics
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db`
 
 ## `crates/buzz-relay/src/api/gifs.rs`
 
@@ -4750,6 +4886,102 @@ Integrate existing reynholm/buzz main 33f54de2 without retiring fork patches
 New module: `false`.
 
 - Verify: `just ci`
+
+## `mobile/ios/BuzzPushKit/Sources/BuzzPushKit/BuzzPushPresentationCache.swift`
+
+Preserve Solo thread routes and signed mention recipients across upstream mobile integration
+
+New module: `false`.
+
+- Verify: `cd mobile && flutter test`
+
+## `mobile/ios/BuzzPushKit/Tests/BuzzPushKitTests/BuzzPushPresentationCacheTests.swift`
+
+Preserve Solo thread routes and signed mention recipients across upstream mobile integration
+
+New module: `false`.
+
+- Verify: `cd mobile && flutter test`
+
+## `mobile/lib/features/channels/me/me_assistant_picker.dart`
+
+Preserve Solo thread routes and signed mention recipients across upstream mobile integration
+
+New module: `false`.
+
+- Verify: `cd mobile && flutter test`
+
+## `mobile/lib/features/channels/message_content/code_block.dart`
+
+Preserve Solo thread routes and signed mention recipients across upstream mobile integration
+
+New module: `true`.
+
+- Verify: `cd mobile && flutter test`
+
+## `mobile/lib/features/channels/message_content/message_preview.dart`
+
+Preserve Solo thread routes and signed mention recipients across upstream mobile integration
+
+New module: `false`.
+
+- Verify: `cd mobile && flutter test`
+
+## `mobile/lib/features/channels/message_mention_pill.dart`
+
+Preserve Solo thread routes and signed mention recipients across upstream mobile integration
+
+New module: `false`.
+
+- Verify: `cd mobile && flutter test`
+
+## `mobile/lib/features/channels/send_message_provider.dart`
+
+Preserve Solo thread routes and signed mention recipients across upstream mobile integration
+
+New module: `false`.
+
+- Verify: `cd mobile && flutter test`
+
+## `mobile/lib/features/channels/thread_detail_page/message_list.dart`
+
+Preserve Solo thread routes and signed mention recipients across upstream mobile integration
+
+New module: `false`.
+
+- Verify: `cd mobile && flutter test`
+
+## `mobile/lib/features/forum/forum_provider.dart`
+
+Preserve Solo thread routes and signed mention recipients across upstream mobile integration
+
+New module: `false`.
+
+- Verify: `cd mobile && flutter test`
+
+## `mobile/lib/shared/relay/relay_session_types.dart`
+
+Preserve Solo thread routes and signed mention recipients across upstream mobile integration
+
+New module: `false`.
+
+- Verify: `cd mobile && flutter test`
+
+## `mobile/lib/shared/relay/relay_socket.dart`
+
+Preserve Solo thread routes and signed mention recipients across upstream mobile integration
+
+New module: `false`.
+
+- Verify: `cd mobile && flutter test`
+
+## `mobile/test/features/channels/mention_chip_presentation_test.dart`
+
+Preserve Solo thread routes and signed mention recipients across upstream mobile integration
+
+New module: `true`.
+
+- Verify: `cd mobile && flutter test`
 
 ## `mobile/lib/features/channels/channel_detail_page/app_bar.dart`
 
@@ -8664,6 +8896,78 @@ New module: `false`.
 - Verify: `just ci`
 - Verify: `scripts/postgres-test-run.sh`
 
+## `NOSTR.md`
+
+Exercise channel visibility and event target scoping on the fork's PostgreSQL and relay paths
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-db/src/store/channel_name_postgres_tests.rs`
+
+Exercise channel visibility and event target scoping on the fork's PostgreSQL and relay paths
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-db/src/store/unlisted_channels_postgres_tests.rs`
+
+Exercise channel visibility and event target scoping on the fork's PostgreSQL and relay paths
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-relay/src/api/artifact_postgres_tests/sync_access_postgres_tests.rs`
+
+Exercise channel visibility and event target scoping on the fork's PostgreSQL and relay paths
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-relay/src/api/artifact_postgres_tests/sync_cursor_postgres_tests.rs`
+
+Exercise channel visibility and event target scoping on the fork's PostgreSQL and relay paths
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-relay/src/api/artifact_postgres_tests/sync_policy_postgres_tests.rs`
+
+Exercise channel visibility and event target scoping on the fork's PostgreSQL and relay paths
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-relay/src/api/artifact_postgres_tests/sync_postgres_tests.rs`
+
+Exercise channel visibility and event target scoping on the fork's PostgreSQL and relay paths
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-relay/src/handlers/edit_metadata_postgres_tests.rs`
+
+Exercise channel visibility and event target scoping on the fork's PostgreSQL and relay paths
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `docs/operator-user-deletion-executor.md`
+
+Exercise channel visibility and event target scoping on the fork's PostgreSQL and relay paths
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
 ## `crates/buzz-db/src/store/channel_members.rs`
 
 Keep member/channel writer regressions aligned with direct durable enqueue.
@@ -9065,6 +9369,14 @@ New module: `false`.
 - Invocation: `crates/buzz-relay/src/handlers/side_effects.rs` → `track_accepted_child`; exact call `let work = state.track_accepted_child(crate::deploy_drain::WorkKind::Background);`; behavior test `channel_delete_notifies_every_member_after_cleanup`; verify `scripts/postgres-test-run.sh`
 - Verify: `just test`
 - Verify: `just ci`
+
+## `docs/nips/NIP-IA.md`
+
+Preserve archive snapshot ordering and client account or relay scoping
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
 
 ## `crates/buzz-relay/src/handlers/workflows_deploy_postgres.rs`
 
@@ -9655,6 +9967,38 @@ New module: `false`.
 
 - Required symbol: `pub(crate) fn can_publish_intact(`
 - Verify: `BUZZ_TEST_BIN_DIR="$PWD/target/debug" env -u BUZZ_ACP_ALLOWED_RESPOND_TO -u BUZZ_ACP_LAZY_POOL -u BUZZ_ACP_IDLE_POOL_SLEEP -u BUZZ_ACP_SESSION_POLICY cargo test --locked -p buzz-acp -- --test-threads=1`
+
+## `crates/buzz-acp/src/observer/packing_tests.rs`
+
+Verify observer queue ordering and bounded retention with the fork's scoped permission mirror
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-acp`
+
+## `crates/buzz-acp/src/observer/perf_tests.rs`
+
+Verify observer queue ordering and bounded retention with the fork's scoped permission mirror
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-acp`
+
+## `crates/buzz-acp/src/observer/tests.rs`
+
+Verify observer queue ordering and bounded retention with the fork's scoped permission mirror
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-acp`
+
+## `crates/buzz-acp/src/observer_publish_queue_tests.rs`
+
+Verify observer queue ordering and bounded retention with the fork's scoped permission mirror
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-acp`
 
 ## `crates/buzz-acp/src/permission_view_tests.rs`
 
@@ -10799,6 +11143,54 @@ New module: `false`.
 - Invocation: `crates/buzz-cli/src/commands/messages/edit.rs` → `read_or_stdin`; exact call `let content = read_or_stdin(content)?;`; behavior test `message_commands_preserve_stdin_bytes_in_signed_events`; verify `cargo test -p buzz-cli`
 - Verify: `cargo test -p buzz-cli`
 
+## `crates/buzz-cli/src/commands/emoji.rs`
+
+Port upstream CLI behavior while keeping the fork's desktop pairing, attached-media handling and compatible output
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-cli -p buzz-sdk`
+
+## `crates/buzz-cli/src/commands/messages/edit/tests.rs`
+
+Port upstream CLI behavior while keeping the fork's desktop pairing, attached-media handling and compatible output
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-cli -p buzz-sdk`
+
+## `crates/buzz-cli/src/commands/raw.rs`
+
+Port upstream CLI behavior while keeping the fork's desktop pairing, attached-media handling and compatible output
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-cli -p buzz-sdk`
+
+## `crates/buzz-cli/tests/channel_list_pagination.rs`
+
+Exercise filtered CLI membership paging, distinct channels and same-second cursors through the standalone binary
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-cli --test channel_list_pagination`
+
+## `crates/buzz-cli/tests/raw_publish_exit.rs`
+
+Port upstream CLI behavior while keeping the fork's desktop pairing, attached-media handling and compatible output
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-cli -p buzz-sdk`
+
+## `docs/local-credential-provider.md`
+
+Port upstream CLI behavior while keeping the fork's desktop pairing, attached-media handling and compatible output
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-cli -p buzz-sdk`
+
 ## `mobile/lib/features/channels/channel_detail_page/message_bubble.dart`
 
 Keep Solo stream reply and media branching writable under the ordinary membership, archive and system-message guards; preserve canonical root, draft and native bridge behavior.
@@ -11669,6 +12061,30 @@ Track partial upstream replay from group A steps 11 (95dd9d67d), 39 (defc2d5ea).
 New module: `true`.
 
 - Verify: `just ci`
+
+## `docs/adr/0004-push-gateway-hides-device-platform.md`
+
+Document the Android push design without publishing the working implementation plan
+
+New module: `true`.
+
+- Verify: `python3 scripts/fork/sync.py validate`
+
+## `docs/adr/0005-android-push-enrollment-attestation.md`
+
+Document the Android push design without publishing the working implementation plan
+
+New module: `true`.
+
+- Verify: `python3 scripts/fork/sync.py validate`
+
+## `docs/adr/0006-android-notifications-run-app-dart-code.md`
+
+Document the Android push design without publishing the working implementation plan
+
+New module: `true`.
+
+- Verify: `python3 scripts/fork/sync.py validate`
 
 ## `docs/mention-editor.md`
 
@@ -14439,6 +14855,46 @@ New module: `false`.
 
 - Required symbol: `bool isRelayMediaOrigin(Uri uri)`
 - Verify: `cd mobile && flutter test test/shared/relay/media_disk_cache_test.dart`
+
+## `mobile/lib/features/channels/compose_bar/send_button.dart`
+
+Preserve named failures when sending messages
+
+New module: `false`.
+
+- Verify: `cd mobile && flutter test`
+
+## `mobile/lib/shared/relay/relay.dart`
+
+Expose shared relay error formatting to Mobile callers
+
+New module: `false`.
+
+- Verify: `cd mobile && flutter test`
+
+## `mobile/lib/shared/relay/relay_closed_policy.dart`
+
+Keep the closed relay refusal formatter distinct
+
+New module: `false`.
+
+- Verify: `cd mobile && flutter test`
+
+## `mobile/lib/shared/relay/relay_error_text.dart`
+
+Format send, upload, and invite failures consistently
+
+New module: `true`.
+
+- Verify: `cd mobile && flutter test`
+
+## `mobile/test/shared/relay/relay_error_text_test.dart`
+
+Exercise the shared Mobile relay error formatter
+
+New module: `true`.
+
+- Verify: `cd mobile && flutter test`
 
 ## `docs/nips/NIP-FI.md`
 
