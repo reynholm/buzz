@@ -14903,3 +14903,34 @@ Document community roster removal for agents with a recorded owner
 New module: `false`.
 
 - Verify: `python3 scripts/fork/sync.py validate`
+
+## `desktop/src/features/messages/lib/buildMentionCandidates.ts`
+
+Hide launch suggestions for confirmed remote device homes when local instance creation is denied
+
+New module: `false`.
+
+- Required symbol: `persona.home?.kind === "remote"`
+- Required symbol: `persona.capabilities?.canCreateInstance === false`
+- Invocation: `desktop/src/features/messages/lib/useMentions.ts` → `buildMentionCandidates`; exact call `buildMentionCandidates({`; behavior test `owned member with empty local roster emits exact p tag`; verify `cd desktop && pnpm test:e2e:smoke tests/e2e/remote-owned-mentions.spec.ts`
+- Verify: `cd desktop && node --import ./test-loader.mjs --experimental-strip-types --test src/features/messages/lib/buildMentionCandidates.test.mjs`
+- Verify: `cd desktop && pnpm test:e2e:smoke tests/e2e/remote-owned-mentions.spec.ts`
+
+## `desktop/src/features/messages/lib/buildMentionCandidates.test.mjs`
+
+Verify that a blocked remote definition leaves only its eligible profile and that a runnable local definition is still selectable
+
+New module: `false`.
+
+- Required symbol: `a device-bound remote persona leaves only its mentionable relay identity`
+- Verify: `cd desktop && node --import ./test-loader.mjs --experimental-strip-types --test src/features/messages/lib/buildMentionCandidates.test.mjs`
+
+## `desktop/tests/e2e/remote-owned-mentions.spec.ts`
+
+Exercise the synced remote definition alongside its relay identity and assert exactly one row and the exact outgoing recipient
+
+New module: `false`.
+
+- Required symbol: `definition_hosted_elsewhere`
+- Required symbol: `name: "Mention RemoteScout", exact: true`
+- Verify: `cd desktop && pnpm test:e2e:smoke tests/e2e/remote-owned-mentions.spec.ts`

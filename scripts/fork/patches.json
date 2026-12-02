@@ -21188,6 +21188,53 @@
       "verification_commands": [
         "python3 scripts/fork/sync.py validate"
       ]
+    },
+    {
+      "path": "desktop/src/features/messages/lib/buildMentionCandidates.ts",
+      "responsibility": "Hide launch suggestions for confirmed remote device homes when local instance creation is denied",
+      "is_new": false,
+      "required_symbols": [
+        "persona.home?.kind === \"remote\"",
+        "persona.capabilities?.canCreateInstance === false"
+      ],
+      "invocation_seams": [
+        {
+          "caller_path": "desktop/src/features/messages/lib/useMentions.ts",
+          "callee_symbol": "buildMentionCandidates",
+          "invocation": "buildMentionCandidates({",
+          "behavior_test": "owned member with empty local roster emits exact p tag",
+          "verification_command": "cd desktop && pnpm test:e2e:smoke tests/e2e/remote-owned-mentions.spec.ts"
+        }
+      ],
+      "verification_commands": [
+        "cd desktop && node --import ./test-loader.mjs --experimental-strip-types --test src/features/messages/lib/buildMentionCandidates.test.mjs",
+        "cd desktop && pnpm test:e2e:smoke tests/e2e/remote-owned-mentions.spec.ts"
+      ]
+    },
+    {
+      "path": "desktop/src/features/messages/lib/buildMentionCandidates.test.mjs",
+      "responsibility": "Verify that a blocked remote definition leaves only its eligible profile and that a runnable local definition is still selectable",
+      "is_new": false,
+      "required_symbols": [
+        "a device-bound remote persona leaves only its mentionable relay identity"
+      ],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cd desktop && node --import ./test-loader.mjs --experimental-strip-types --test src/features/messages/lib/buildMentionCandidates.test.mjs"
+      ]
+    },
+    {
+      "path": "desktop/tests/e2e/remote-owned-mentions.spec.ts",
+      "responsibility": "Exercise the synced remote definition alongside its relay identity and assert exactly one row and the exact outgoing recipient",
+      "is_new": false,
+      "required_symbols": [
+        "definition_hosted_elsewhere",
+        "name: \"Mention RemoteScout\", exact: true"
+      ],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cd desktop && pnpm test:e2e:smoke tests/e2e/remote-owned-mentions.spec.ts"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"
