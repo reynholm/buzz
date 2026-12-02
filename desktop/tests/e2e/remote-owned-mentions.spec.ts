@@ -15,6 +15,23 @@ async function install(page: Page) {
   await installMockBridge(page, {
     ownerOnlyAccessBuild: true,
     managedAgents: [],
+    personas: [
+      {
+        id: "remote-scout",
+        displayName: "RemoteScout",
+        systemPrompt: "You are RemoteScout.",
+        home: {
+          kind: "remote",
+          label: "Other Mac",
+          remoteInstancePubkeys: [REMOTE],
+        },
+        capabilities: {
+          canCreateInstance: false,
+          canDeleteDefinition: false,
+          blockedReason: "definition_hosted_elsewhere",
+        },
+      },
+    ],
     searchProfiles: [
       {
         pubkey: REMOTE,
@@ -42,6 +59,11 @@ async function select(page: Page) {
   await page.getByTestId("message-input").fill("@Remote");
   const row = page.getByTestId(`mention-suggestion-${REMOTE}`);
   await expect(row).toContainText("RemoteScout");
+  await expect(
+    page
+      .getByTestId("mention-autocomplete")
+      .getByRole("button", { name: "Mention RemoteScout", exact: true }),
+  ).toHaveCount(1);
   await row.locator("button").first().click();
   await page.keyboard.type("hello");
 }

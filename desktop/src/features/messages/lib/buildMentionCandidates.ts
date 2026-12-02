@@ -227,6 +227,13 @@ export function buildMentionCandidates({
   }
   const personaCandidates: MentionCandidate[] = activePersonas
     .filter((persona) => !managedAgentPersonaIds.has(persona.id))
+    .filter(
+      (persona) =>
+        !(
+          persona.home?.kind === "remote" &&
+          persona.capabilities?.canCreateInstance === false
+        ),
+    )
     .map((persona) => ({
       kind: "persona" as const,
       personaId: persona.id,

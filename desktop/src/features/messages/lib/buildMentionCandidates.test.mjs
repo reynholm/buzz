@@ -94,7 +94,18 @@ test("an agent outside the mentionable set is hidden once its directory is ready
 
 test("active personas join unless a managed agent already carries them", () => {
   const activePersonas = [
-    { id: "planner", displayName: "Planner", avatarUrl: null, isActive: true },
+    {
+      id: "planner",
+      displayName: "Planner",
+      avatarUrl: null,
+      isActive: true,
+      home: { kind: "local", label: "This Mac", remoteInstancePubkeys: [] },
+      capabilities: {
+        canCreateInstance: true,
+        canDeleteDefinition: true,
+        blockedReason: null,
+      },
+    },
   ];
 
   const standalone = buildMentionCandidates(input({ activePersonas }));
@@ -107,6 +118,52 @@ test("active personas join unless a managed agent already carries them", () => {
       input({ activePersonas, managedAgentPersonaIds: new Set(["planner"]) }),
     ),
     [],
+  );
+});
+
+test("a device-bound remote persona leaves only its mentionable relay identity", () => {
+  const activePersonas = [
+    {
+      id: "scout",
+      displayName: "Scout",
+      avatarUrl: null,
+      isActive: true,
+      home: {
+        kind: "remote",
+        label: "Other Mac",
+        remoteInstancePubkeys: [AGENT_PUBKEY],
+      },
+      capabilities: {
+        canCreateInstance: false,
+        canDeleteDefinition: false,
+        blockedReason: "definition_hosted_elsewhere",
+      },
+    },
+  ];
+  const candidates = buildMentionCandidates(
+    input({
+      activePersonas,
+      currentPubkey: MEMBER_PUBKEY,
+      mentionableAgentPubkeys: new Set([AGENT_PUBKEY]),
+      relayAgents: [
+        {
+          pubkey: AGENT_PUBKEY,
+          name: "Scout",
+          ownerPubkey: MEMBER_PUBKEY,
+          status: "online",
+          channelIds: [],
+        },
+      ],
+    }),
+  );
+
+  assert.deepEqual(
+    candidates.map(({ kind, displayName, pubkey }) => ({
+      kind,
+      displayName,
+      pubkey,
+    })),
+    [{ kind: "identity", displayName: "Scout", pubkey: AGENT_PUBKEY }],
   );
 });
 
