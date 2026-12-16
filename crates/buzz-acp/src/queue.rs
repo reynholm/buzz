@@ -13,7 +13,7 @@
 //!   still queue normally.
 //! - **Queue** — all events accumulate; batched on the next flush cycle.
 
-use nostr::{Event, ToBech32};
+use nostr::{Event, EventId, ToBech32};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
@@ -380,6 +380,8 @@ pub struct EventQueue {
     /// by `flush_next` / `has_flushable_work` (recover, not log-and-drop —
     /// the events were never delivered to the agent).
     withheld_native_steer: HashMap<SessionScope, Vec<QueuedEvent>>,
+    /// The event that stopped a turn needs one slot in the next prompt batch.
+    steer_merge_targets: HashMap<SessionScope, EventId>,
     /// Duration after which an in-flight channel is auto-expired as orphaned.
     /// Must be strictly greater than `max_turn_duration` so a turn running to
     /// the hard cap returns via `mark_complete` before the backstop fires.
@@ -413,6 +415,7 @@ impl EventQueue {
             cancelled_batches: HashMap::new(),
             cancel_reasons: HashMap::new(),
             withheld_native_steer: HashMap::new(),
+            steer_merge_targets: HashMap::new(),
             in_flight_deadline: Duration::from_secs(DEFAULT_IN_FLIGHT_DEADLINE_SECS),
         }
     }
@@ -645,11 +648,20 @@ impl EventQueue {
         };
         let channel_id = scope.channel_id();
 
-        // Drain up to MAX_BATCH_EVENTS; leave any remainder in the queue.
+        // Reserve one slot for the correction that stopped the original turn
+        // if it would otherwise miss this batch. Leave displaced input queued.
         let queue = self.queues.entry(scope.clone()).or_default();
-        let drain_count = MAX_BATCH_EVENTS.min(queue.len());
+        let correction = self.steer_merge_targets.get(&scope).and_then(|id| {
+            let position = queue.iter().position(|event| event.event.id == *id)?;
+            if position < MAX_BATCH_EVENTS {
+                return None;
+            }
+            queue.remove(position)
+        });
+        let drain_count = (MAX_BATCH_EVENTS - usize::from(correction.is_some())).min(queue.len());
         let mut events: Vec<BatchEvent> = queue
             .drain(..drain_count)
+            .chain(correction)
             .map(QueuedEvent::into_batch_event)
             .collect();
         // Relay replay delivers stored events newest-first (`ORDER BY
@@ -1244,6 +1256,8 @@ impl EventQueue {
             false
         });
         // Also purge side-tables for every scope of this channel.
+        self.steer_merge_targets
+            .retain(|scope, _| scope.channel_id() != channel_id);
         self.retry_after.retain(|s, _| s.channel_id() != channel_id);
         self.retry_counts
             .retain(|s, _| s.channel_id() != channel_id);
@@ -1398,14 +1412,48 @@ impl EventQueue {
         queue.insert(position, event);
     }
 
+    fn drop_newest_without_reservation(
+        queue: &mut VecDeque<QueuedEvent>,
+        reserved: Option<&EventId>,
+    ) {
+        let newest = queue.len() - 1;
+        let drop_index = if queue
+            .back()
+            .is_some_and(|event| Some(&event.event.id) == reserved)
+        {
+            newest - 1
+        } else {
+            newest
+        };
+        queue.remove(drop_index);
+    }
+
     /// Release a single withheld event at its original arrival position.
     ///
-    /// Called on `SteerAck::Err(_)` and `SteerAck::PromptCompletedNeutral`
-    /// (delivery unknown after prompt completion; restoring queued event
-    /// for normal dispatch). Idempotent: a no-op if the event was already
-    /// removed or never withheld.
+    /// Used for acknowledgments that release an event for normal dispatch.
+    /// Idempotent: a no-op if the event was already removed or never withheld.
     pub fn release_native_steer<K: IntoScope>(&mut self, scope: K, event_id: &str) {
-        let scope = scope.into_scope();
+        self.restore_native_steer(scope.into_scope(), event_id, false);
+    }
+
+    /// Keep a correction in the first resumed batch after the steer fallback.
+    pub(crate) fn release_native_steer_for_merge(&mut self, scope: &SessionScope, event_id: &str) {
+        self.restore_native_steer(scope.clone(), event_id, true);
+    }
+
+    /// Consume the reservation only when the correction is assigned to a
+    /// worker. A flush that was held and requeued still needs its slot.
+    pub(crate) fn consume_steer_merge_target(&mut self, batch: &FlushBatch) {
+        if self
+            .steer_merge_targets
+            .get(&batch.scope)
+            .is_some_and(|id| batch.events.iter().any(|event| event.event.id == *id))
+        {
+            self.steer_merge_targets.remove(&batch.scope);
+        }
+    }
+
+    fn restore_native_steer(&mut self, scope: SessionScope, event_id: &str, for_merge: bool) {
         let Some(entries) = self.withheld_native_steer.get_mut(&scope) else {
             return;
         };
@@ -1420,10 +1468,20 @@ impl EventQueue {
             self.withheld_native_steer.remove(&scope);
         }
         let channel_id = scope.channel_id();
+        let logical_merge = for_merge && self.has_logical_work_in_flight(&scope);
         let queue = self.queues.entry(scope.clone()).or_default();
-        Self::restore_steer_by_arrival(queue, qe);
+        if logical_merge {
+            // Logical recovery merges route-compatible events in queue order
+            // under the original work's remaining budget. Keep its input priority.
+            queue.push_front(qe);
+        } else {
+            if for_merge {
+                self.steer_merge_targets.insert(scope.clone(), qe.event.id);
+            }
+            Self::restore_steer_by_arrival(queue, qe);
+        }
         while queue.len() > MAX_PENDING_PER_SCOPE {
-            queue.pop_back();
+            Self::drop_newest_without_reservation(queue, self.steer_merge_targets.get(&scope));
             tracing::warn!(
                 channel_id = %channel_id,
                 scope = %scope.telemetry_label(),
@@ -1442,6 +1500,13 @@ impl EventQueue {
     /// be redelivered via normal dispatch. Idempotent across both stores.
     pub fn remove_event<K: IntoScope>(&mut self, scope: K, event_id: &str) {
         let scope = scope.into_scope();
+        if self
+            .steer_merge_targets
+            .get(&scope)
+            .is_some_and(|id| id.to_hex() == event_id)
+        {
+            self.steer_merge_targets.remove(&scope);
+        }
         if let Some(entries) = self.withheld_native_steer.get_mut(&scope) {
             entries.retain(|qe| qe.event.id.to_hex() != event_id);
             if entries.is_empty() {
@@ -1474,7 +1539,7 @@ impl EventQueue {
         for withheld in entries {
             Self::restore_steer_by_arrival(queue, withheld);
             if queue.len() > MAX_PENDING_PER_SCOPE {
-                queue.pop_back();
+                Self::drop_newest_without_reservation(queue, self.steer_merge_targets.get(scope));
                 tracing::warn!(
                     channel_id = %channel_id,
                     scope = %scope.telemetry_label(),
@@ -1512,6 +1577,11 @@ impl EventQueue {
     pub fn compact_expired_state(&mut self) {
         let now = Instant::now();
         self.retry_after.retain(|_, deadline| *deadline > now);
+        self.steer_merge_targets.retain(|scope, id| {
+            self.queues
+                .get(scope)
+                .is_some_and(|queue| queue.iter().any(|event| event.event.id == *id))
+        });
         self.continuation_retry_after
             .retain(|_, deadline| *deadline > now);
         self.continuation_retry_counts.retain(|scope, _| {
@@ -6728,6 +6798,49 @@ mod tests {
         assert_eq!(batch.channel_id, ch);
         assert_eq!(batch.events.len(), 1);
         assert_eq!(batch.events[0].event.id.to_hex(), event_id);
+    }
+
+    #[test]
+    fn test_steer_merge_target_survives_unstarted_flush_and_late_ack() {
+        let mut q = EventQueue::new(DedupMode::Queue);
+        let ch = Uuid::new_v4();
+        let scope = conv(ch);
+        let late = make_queued_at(ch, "late ack", Duration::from_secs(5));
+        let late_id = late.event.id.to_hex();
+        assert!(q.push(late));
+        assert!(q.mark_native_steer_pending(&scope, &late_id));
+        for n in 0..MAX_BATCH_EVENTS {
+            assert!(q.push(make_queued_at(
+                ch,
+                &format!("queued {n}"),
+                Duration::from_secs(2)
+            )));
+        }
+        let correction = make_queued(ch, "correction");
+        let correction_id = correction.event.id;
+        assert!(q.push(correction));
+        assert!(q.mark_native_steer_pending(&scope, &correction_id.to_hex()));
+        q.release_native_steer_for_merge(&scope, &correction_id.to_hex());
+
+        let held = q.flush_next().unwrap();
+        assert_eq!(held.events.last().unwrap().event.id, correction_id);
+        q.requeue_preserve_timestamps(held);
+        q.release_unstarted(&scope);
+        q.release_native_steer(&scope, &late_id);
+
+        let resumed = q.flush_next().unwrap();
+        assert_eq!(resumed.events.len(), MAX_BATCH_EVENTS);
+        assert_eq!(resumed.events[0].event.id.to_hex(), late_id);
+        assert_eq!(resumed.events.last().unwrap().event.id, correction_id);
+        q.consume_steer_merge_target(&resumed);
+        assert!(!q.steer_merge_targets.contains_key(&scope));
+        q.mark_complete(&scope);
+        let rest = q.flush_next().unwrap();
+        assert_eq!(rest.events.len(), 2);
+        assert!(rest
+            .events
+            .iter()
+            .all(|event| event.event.id != correction_id));
     }
 
     /// Bulk-release on expiry must restore outstanding events in arrival

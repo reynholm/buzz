@@ -51,7 +51,7 @@ for line in sys.stdin:
     result = {}
     if method == 'initialize':
         result = {'protocolVersion': 2, 'agentInfo': {'name': '@agentclientprotocol/codex-acp', 'version': '2.1.1'},
-                  '_meta': {'steering': {'supported': True}}}
+                  '_meta': {'steering': {'supported': case != 'steer_fallback'}}}
     elif method == 'session/new':
         result = {'sessionId': session}
     elif method == 'session/prompt':
@@ -60,7 +60,11 @@ for line in sys.stdin:
             print(json.dumps(request['params']), file=log)
         result = {'stopReason': 'end_turn'}
         if old_worker and prompts == 1:
-            if case == 'steer_accepted':
+            if case == 'steer_fallback':
+                (root / 'prompt-read').touch()
+                assert json.loads(sys.stdin.readline())['method'] == 'session/cancel'
+                result = {'stopReason': 'cancelled'}
+            elif case == 'steer_accepted':
                 (root / 'prompt-read').touch()
                 steer = json.loads(sys.stdin.readline())
                 assert steer['method'] == '_session/steering'
@@ -178,6 +182,9 @@ impl Fixture {
         ctx.cwd = dir.path().to_string_lossy().into_owned();
         ctx.memory_enabled = false;
         ctx.context_message_limit = 0;
+        if case == "steer_fallback" {
+            ctx.dedup_mode = DedupMode::Queue;
+        }
         if case == "metric" {
             ctx.agent_owner_pubkey = Some(Keys::generate().public_key());
         }
@@ -652,9 +659,13 @@ async fn codex_host_late_steers_preserve_dm_order_and_reply_anchor() {
             .unwrap();
         assert_eq!(ack.event_id, event_id);
         assert!(matches!(ack.ack.unwrap(), SteerAck::PromptCompletedNeutral));
-        fixture
-            .queue
-            .release_native_steer(&fixture.scope, &event_id);
+        crate::restore_steer_after_ack(
+            &mut fixture.pool,
+            &mut fixture.queue,
+            &ack.scope,
+            &event_id,
+            false,
+        );
         event_ids.push(event_id);
     }
     std::fs::write(fixture.dir.path().join("finish-turn"), "").unwrap();
@@ -690,4 +701,143 @@ async fn codex_host_late_steers_preserve_dm_order_and_reply_anchor() {
     fixture.queue.mark_complete(&fixture.scope);
     assert!(!fixture.queue.has_undispatched_work());
     fixture.stop().await;
+}
+
+#[tokio::test]
+async fn native_steer_fallback_includes_correction_in_first_merged_dm_batch() {
+    for waiting_count in [49, 50] {
+        let channel_id = Uuid::new_v4();
+        let mut fixture =
+            Fixture::start_in("steer_fallback", SessionScope::Conversation { channel_id }).await;
+        let dm = PromptChannelInfo {
+            name: "DM".into(),
+            channel_type: "dm".into(),
+            ..Default::default()
+        };
+        fixture
+            .ctx
+            .channel_info
+            .cache
+            .write()
+            .unwrap()
+            .insert(channel_id, dm.clone());
+        fixture.ctx.channel_info.projects.write().unwrap().insert(
+            channel_id,
+            CachedProjectInfo {
+                fetched_at: std::time::Instant::now(),
+                value: None,
+            },
+        );
+        let author = Keys::generate();
+        let created_at = nostr::Timestamp::now();
+        let queued_dm = |content: &str| QueuedEvent {
+            channel_id,
+            scope: SessionScope::Conversation { channel_id },
+            event: EventBuilder::new(Kind::Custom(9), content)
+                .custom_created_at(created_at)
+                .tag(Tag::parse(["e", &"a".repeat(64), "", "reply"]).unwrap())
+                .sign_with_keys(&author)
+                .unwrap(),
+            received_at: std::time::Instant::now(),
+            prompt_tag: "test".into(),
+            edit: None,
+        };
+        for n in 1..50 {
+            assert!(fixture
+                .queue
+                .push(queued_dm(&format!("original message {n}"))));
+        }
+        assert_eq!(fixture.dispatch(), 1);
+        wait_for(|| fixture.dir.path().join("prompt-read").exists()).await;
+        let mut waiting_ids = Vec::new();
+        for n in 0..waiting_count {
+            let event = queued_dm(&format!("waiting message {n}"));
+            waiting_ids.push(event.event.id);
+            assert!(fixture.queue.push(event));
+        }
+        let correction = queued_dm("stop, correction C");
+        let correction_id = correction.event.id;
+        assert!(fixture.queue.push(correction.clone()));
+        let (ack_tx, mut ack_rx) = mpsc::unbounded_channel();
+        crate::QueuedNormalListenerEvent {
+            accepted: true,
+            scope: fixture.scope.clone(),
+            effective_author: author.public_key().to_hex(),
+            reaction_target_id: correction_id.to_hex(),
+            steer_event: crate::queue::BatchEvent {
+                event: correction.event,
+                received_at: correction.received_at,
+                prompt_tag: correction.prompt_tag,
+                edit: correction.edit,
+            },
+            channel_is_dm: true,
+        }
+        .steer_or_interrupt(
+            crate::MultipleEventHandling::Steer,
+            &fixture.ctx.session_controls,
+            None,
+            &mut fixture.pool,
+            &mut fixture.queue,
+            &ack_tx,
+        );
+        let ack = timeout(Duration::from_secs(5), ack_rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(ack.event_id, correction_id.to_hex());
+        assert!(matches!(
+            ack.ack.unwrap(),
+            SteerAck::Err(SteerError::ExpectedRunIdMissing)
+        ));
+        crate::restore_steer_after_ack(
+            &mut fixture.pool,
+            &mut fixture.queue,
+            &ack.scope,
+            &ack.event_id,
+            true,
+        );
+        let result = fixture.result().await;
+        assert!(matches!(result.outcome, PromptOutcome::Cancelled));
+        assert!(!result.agent.acp.codex_host_failed);
+        fixture.apply(result);
+
+        let merged = fixture.queue.flush_next().unwrap();
+        assert_eq!(merged.cancelled_events.len(), 50);
+        assert_eq!(merged.events.len(), 50);
+        let expected = waiting_ids
+            .iter()
+            .take(49)
+            .copied()
+            .chain([correction_id])
+            .collect::<Vec<_>>();
+        assert_eq!(
+            merged
+                .events
+                .iter()
+                .map(|entry| entry.event.id)
+                .collect::<Vec<_>>(),
+            expected,
+            "waiting={waiting_count}"
+        );
+        let rendered = crate::queue::format_prompt(
+            &merged,
+            &crate::queue::FormatPromptArgs {
+                channel_info: Some(&dm),
+                ..Default::default()
+            },
+        )
+        .join("\n");
+        assert!(rendered.contains(&format!("--reply-to {}", correction_id.to_hex())));
+        fixture.queue.consume_steer_merge_target(&merged);
+        fixture.queue.mark_complete(&fixture.scope);
+        let remaining = fixture
+            .queue
+            .flush_next()
+            .into_iter()
+            .flat_map(|batch| batch.events)
+            .map(|entry| entry.event.id)
+            .collect::<Vec<_>>();
+        assert_eq!(remaining, waiting_ids[49..]);
+        fixture.stop().await;
+    }
 }

@@ -4598,14 +4598,13 @@ async fn run_harness(
                     queue.remove_event(&scope, &event_id);
                 }
                 if release_withheld {
-                    queue.release_native_steer(&scope, &event_id);
-                }
-                if signal_fallback {
-                    // The event is back in `queues[scope]` for the merged
-                    // batch. Scope-exact so the fallback cancels the
-                    // steered event's OWN thread, not a sibling thread
-                    // in the same channel.
-                    signal_in_flight_task_for_scope(&mut pool, &scope, ControlSignal::Steer);
+                    restore_steer_after_ack(
+                        &mut pool,
+                        &mut queue,
+                        &scope,
+                        &event_id,
+                        signal_fallback,
+                    );
                 }
                 // After releasing a withheld event, give dispatch a chance
                 // to re-flush. If the prompt is still in flight, the
@@ -5042,11 +5041,27 @@ fn signal_in_flight_task_for_scope(
                 ?mode,
                 "control signal sent to in-flight task (scope-exact)"
             );
-            let _ = tx.send(mode);
-            return true;
+            return tx.send(mode).is_ok();
         }
     }
     false
+}
+
+fn restore_steer_after_ack(
+    pool: &mut AgentPool,
+    queue: &mut EventQueue,
+    scope: &scope::SessionScope,
+    event_id: &str,
+    signal_fallback: bool,
+) {
+    // Only a delivered cancel signal earns a slot in the upcoming merge.
+    // The main loop owns the queue and restores the event before it can
+    // process the task's cancellation result.
+    if signal_fallback && signal_in_flight_task_for_scope(pool, scope, ControlSignal::Steer) {
+        queue.release_native_steer_for_merge(scope, event_id);
+    } else {
+        queue.release_native_steer(scope, event_id);
+    }
 }
 
 /// Attempt the non-cancelling (ACP) steer for a freshly-queued event.
@@ -5624,6 +5639,7 @@ fn dispatch_pending(
             }
         };
         pool.report_available(&scope);
+        queue.consume_steer_merge_target(&batch);
         // Consume a bounded hold only after a worker was actually claimed.
         // If every slot is checked out, the expired stamp remains sticky and
         // the worker-return event retries immediately instead of waiting for a

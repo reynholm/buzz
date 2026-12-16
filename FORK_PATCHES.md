@@ -2897,7 +2897,7 @@ New module: `false`.
 
 ## `crates/buzz-acp/src/lib.rs`
 
-Integrate existing reynholm/buzz main 33f54de2 without retiring fork patches Preserve the heartbeat collection call with a textual drift guard; full live-service-loop behavioral mutation coverage is not claimed. Refresh idle clocks when a non-heartbeat prompt result is handled (port of block/buzz#7173). Enable session status once per harness and retire status on owner rotate and channel removal; forward the status directory to the managed MCP server. Schedule one asynchronous shared process poll, fence its application, and continue capacity dispatch across unavailable scopes. Main-loop select wiring is textually guarded; full relay-loop mutation coverage is not claimed. Kimi recovery: preserve original logical work and delivery identity across bounded retries, permission and checked child retirement. Linux worker memory containment: opt-in cgroup v2 scope per ACP worker, terminal OOM/isolation failures without automatic replay, and checked retirement that retains ownership until cleanup is verified. Report the Codex helper failure in the original conversation without retrying the request and drive bounded worker replacement. Report the failed request and preserve the bounded retry of event-free Codex background collection.
+Integrate existing reynholm/buzz main 33f54de2 without retiring fork patches Preserve the heartbeat collection call with a textual drift guard; full live-service-loop behavioral mutation coverage is not claimed. Refresh idle clocks when a non-heartbeat prompt result is handled (port of block/buzz#7173). Enable session status once per harness and retire status on owner rotate and channel removal; forward the status directory to the managed MCP server. Schedule one asynchronous shared process poll, fence its application, and continue capacity dispatch across unavailable scopes. Main-loop select wiring is textually guarded; full relay-loop mutation coverage is not claimed. Kimi recovery: preserve original logical work and delivery identity across bounded retries, permission and checked child retirement. Linux worker memory containment: opt-in cgroup v2 scope per ACP worker, terminal OOM/isolation failures without automatic replay, and checked retirement that retains ownership until cleanup is verified. Report the Codex helper failure in the original conversation without retrying the request and drive bounded worker replacement. Report the failed request and preserve the bounded retry of event-free Codex background collection. Reserve a merge slot only after successfully signaling steer fallback cancellation.
 
 New module: `false`.
 
@@ -2909,6 +2909,7 @@ New module: `false`.
 - Required symbol: `fn handle_owner_cancel_for_scope`
 - Required symbol: `mod permission_view_tests;`
 - Required symbol: `work.human_required("worker_resource_limit");`
+- Required symbol: `fn restore_steer_after_ack(`
 - Invocation: `crates/buzz-acp/src/lib.rs` → `result_refreshes_idle_clock`; exact call `if result_refreshes_idle_clock(&result.source) {`; behavior test `error_outcome_emission_tests::channel_result_refreshes_idle_clock_wiring`; verify `cargo test -p buzz-acp --lib error_outcome_emission_tests::channel_result_refreshes_idle_clock_wiring -- --exact`
 - Invocation: `crates/buzz-acp/src/lib.rs` → `depart_idle_sessions`; exact call `pool.depart_idle_sessions(session_store::Departure::IdleSleep);`; behavior test `pool_sleep_marks_every_idle_session`; verify `cargo test -p buzz-acp -- --test-threads=1`
 - Invocation: `crates/buzz-acp/src/lib.rs` → `restart`; exact call `match ctx.session_controls.restart(job) {`; behavior test `restart_during_delayed_acquisition_fences_old_dispatch`; verify `cargo test -p buzz-acp -- --test-threads=1`
@@ -2948,12 +2949,14 @@ New module: `false`.
                                     );`; behavior test `uncertain_owner_cancel_has_no_chat_sender_and_fences_held_feedback`; verify `cargo test -p buzz-acp --lib uncertain_owner_cancel_has_no_chat_sender_and_fences_held_feedback -- --test-threads=1`
 - Invocation: `crates/buzz-acp/src/lib.rs` → `requires_checked_retirement`; exact call `if result.agent.acp.requires_checked_retirement() && result.outcome.requires_retirement() {`; behavior test `resource_limit_dead_letters_without_replaying_or_reusing_worker`; verify `cargo test --locked -p buzz-acp --lib resource_limit_dead_letters -- --test-threads=1`
 - Invocation: `crates/buzz-acp/src/lib.rs` → `recover_checked`; exact call `worker_retirement::recover_checked(`; behavior test `resource_review_retains_unverified_scope_owner`; verify `cargo test --locked -p buzz-acp --lib resource_review_ -- --include-ignored --test-threads=1`
+- Invocation: `crates/buzz-acp/src/lib.rs` → `restore_steer_after_ack`; exact call `                    restore_steer_after_ack(`; behavior test `native_steer_fallback_includes_correction_in_first_merged_dm_batch`; verify `cargo test --locked -p buzz-acp --lib native_steer_fallback_includes_correction_in_first_merged_dm_batch -- --test-threads=1`
 - Verify: `just ci`
 - Verify: `BUZZ_TEST_BIN_DIR="$PWD/target/debug" env -u BUZZ_ACP_ALLOWED_RESPOND_TO -u BUZZ_ACP_LAZY_POOL -u BUZZ_ACP_IDLE_POOL_SLEEP -u BUZZ_ACP_SESSION_POLICY cargo test --locked -p buzz-acp -- --test-threads=4`
 - Verify: `cargo test --locked -p buzz-acp --lib resource_limit_dead_letters -- --test-threads=1`
 - Verify: `cargo test --locked -p buzz-acp --lib resource_review_ -- --include-ignored --test-threads=1`
 - Verify: `cargo test --locked -p buzz-acp --lib codex_host_loss_does_not_replay_and_replaces_only_after_collection -- --test-threads=1`
 - Verify: `cargo test --locked -p buzz-acp --lib codex_host_recovery_tests -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib native_steer_fallback_includes_correction_in_first_merged_dm_batch -- --test-threads=1`
 
 ## `crates/buzz-acp/src/pool.rs`
 
@@ -3011,17 +3014,23 @@ New module: `false`.
 
 ## `crates/buzz-acp/src/queue.rs`
 
-Integrate existing reynholm/buzz main 33f54de2 without retiring fork patches Kimi recovery: preserve original logical work and delivery identity across bounded retries, permission and checked child retirement. Restore withheld native steers by their original arrival time on acknowledgment or expiry.
+Integrate existing reynholm/buzz main 33f54de2 without retiring fork patches Kimi recovery: preserve original logical work and delivery identity across bounded retries, permission and checked child retirement. Restore withheld native steers by their original arrival time on acknowledgment or expiry. Reserve a place for the event that stopped a turn until the next merged batch is assigned.
 
 New module: `false`.
 
 - Required symbol: `fn restore_steer_by_arrival(`
+- Required symbol: `pub(crate) fn release_native_steer_for_merge(`
+- Required symbol: `pub(crate) fn consume_steer_merge_target(`
 - Invocation: `crates/buzz-acp/src/queue.rs` → `restore_steer_by_arrival`; exact call `Self::restore_steer_by_arrival(queue, qe);`; behavior test `codex_host_late_steers_preserve_dm_order_and_reply_anchor`; verify `cargo test --locked -p buzz-acp --lib codex_host_late_steers_preserve_dm_order_and_reply_anchor -- --test-threads=1`
 - Invocation: `crates/buzz-acp/src/queue.rs` → `restore_steer_by_arrival`; exact call `Self::restore_steer_by_arrival(queue, withheld);`; behavior test `test_native_steer_bulk_release_preserves_fifo`; verify `cargo test --locked -p buzz-acp --lib test_native_steer_bulk_release_preserves_fifo -- --test-threads=1`
+- Invocation: `crates/buzz-acp/src/lib.rs` → `release_native_steer_for_merge`; exact call `queue.release_native_steer_for_merge(scope, event_id);`; behavior test `native_steer_fallback_includes_correction_in_first_merged_dm_batch`; verify `cargo test --locked -p buzz-acp --lib native_steer_fallback_includes_correction_in_first_merged_dm_batch -- --test-threads=1`
+- Invocation: `crates/buzz-acp/src/lib.rs` → `consume_steer_merge_target`; exact call `queue.consume_steer_merge_target(&batch);`; behavior test `test_steer_merge_target_survives_unstarted_flush_and_late_ack`; verify `cargo test --locked -p buzz-acp --lib test_steer_merge_target_survives_unstarted_flush_and_late_ack -- --test-threads=1`
 - Verify: `just ci`
 - Verify: `BUZZ_TEST_BIN_DIR="$PWD/target/debug" env -u BUZZ_ACP_ALLOWED_RESPOND_TO -u BUZZ_ACP_LAZY_POOL -u BUZZ_ACP_IDLE_POOL_SLEEP -u BUZZ_ACP_SESSION_POLICY cargo test --locked -p buzz-acp -- --test-threads=4`
 - Verify: `cargo test --locked -p buzz-acp --lib codex_host_late_steers_preserve_dm_order_and_reply_anchor -- --test-threads=1`
 - Verify: `cargo test --locked -p buzz-acp --lib test_native_steer_bulk_release_preserves_fifo -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib native_steer_fallback_includes_correction_in_first_merged_dm_batch -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib test_steer_merge_target_survives_unstarted_flush_and_late_ack -- --test-threads=1`
 
 ## `crates/buzz-acp/src/recovery_wake.rs`
 
@@ -8568,7 +8577,7 @@ New module: `true`.
 
 ## `crates/buzz-acp/src/pool/codex_host_recovery_tests.rs`
 
-Verify missing Codex host recovery over real ACP pipes, preserving background collection, signed notices, interruption semantics and accepted steers. Verify admission order and the reply anchor after successive refused steers.
+Verify missing Codex host recovery over real ACP pipes, preserving background collection, signed notices, interruption semantics and accepted steers. Verify admission order and the reply anchor after successive refused steers. Verify steer fallback with a full first merged batch in a threaded DM.
 
 New module: `true`.
 
@@ -8578,6 +8587,7 @@ New module: `true`.
 - Required symbol: `async fn codex_host_warning_during_interrupt_preserves_earlier_collection(`
 - Required symbol: `async fn codex_host_warning_releases_only_unsent_steer(`
 - Required symbol: `async fn codex_host_late_steers_preserve_dm_order_and_reply_anchor(`
+- Required symbol: `async fn native_steer_fallback_includes_correction_in_first_merged_dm_batch(`
 - Verify: `cargo test --locked -p buzz-acp --lib codex_host_recovery_tests -- --test-threads=1`
 
 ## `crates/git-sign-nostr/src/lib.rs`
