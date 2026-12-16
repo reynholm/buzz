@@ -311,6 +311,27 @@ impl AgentPool {
             .any(|hold| hold.scope == *scope && hold.continuation.is_some())
     }
 
+    pub(super) fn codex_background_holds_scope(&self, scope: Option<&SessionScope>) -> bool {
+        self.runtime_holds.iter().any(|(&index, hold)| {
+            scope == Some(&hold.scope)
+                && self.agents[index]
+                    .as_ref()
+                    .is_some_and(|agent| agent.acp.codex_host_failed)
+        })
+    }
+
+    pub(crate) fn take_failed_codex_worker(&mut self, index: usize) -> Option<OwnedAgent> {
+        if self.runtime_holds.contains_key(&index) || self.retire_on_return.contains(&index) {
+            return None;
+        }
+        let slot = self.agents.get_mut(index)?;
+        if slot.as_ref()?.acp.codex_host_failed {
+            slot.take()
+        } else {
+            None
+        }
+    }
+
     pub(super) fn runtime_claim_allowed(&self, index: usize, scope: Option<&SessionScope>) -> bool {
         !self.retire_on_return.contains(&index)
             && self

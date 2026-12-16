@@ -3476,6 +3476,14 @@ async fn run_harness(
             &mut respawn_tasks,
             observer.clone(),
         );
+        worker_retirement::replace_failed_codex_workers(
+            &mut pool,
+            config,
+            &mut crash_history,
+            &respawn_tx,
+            &mut respawn_tasks,
+            observer.clone(),
+        );
         worker_retirement::retire_finished_kimi_background(
             &mut pool,
             config,
@@ -5603,7 +5611,12 @@ fn dispatch_pending(
         // thread's provider session so a temporarily busy worker cannot cause
         // another to open a duplicate session for the same thread.
         let affinity_hit = pool.has_session_for(&scope);
-        let mut agent = match pool.try_claim(Some(&scope)) {
+        let collection_worker = batch
+            .continuation
+            .as_ref()
+            .filter(|continuation| !continuation.crash_recovery)
+            .map(|continuation| continuation.worker_index);
+        let mut agent = match pool.claim_worker(Some(&scope), collection_worker) {
             Some(a) => a,
             None => {
                 pool.report_unavailable(&batch);
@@ -6093,6 +6106,11 @@ fn handle_prompt_result(
                 }
                 spawn_failure_notice(rest_client, &batch,
                     "The worker exceeded its memory budget or lost resource isolation. Check the task's current state and reduce its workload before retrying explicitly. The request was not replayed automatically.".into());
+            } else if let Some(title) = &result.agent.acp.codex_host_warning {
+                let content = format!(
+                    "⚠️ Codex could not run its Code Mode helper. {title}. Check what the request already did before sending it again. Buzz will try to replace the affected worker when its background work finishes."
+                );
+                spawn_failure_notice(rest_client, &batch, content);
             } else if batch
                 .work
                 .as_ref()
@@ -6496,6 +6514,10 @@ fn handle_prompt_result(
                 "agent_returned (local project context indeterminate — pipe intact)"
             );
             emit_turn_error(&reason, None);
+            pool.return_agent(result.agent);
+        }
+        PromptOutcome::Error(acp::AcpError::CodexHostUnavailable(ref title)) => {
+            emit_turn_error(title, None);
             pool.return_agent(result.agent);
         }
         PromptOutcome::Error(ref e) => {

@@ -108,6 +108,31 @@ pub(crate) fn recover_checked(
     });
 }
 
+/// Exclude failed Codex workers from dispatch and replace them once their
+/// running children and any pending result collection have finished.
+pub(crate) fn replace_failed_codex_workers(
+    pool: &mut AgentPool,
+    config: &Config,
+    circuits: &mut [SlotCircuit],
+    tx: &mpsc::Sender<RespawnResult>,
+    tasks: &mut tokio::task::JoinSet<()>,
+    observer: Option<observer::ObserverHandle>,
+) {
+    for (index, circuit) in circuits.iter_mut().enumerate() {
+        if circuit.respawn_in_flight {
+            continue;
+        }
+        let Some(mut agent) = pool.take_failed_codex_worker(index) else {
+            continue;
+        };
+        agent
+            .state
+            .depart_all(crate::session_store::Departure::WorkerRecycled);
+        pool.finish_worker_retirement(index);
+        spawn_respawn_task(agent, config, circuit, tx, tasks, observer.clone());
+    }
+}
+
 /// Stop finished/cancelled/expired background work even without another event
 /// or a new mention. Replacement is gated by the same checked-stop boundary.
 pub(crate) fn retire_finished_kimi_background(
