@@ -4601,11 +4601,8 @@ async fn run_harness(
                     queue.release_native_steer(&scope, &event_id);
                 }
                 if signal_fallback {
-                    // Universal cancel+merge fallback. Note: the
-                    // queued event has already been released to the
-                    // front of `queues[scope]`, so the cancel will pick
-                    // it up as part of the merged batch and re-prompt the
-                    // agent. Scope-exact so the fallback cancels the
+                    // The event is back in `queues[scope]` for the merged
+                    // batch. Scope-exact so the fallback cancels the
                     // steered event's OWN thread, not a sibling thread
                     // in the same channel.
                     signal_in_flight_task_for_scope(&mut pool, &scope, ControlSignal::Steer);

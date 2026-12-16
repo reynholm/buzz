@@ -3011,12 +3011,17 @@ New module: `false`.
 
 ## `crates/buzz-acp/src/queue.rs`
 
-Integrate existing reynholm/buzz main 33f54de2 without retiring fork patches Kimi recovery: preserve original logical work and delivery identity across bounded retries, permission and checked child retirement.
+Integrate existing reynholm/buzz main 33f54de2 without retiring fork patches Kimi recovery: preserve original logical work and delivery identity across bounded retries, permission and checked child retirement. Restore withheld native steers by their original arrival time on acknowledgment or expiry.
 
 New module: `false`.
 
+- Required symbol: `fn restore_steer_by_arrival(`
+- Invocation: `crates/buzz-acp/src/queue.rs` → `restore_steer_by_arrival`; exact call `Self::restore_steer_by_arrival(queue, qe);`; behavior test `codex_host_late_steers_preserve_dm_order_and_reply_anchor`; verify `cargo test --locked -p buzz-acp --lib codex_host_late_steers_preserve_dm_order_and_reply_anchor -- --test-threads=1`
+- Invocation: `crates/buzz-acp/src/queue.rs` → `restore_steer_by_arrival`; exact call `Self::restore_steer_by_arrival(queue, withheld);`; behavior test `test_native_steer_bulk_release_preserves_fifo`; verify `cargo test --locked -p buzz-acp --lib test_native_steer_bulk_release_preserves_fifo -- --test-threads=1`
 - Verify: `just ci`
 - Verify: `BUZZ_TEST_BIN_DIR="$PWD/target/debug" env -u BUZZ_ACP_ALLOWED_RESPOND_TO -u BUZZ_ACP_LAZY_POOL -u BUZZ_ACP_IDLE_POOL_SLEEP -u BUZZ_ACP_SESSION_POLICY cargo test --locked -p buzz-acp -- --test-threads=4`
+- Verify: `cargo test --locked -p buzz-acp --lib codex_host_late_steers_preserve_dm_order_and_reply_anchor -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib test_native_steer_bulk_release_preserves_fifo -- --test-threads=1`
 
 ## `crates/buzz-acp/src/recovery_wake.rs`
 
@@ -8563,7 +8568,7 @@ New module: `true`.
 
 ## `crates/buzz-acp/src/pool/codex_host_recovery_tests.rs`
 
-Verify missing Codex host recovery over real ACP pipes, preserving background collection, signed notices, interruption semantics and accepted steers.
+Verify missing Codex host recovery over real ACP pipes, preserving background collection, signed notices, interruption semantics and accepted steers. Verify admission order and the reply anchor after successive refused steers.
 
 New module: `true`.
 
@@ -8572,6 +8577,7 @@ New module: `true`.
 - Required symbol: `async fn codex_host_loss_preserves_child_observed_before_metric_await(`
 - Required symbol: `async fn codex_host_warning_during_interrupt_preserves_earlier_collection(`
 - Required symbol: `async fn codex_host_warning_releases_only_unsent_steer(`
+- Required symbol: `async fn codex_host_late_steers_preserve_dm_order_and_reply_anchor(`
 - Verify: `cargo test --locked -p buzz-acp --lib codex_host_recovery_tests -- --test-threads=1`
 
 ## `crates/git-sign-nostr/src/lib.rs`

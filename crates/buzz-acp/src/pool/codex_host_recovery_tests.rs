@@ -128,6 +128,17 @@ fn worker(acp: AcpClient, protocol_version: u32, agent_name: String) -> OwnedAge
 
 impl Fixture {
     async fn start(case: &str) -> Self {
+        Self::start_in(
+            case,
+            SessionScope::Thread {
+                channel_id: Uuid::new_v4(),
+                root_event_id: "a".repeat(64),
+            },
+        )
+        .await
+    }
+
+    async fn start_in(case: &str, scope: SessionScope) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let adapter = dir.path().join("codex-acp");
         std::fs::write(&adapter, ADAPTER).unwrap();
@@ -146,12 +157,11 @@ impl Fixture {
         .await
         .unwrap();
         let pool = AgentPool::from_slots(vec![Some(worker(acp, protocol, name))]);
-        let scope = SessionScope::Thread {
-            channel_id: Uuid::new_v4(),
-            root_event_id: "a".repeat(64),
-        };
+        let thread_root = scope
+            .root_event_id()
+            .map_or_else(|| "a".repeat(64), str::to_owned);
         let event = EventBuilder::new(Kind::Custom(9), "original request")
-            .tag(Tag::parse(["e", scope.root_event_id().unwrap(), "", "reply"]).unwrap())
+            .tag(Tag::parse(["e", &thread_root, "", "reply"]).unwrap())
             .sign_with_keys(&Keys::generate())
             .unwrap();
         let event_id = event.id.to_hex();
@@ -564,4 +574,120 @@ async fn codex_host_warning_releases_only_unsent_steer() {
         fixture.apply(result);
         fixture.stop().await;
     }
+}
+
+#[tokio::test]
+async fn codex_host_late_steers_preserve_dm_order_and_reply_anchor() {
+    let channel_id = Uuid::new_v4();
+    let mut fixture =
+        Fixture::start_in("steer_pending", SessionScope::Conversation { channel_id }).await;
+    let dm = PromptChannelInfo {
+        name: "DM".into(),
+        channel_type: "dm".into(),
+        ..Default::default()
+    };
+    fixture
+        .ctx
+        .channel_info
+        .cache
+        .write()
+        .unwrap()
+        .insert(channel_id, dm.clone());
+    fixture.ctx.channel_info.projects.write().unwrap().insert(
+        channel_id,
+        CachedProjectInfo {
+            fetched_at: std::time::Instant::now(),
+            value: None,
+        },
+    );
+    assert_eq!(fixture.dispatch(), 1);
+    wait_for(|| fixture.dir.path().join("warning-read").exists()).await;
+
+    let (ack_tx, mut ack_rx) = mpsc::unbounded_channel();
+    let author = Keys::generate();
+    let created_at = nostr::Timestamp::now();
+    let received_at = std::time::Instant::now();
+    let mut event_ids = Vec::new();
+    for (index, content) in ["choose A", "correction B"].into_iter().enumerate() {
+        let event = EventBuilder::new(Kind::Custom(9), content)
+            .custom_created_at(created_at)
+            .tag(Tag::parse(["e", &"a".repeat(64), "", "reply"]).unwrap())
+            .sign_with_keys(&author)
+            .unwrap();
+        let event_id = event.id.to_hex();
+        let queued = QueuedEvent {
+            channel_id,
+            scope: fixture.scope.clone(),
+            event,
+            received_at: received_at + Duration::from_nanos(index as u64),
+            prompt_tag: "test".into(),
+            edit: None,
+        };
+        assert!(fixture.queue.push(queued.clone()));
+        crate::QueuedNormalListenerEvent {
+            accepted: true,
+            scope: fixture.scope.clone(),
+            effective_author: author.public_key().to_hex(),
+            reaction_target_id: event_id.clone(),
+            steer_event: crate::queue::BatchEvent {
+                event: queued.event,
+                received_at: queued.received_at,
+                prompt_tag: queued.prompt_tag,
+                edit: queued.edit,
+            },
+            channel_is_dm: true,
+        }
+        .steer_or_interrupt(
+            crate::MultipleEventHandling::Steer,
+            &fixture.ctx.session_controls,
+            None,
+            &mut fixture.pool,
+            &mut fixture.queue,
+            &ack_tx,
+        );
+        // The first ack is handled before the next message is admitted.
+        let ack = timeout(Duration::from_secs(5), ack_rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(ack.event_id, event_id);
+        assert!(matches!(ack.ack.unwrap(), SteerAck::PromptCompletedNeutral));
+        fixture
+            .queue
+            .release_native_steer(&fixture.scope, &event_id);
+        event_ids.push(event_id);
+    }
+    std::fs::write(fixture.dir.path().join("finish-turn"), "").unwrap();
+    let result = fixture.result().await;
+    assert!(matches!(
+        result.outcome,
+        PromptOutcome::Error(AcpError::CodexHostUnavailable(_))
+    ));
+    assert!(!fixture.dir.path().join("unexpected-steer").exists());
+    fixture.apply(result);
+
+    let batch = fixture.queue.flush_next().unwrap();
+    let rendered = crate::queue::format_prompt(
+        &batch,
+        &crate::queue::FormatPromptArgs {
+            channel_info: Some(&dm),
+            ..Default::default()
+        },
+    )
+    .join("\n");
+    let actual_ids: Vec<_> = batch
+        .events
+        .iter()
+        .map(|entry| entry.event.id.to_hex())
+        .collect();
+    assert_eq!(
+        actual_ids, event_ids,
+        "the correction must follow the original clarification exactly once"
+    );
+    assert!(rendered.find("choose A").unwrap() < rendered.find("correction B").unwrap());
+    assert!(rendered.contains(&format!("--reply-to {}", event_ids[1])));
+    assert!(!rendered.contains(&format!("--reply-to {}", event_ids[0])));
+    fixture.queue.mark_complete(&fixture.scope);
+    assert!(!fixture.queue.has_undispatched_work());
+    fixture.stop().await;
 }

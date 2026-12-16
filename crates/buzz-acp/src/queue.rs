@@ -374,10 +374,9 @@ pub struct EventQueue {
     /// for that event. Invisible to `flush_next` / `has_flushable_work` /
     /// `drain` (the events have been moved out of `queues`), so the queue's
     /// no-double-deliver invariant holds without any change to the hot drain
-    /// path. Populated by [`mark_native_steer_pending`]; drained back to the
-    /// queue front by [`release_native_steer`] (preserving original
-    /// `received_at` fairness, same discipline as `requeue_preserve_timestamps`
-    /// at line 453). Bulk recovery on in-flight deadline expiry is performed
+    /// path. [`mark_native_steer_pending`] withholds events and
+    /// [`release_native_steer`] restores them by arrival time.
+    /// Bulk recovery on in-flight deadline expiry is performed
     /// by `flush_next` / `has_flushable_work` (recover, not log-and-drop —
     /// the events were never delivered to the agent).
     withheld_native_steer: HashMap<SessionScope, Vec<QueuedEvent>>,
@@ -1355,7 +1354,7 @@ impl EventQueue {
     // between `mark_complete` (which clears `in_flight_channels`) and the
     // ack arriving on the main loop. On `Success` the event is consumed
     // (`remove_event`); on `Err` / `PromptCompletedNeutral` it is released
-    // back to the queue front (`release_native_steer`), preserving its
+    // back to the queue (`release_native_steer`), preserving its
     // original `received_at` for FIFO fairness.
 
     /// Move a queued event out of `queues[channel_id]` into the side table
@@ -1391,16 +1390,20 @@ impl EventQueue {
         true
     }
 
-    /// Release a single withheld event back to the front of
-    /// `queues[channel_id]`, preserving its original `received_at`.
+    fn restore_steer_by_arrival(queue: &mut VecDeque<QueuedEvent>, event: QueuedEvent) {
+        let position = queue
+            .iter()
+            .position(|pending| pending.received_at > event.received_at)
+            .unwrap_or(queue.len());
+        queue.insert(position, event);
+    }
+
+    /// Release a single withheld event at its original arrival position.
     ///
     /// Called on `SteerAck::Err(_)` and `SteerAck::PromptCompletedNeutral`
     /// (delivery unknown after prompt completion; restoring queued event
     /// for normal dispatch). Idempotent: a no-op if the event was already
     /// removed or never withheld.
-    ///
-    /// Push-to-front matches the discipline of `requeue_preserve_timestamps`
-    /// at line 453, preserving fairness across channels.
     pub fn release_native_steer<K: IntoScope>(&mut self, scope: K, event_id: &str) {
         let scope = scope.into_scope();
         let Some(entries) = self.withheld_native_steer.get_mut(&scope) else {
@@ -1417,11 +1420,8 @@ impl EventQueue {
             self.withheld_native_steer.remove(&scope);
         }
         let channel_id = scope.channel_id();
-        // Push to FRONT so original `received_at` keeps the event at the head
-        // of the scope's queue. Per-scope cap is enforced below in case
-        // a flood of events arrived during the ack window.
         let queue = self.queues.entry(scope.clone()).or_default();
-        queue.push_front(qe);
+        Self::restore_steer_by_arrival(queue, qe);
         while queue.len() > MAX_PENDING_PER_SCOPE {
             queue.pop_back();
             tracing::warn!(
@@ -1456,8 +1456,7 @@ impl EventQueue {
         }
     }
 
-    /// Bulk-release every withheld event for `channel_id` back to the queue
-    /// front, preserving relative FIFO order.
+    /// Restore all withheld events for the scope in arrival order.
     ///
     /// Called from the `in_flight_deadline` expiry blocks in
     /// `flush_next` and `has_flushable_work` — if a steer ack never arrives
@@ -1465,10 +1464,6 @@ impl EventQueue {
     /// otherwise be permanently orphaned. Recover, do not log-and-drop: the
     /// events were never delivered to the agent, so normal dispatch must
     /// have a chance to deliver them.
-    ///
-    /// Iterates the stored entries in reverse so per-entry `push_front`
-    /// composes to original-FIFO order at the queue front (same discipline
-    /// as `requeue_preserve_timestamps` at line 453).
     fn recover_withheld_for_expired_scope(&mut self, scope: &SessionScope) {
         let Some(entries) = self.withheld_native_steer.remove(scope) else {
             return;
@@ -1476,17 +1471,17 @@ impl EventQueue {
         let n = entries.len();
         let channel_id = scope.channel_id();
         let queue = self.queues.entry(scope.clone()).or_default();
-        for qe in entries.into_iter().rev() {
-            queue.push_front(qe);
-        }
-        while queue.len() > MAX_PENDING_PER_SCOPE {
-            queue.pop_back();
-            tracing::warn!(
-                channel_id = %channel_id,
-                scope = %scope.telemetry_label(),
-                limit = MAX_PENDING_PER_SCOPE,
-                "withheld-steer recovery overflow — dropped newest event to enforce cap"
-            );
+        for withheld in entries {
+            Self::restore_steer_by_arrival(queue, withheld);
+            if queue.len() > MAX_PENDING_PER_SCOPE {
+                queue.pop_back();
+                tracing::warn!(
+                    channel_id = %channel_id,
+                    scope = %scope.telemetry_label(),
+                    limit = MAX_PENDING_PER_SCOPE,
+                    "withheld-steer recovery overflow — dropped newest event to enforce cap"
+                );
+            }
         }
         self.enforce_channel_cap(channel_id);
         tracing::warn!(
@@ -6604,7 +6599,7 @@ mod tests {
     // `queues` into `withheld_native_steer`, making it invisible to
     // `flush_next` / `has_flushable_work` / contiguous drain. `Success` ack
     // drops it via `remove_event`; `Err` / `PromptCompletedNeutral` ack
-    // restores it to the queue front via `release_native_steer`. The
+    // restores it by arrival via `release_native_steer`. The
     // `in_flight_deadline` expiry bulk-recovers withheld events so they
     // are never permanently orphaned.
 
@@ -6689,8 +6684,8 @@ mod tests {
 
     /// If the steer ack never arrives — read loop hung, watcher never posted —
     /// the `in_flight_deadline` auto-expiry block must bulk-recover the
-    /// withheld events back to the queue front so normal dispatch can deliver
-    /// them. Recover, not log-and-drop: the events were never seen by the
+    /// withheld events so normal dispatch can deliver them.
+    /// Recover, not log-and-drop: the events were never seen by the
     /// agent.
     #[test]
     fn test_native_steer_expiry_recovers_withheld() {
@@ -6735,10 +6730,8 @@ mod tests {
         assert_eq!(batch.events[0].event.id.to_hex(), event_id);
     }
 
-    /// Bulk-release on expiry must preserve original FIFO. The
-    /// implementation iterates the side-table entries in reverse and
-    /// `push_front`s each — composing to original-FIFO at the queue front.
-    /// Test ≥2 withheld entries (3 here) with staggered `received_at`.
+    /// Bulk-release on expiry must restore outstanding events in arrival
+    /// order alongside an earlier event whose acknowledgment already arrived.
     #[test]
     fn test_native_steer_bulk_release_preserves_fifo() {
         let mut q = EventQueue::new(DedupMode::Queue);
@@ -6755,12 +6748,7 @@ mod tests {
         q.push(e2);
         q.push(e3);
 
-        // Withhold all three in FIFO arrival order (e1, e2, e3 → side table).
-        // This simulates a pathological repeated-steer flow; the more
-        // realistic case (one withhold at a time) is covered by the other
-        // tests. What matters here is that the bulk-recovery path
-        // (reverse iter + push_front) composes to original FIFO at the
-        // queue front.
+        // Withhold three entries, then let the first ack arrive normally.
         assert!(q.mark_native_steer_pending(ch, &e1_id));
         assert!(q.mark_native_steer_pending(ch, &e2_id));
         assert!(q.mark_native_steer_pending(ch, &e3_id));
@@ -6770,7 +6758,9 @@ mod tests {
             Some(3)
         );
 
-        // Trigger expiry → bulk-release path.
+        q.release_native_steer(ch, &e1_id);
+
+        // Trigger expiry with e2 and e3 still withheld.
         q.in_flight_scopes.insert(conv(ch));
         q.in_flight_deadlines
             .insert(conv(ch), Instant::now() - Duration::from_secs(1));
