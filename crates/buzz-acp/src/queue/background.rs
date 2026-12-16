@@ -336,6 +336,80 @@ mod tests {
     }
 
     #[test]
+    fn steer_merge_target_survives_background_failure_or_expiry() {
+        for expires in [false, true] {
+            let scope = SessionScope::Conversation {
+                channel_id: Uuid::new_v4(),
+            };
+            let mut queue = EventQueue::new(DedupMode::Queue);
+            assert!(queue.push(event(&scope)));
+            let original = queue.flush_next().unwrap();
+            let original_id = original.events[0].event.id;
+            let waiting: Vec<_> = (0..MAX_BATCH_EVENTS)
+                .map(|_| {
+                    let entry = event(&scope);
+                    let id = entry.event.id;
+                    assert!(queue.push(entry));
+                    id
+                })
+                .collect();
+            let correction = event(&scope);
+            let correction_id = correction.event.id.to_hex();
+            assert!(queue.push(correction));
+            assert!(queue.mark_native_steer_pending(&scope, &correction_id));
+            queue.release_native_steer_for_merge(&scope, &correction_id);
+            queue.requeue_as_cancelled(original, CancelReason::Steer);
+            queue.mark_complete(&scope);
+
+            let collection = continuation();
+            let delivery_key = collection.delivery_key;
+            queue.enqueue_continuation(scope.clone(), collection);
+            let collecting = queue.flush_next().unwrap();
+            assert!(collecting.events.is_empty());
+            assert_eq!(
+                collecting.continuation.as_ref().unwrap().delivery_key,
+                delivery_key
+            );
+            if expires {
+                assert!(queue.mark_native_steer_pending(&scope, &waiting[0].to_hex()));
+                queue
+                    .in_flight_deadlines
+                    .insert(scope.clone(), Instant::now());
+                assert!(queue.has_flushable_work());
+            } else {
+                assert!(queue.requeue(collecting).is_none());
+                queue.mark_complete(&scope);
+                assert_eq!(queue.continuations[&scope].delivery_key, delivery_key);
+                assert!(queue.next_retry_deadline().is_some());
+            }
+
+            let merged = queue.flush_next().unwrap();
+            assert!(merged.continuation.is_none());
+            assert_eq!(merged.cancel_reason, Some(CancelReason::Steer));
+            assert_eq!(merged.cancelled_events.len(), 1);
+            assert_eq!(merged.cancelled_events[0].event.id, original_id);
+            assert_eq!(merged.events.len(), MAX_BATCH_EVENTS);
+            assert_eq!(
+                merged.events.last().unwrap().event.id.to_hex(),
+                correction_id,
+                "collection expired: {expires}"
+            );
+            assert_eq!(
+                merged.events[..MAX_BATCH_EVENTS - 1]
+                    .iter()
+                    .map(|entry| entry.event.id)
+                    .collect::<Vec<_>>(),
+                waiting[..MAX_BATCH_EVENTS - 1]
+            );
+            queue.consume_steer_merge_target(&merged);
+            queue.mark_complete(&scope);
+            let remaining = queue.flush_next().unwrap();
+            assert_eq!(remaining.events.len(), 1);
+            assert_eq!(remaining.events[0].event.id, waiting[MAX_BATCH_EVENTS - 1]);
+        }
+    }
+
+    #[test]
     fn channel_removal_drops_pending_continuation() {
         let scope = SessionScope::Conversation {
             channel_id: Uuid::new_v4(),

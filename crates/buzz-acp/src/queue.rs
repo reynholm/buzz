@@ -765,9 +765,7 @@ impl EventQueue {
     /// Also cleans up any already-expired `retry_after` entry.
     pub fn mark_complete<K: IntoScope>(&mut self, scope: K) {
         let scope = scope.into_scope();
-        if self.cancel_reasons.get(&scope) != Some(&CancelReason::Steer) {
-            self.steer_merge_targets.remove(&scope);
-        }
+        self.clear_steer_target_without_queued_merge(&scope);
         self.in_flight_work.remove(&scope);
         let collecting = self.in_flight_continuations.remove(&scope);
         self.in_flight_scopes.remove(&scope);
@@ -841,7 +839,6 @@ impl EventQueue {
     /// Note: does NOT remove from `in_flight_channels` — caller must call
     /// `mark_complete` separately.
     pub fn requeue(&mut self, batch: FlushBatch) -> Option<FlushBatch> {
-        self.steer_merge_targets.remove(&batch.scope);
         if batch.work.is_some() {
             return self.requeue_logical_work(batch);
         }
@@ -1462,6 +1459,14 @@ impl EventQueue {
         }
     }
 
+    fn clear_steer_target_without_queued_merge(&mut self, scope: &SessionScope) {
+        // A background collection can finish or expire while an earlier
+        // cancelled merge is still waiting for dispatch on this scope.
+        if self.cancel_reasons.get(scope) != Some(&CancelReason::Steer) {
+            self.steer_merge_targets.remove(scope);
+        }
+    }
+
     fn restore_native_steer(&mut self, scope: SessionScope, event_id: &str, for_merge: bool) {
         let Some(entries) = self.withheld_native_steer.get_mut(&scope) else {
             return;
@@ -1532,7 +1537,7 @@ impl EventQueue {
     /// events were never delivered to the agent, so normal dispatch must
     /// have a chance to deliver them.
     fn recover_withheld_for_expired_scope(&mut self, scope: &SessionScope) {
-        self.steer_merge_targets.remove(scope);
+        self.clear_steer_target_without_queued_merge(scope);
         let Some(entries) = self.withheld_native_steer.remove(scope) else {
             return;
         };
