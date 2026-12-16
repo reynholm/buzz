@@ -8,6 +8,7 @@ const ADAPTER: &str = r#"#!/usr/bin/env python3
 import json, os, pathlib, signal, subprocess, sys, time
 root = pathlib.Path(sys.argv[1])
 case = sys.argv[2]
+kimi = case == 'steer_fallback_kimi'
 old_worker = not (root / 'worker-started').exists()
 (root / 'worker-started').touch()
 signal.signal(signal.SIGCHLD, signal.SIG_IGN)
@@ -50,8 +51,9 @@ for line in sys.stdin:
     method = request['method']
     result = {}
     if method == 'initialize':
-        result = {'protocolVersion': 2, 'agentInfo': {'name': '@agentclientprotocol/codex-acp', 'version': '2.1.1'},
-                  '_meta': {'steering': {'supported': case != 'steer_fallback'}}}
+        result = {'protocolVersion': 1 if kimi else 2,
+                  'agentInfo': {'name': 'Kimi Code CLI' if kimi else '@agentclientprotocol/codex-acp', 'version': '2.1.1'},
+                  '_meta': {'steering': {'supported': not case.startswith('steer_fallback')}}}
     elif method == 'session/new':
         result = {'sessionId': session}
     elif method == 'session/prompt':
@@ -60,9 +62,12 @@ for line in sys.stdin:
             print(json.dumps(request['params']), file=log)
         result = {'stopReason': 'end_turn'}
         if old_worker and prompts == 1:
-            if case == 'steer_fallback':
+            if case.startswith('steer_fallback'):
                 (root / 'prompt-read').touch()
                 assert json.loads(sys.stdin.readline())['method'] == 'session/cancel'
+                if case == 'steer_fallback_error':
+                    send(id=request['id'], error={'code': -32603, 'message': 'temporary error'})
+                    continue
                 result = {'stopReason': 'cancelled'}
             elif case == 'steer_accepted':
                 (root / 'prompt-read').touch()
@@ -144,7 +149,8 @@ impl Fixture {
 
     async fn start_in(case: &str, scope: SessionScope) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let adapter = dir.path().join("codex-acp");
+        let kimi = case == "steer_fallback_kimi";
+        let adapter = dir.path().join(if kimi { "kimi" } else { "codex-acp" });
         std::fs::write(&adapter, ADAPTER).unwrap();
         std::fs::set_permissions(&adapter, std::fs::Permissions::from_mode(0o755)).unwrap();
         let mut config = crate::build_mcp_servers_tests::test_config();
@@ -170,6 +176,12 @@ impl Fixture {
             .unwrap();
         let event_id = event.id.to_hex();
         let mut queue = EventQueue::new(DedupMode::Queue);
+        if kimi {
+            queue = queue.with_kimi_recovery(
+                crate::queue::RecoveryPolicy::default(),
+                dir.path().to_str().unwrap(),
+            );
+        }
         queue.push(QueuedEvent {
             channel_id: scope.channel_id(),
             scope: scope.clone(),
@@ -182,7 +194,7 @@ impl Fixture {
         ctx.cwd = dir.path().to_string_lossy().into_owned();
         ctx.memory_enabled = false;
         ctx.context_message_limit = 0;
-        if case == "steer_fallback" {
+        if case.starts_with("steer_fallback") {
             ctx.dedup_mode = DedupMode::Queue;
         }
         if case == "metric" {
@@ -703,12 +715,10 @@ async fn codex_host_late_steers_preserve_dm_order_and_reply_anchor() {
     fixture.stop().await;
 }
 
-#[tokio::test]
-async fn native_steer_fallback_includes_correction_in_first_merged_dm_batch() {
-    for waiting_count in [49, 50] {
+impl Fixture {
+    async fn start_dm(case: &str) -> (Self, PromptChannelInfo) {
         let channel_id = Uuid::new_v4();
-        let mut fixture =
-            Fixture::start_in("steer_fallback", SessionScope::Conversation { channel_id }).await;
+        let fixture = Self::start_in(case, SessionScope::Conversation { channel_id }).await;
         let dm = PromptChannelInfo {
             name: "DM".into(),
             channel_type: "dm".into(),
@@ -728,20 +738,75 @@ async fn native_steer_fallback_includes_correction_in_first_merged_dm_batch() {
                 value: None,
             },
         );
-        let author = Keys::generate();
-        let created_at = nostr::Timestamp::now();
-        let queued_dm = |content: &str| QueuedEvent {
-            channel_id,
-            scope: SessionScope::Conversation { channel_id },
-            event: EventBuilder::new(Kind::Custom(9), content)
-                .custom_created_at(created_at)
-                .tag(Tag::parse(["e", &"a".repeat(64), "", "reply"]).unwrap())
-                .sign_with_keys(&author)
-                .unwrap(),
-            received_at: std::time::Instant::now(),
-            prompt_tag: "test".into(),
-            edit: None,
-        };
+        (fixture, dm)
+    }
+
+    async fn send_steer_fallback(&mut self, correction: QueuedEvent) {
+        let correction_id = correction.event.id.to_hex();
+        assert!(self.queue.push(correction.clone()));
+        let (ack_tx, mut ack_rx) = mpsc::unbounded_channel();
+        crate::QueuedNormalListenerEvent {
+            accepted: true,
+            scope: self.scope.clone(),
+            effective_author: correction.event.pubkey.to_hex(),
+            reaction_target_id: correction_id.clone(),
+            steer_event: crate::queue::BatchEvent {
+                event: correction.event,
+                received_at: correction.received_at,
+                prompt_tag: correction.prompt_tag,
+                edit: correction.edit,
+            },
+            channel_is_dm: true,
+        }
+        .steer_or_interrupt(
+            crate::MultipleEventHandling::Steer,
+            &self.ctx.session_controls,
+            None,
+            &mut self.pool,
+            &mut self.queue,
+            &ack_tx,
+        );
+        let ack = timeout(Duration::from_secs(5), ack_rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(ack.event_id, correction_id);
+        assert!(matches!(
+            ack.ack.unwrap(),
+            SteerAck::Err(SteerError::ExpectedRunIdMissing)
+        ));
+        crate::restore_steer_after_ack(
+            &mut self.pool,
+            &mut self.queue,
+            &ack.scope,
+            &ack.event_id,
+            true,
+        );
+    }
+}
+
+fn queued_dm_events(scope: SessionScope) -> impl Fn(&str) -> QueuedEvent {
+    let author = Keys::generate();
+    let created_at = nostr::Timestamp::now();
+    move |content| QueuedEvent {
+        channel_id: scope.channel_id(),
+        scope: scope.clone(),
+        event: EventBuilder::new(Kind::Custom(9), content)
+            .custom_created_at(created_at)
+            .tag(Tag::parse(["e", &"a".repeat(64), "", "reply"]).unwrap())
+            .sign_with_keys(&author)
+            .unwrap(),
+        received_at: std::time::Instant::now(),
+        prompt_tag: "test".into(),
+        edit: None,
+    }
+}
+
+#[tokio::test]
+async fn native_steer_fallback_includes_correction_in_first_merged_dm_batch() {
+    for waiting_count in [49, 50] {
+        let (mut fixture, dm) = Fixture::start_dm("steer_fallback").await;
+        let queued_dm = queued_dm_events(fixture.scope.clone());
         for n in 1..50 {
             assert!(fixture
                 .queue
@@ -757,45 +822,7 @@ async fn native_steer_fallback_includes_correction_in_first_merged_dm_batch() {
         }
         let correction = queued_dm("stop, correction C");
         let correction_id = correction.event.id;
-        assert!(fixture.queue.push(correction.clone()));
-        let (ack_tx, mut ack_rx) = mpsc::unbounded_channel();
-        crate::QueuedNormalListenerEvent {
-            accepted: true,
-            scope: fixture.scope.clone(),
-            effective_author: author.public_key().to_hex(),
-            reaction_target_id: correction_id.to_hex(),
-            steer_event: crate::queue::BatchEvent {
-                event: correction.event,
-                received_at: correction.received_at,
-                prompt_tag: correction.prompt_tag,
-                edit: correction.edit,
-            },
-            channel_is_dm: true,
-        }
-        .steer_or_interrupt(
-            crate::MultipleEventHandling::Steer,
-            &fixture.ctx.session_controls,
-            None,
-            &mut fixture.pool,
-            &mut fixture.queue,
-            &ack_tx,
-        );
-        let ack = timeout(Duration::from_secs(5), ack_rx.recv())
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(ack.event_id, correction_id.to_hex());
-        assert!(matches!(
-            ack.ack.unwrap(),
-            SteerAck::Err(SteerError::ExpectedRunIdMissing)
-        ));
-        crate::restore_steer_after_ack(
-            &mut fixture.pool,
-            &mut fixture.queue,
-            &ack.scope,
-            &ack.event_id,
-            true,
-        );
+        fixture.send_steer_fallback(correction).await;
         let result = fixture.result().await;
         assert!(matches!(result.outcome, PromptOutcome::Cancelled));
         assert!(!result.agent.acp.codex_host_failed);
@@ -840,4 +867,102 @@ async fn native_steer_fallback_includes_correction_in_first_merged_dm_batch() {
         assert_eq!(remaining, waiting_ids[49..]);
         fixture.stop().await;
     }
+}
+
+#[tokio::test]
+async fn native_steer_fallback_preserves_kimi_order_and_reserves_at_capacity() {
+    for waiting_count in [1, 49, 50] {
+        let (mut fixture, _) = Fixture::start_dm("steer_fallback_kimi").await;
+        let queued_dm = queued_dm_events(fixture.scope.clone());
+        // Hold the logical work once. Messages arriving after this point wait
+        // behind that work, even before a worker becomes available.
+        let worker = fixture.pool.agents[0].take().unwrap();
+        assert!(worker.acp.is_kimi());
+        assert_eq!(fixture.dispatch(), 0);
+        fixture.pool.agents[0] = Some(worker);
+        let backlog: Vec<_> = (0..waiting_count)
+            .map(|n| format!("choose option [{n}]"))
+            .collect();
+        for message in &backlog {
+            assert!(fixture.queue.push(queued_dm(message)));
+        }
+        assert_eq!(fixture.dispatch(), 1);
+        assert!(fixture.queue.has_logical_work_in_flight(&fixture.scope));
+        wait_for(|| fixture.dir.path().join("prompt-read").exists()).await;
+        fixture.send_steer_fallback(queued_dm("correction C")).await;
+        let result = fixture.result().await;
+        assert!(matches!(result.outcome, PromptOutcome::Cancelled));
+        fixture.apply(result);
+
+        assert_eq!(fixture.dispatch(), 1);
+        let result = fixture.result().await;
+        fixture.apply(result);
+        let prompts = std::fs::read_to_string(fixture.dir.path().join("prompts")).unwrap();
+        assert_eq!(prompts.lines().count(), 2);
+        let resumed = prompts.lines().last().unwrap();
+        let mut positions = Vec::new();
+        for expected in backlog
+            .iter()
+            .take(49)
+            .map(String::as_str)
+            .chain(["correction C"])
+        {
+            assert_eq!(resumed.matches(expected).count(), 1, "{resumed}");
+            positions.push(resumed.find(expected).unwrap());
+        }
+        assert!(
+            positions.windows(2).all(|pair| pair[0] < pair[1]),
+            "{resumed}"
+        );
+        let remaining = fixture
+            .queue
+            .flush_next()
+            .into_iter()
+            .flat_map(|batch| batch.events)
+            .map(|entry| entry.event.content)
+            .collect::<Vec<_>>();
+        assert_eq!(remaining, backlog[waiting_count.min(49)..]);
+        fixture.stop().await;
+    }
+}
+
+#[tokio::test]
+async fn native_steer_fallback_cancel_error_retries_full_original_batch() {
+    let (mut fixture, _) = Fixture::start_dm("steer_fallback_error").await;
+    let queued_dm = queued_dm_events(fixture.scope.clone());
+    let mut original_ids = vec![fixture.event_id.clone()];
+    for n in 1..50 {
+        let event = queued_dm(&format!("original message {n}"));
+        original_ids.push(event.event.id.to_hex());
+        assert!(fixture.queue.push(event));
+    }
+    assert_eq!(fixture.dispatch(), 1);
+    wait_for(|| fixture.dir.path().join("prompt-read").exists()).await;
+    let correction = queued_dm("correction C");
+    let correction_id = correction.event.id;
+    fixture.send_steer_fallback(correction).await;
+    let result = fixture.result().await;
+    assert!(matches!(
+        result.outcome,
+        PromptOutcome::Error(crate::acp::AcpError::AgentError { code: -32603, .. })
+    ));
+    fixture.apply(result);
+
+    let deadline = fixture.queue.next_retry_deadline().unwrap();
+    tokio::time::sleep_until(deadline.into()).await;
+    let retry = fixture.queue.flush_next().unwrap();
+    assert!(retry.cancelled_events.is_empty());
+    assert_eq!(
+        retry
+            .events
+            .iter()
+            .map(|entry| entry.event.id.to_hex())
+            .collect::<Vec<_>>(),
+        original_ids
+    );
+    fixture.queue.mark_complete(&fixture.scope);
+    let correction = fixture.queue.flush_next().unwrap();
+    assert_eq!(correction.events.len(), 1);
+    assert_eq!(correction.events[0].event.id, correction_id);
+    fixture.stop().await;
 }

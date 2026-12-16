@@ -3014,7 +3014,7 @@ New module: `false`.
 
 ## `crates/buzz-acp/src/queue.rs`
 
-Integrate existing reynholm/buzz main 33f54de2 without retiring fork patches Kimi recovery: preserve original logical work and delivery identity across bounded retries, permission and checked child retirement. Restore withheld native steers by their original arrival time on acknowledgment or expiry. Reserve a place for the event that stopped a turn until the next merged batch is assigned.
+Integrate existing reynholm/buzz main 33f54de2 without retiring fork patches Kimi recovery: preserve original logical work and delivery identity across bounded retries, permission and checked child retirement. Restore withheld native steers by their original arrival time on acknowledgment or expiry. Reserve a place for the correction in a cancelled steer merge until the batch is assigned. Preserve the full original batch on ordinary retry.
 
 New module: `false`.
 
@@ -3025,12 +3025,14 @@ New module: `false`.
 - Invocation: `crates/buzz-acp/src/queue.rs` → `restore_steer_by_arrival`; exact call `Self::restore_steer_by_arrival(queue, withheld);`; behavior test `test_native_steer_bulk_release_preserves_fifo`; verify `cargo test --locked -p buzz-acp --lib test_native_steer_bulk_release_preserves_fifo -- --test-threads=1`
 - Invocation: `crates/buzz-acp/src/lib.rs` → `release_native_steer_for_merge`; exact call `queue.release_native_steer_for_merge(scope, event_id);`; behavior test `native_steer_fallback_includes_correction_in_first_merged_dm_batch`; verify `cargo test --locked -p buzz-acp --lib native_steer_fallback_includes_correction_in_first_merged_dm_batch -- --test-threads=1`
 - Invocation: `crates/buzz-acp/src/lib.rs` → `consume_steer_merge_target`; exact call `queue.consume_steer_merge_target(&batch);`; behavior test `test_steer_merge_target_survives_unstarted_flush_and_late_ack`; verify `cargo test --locked -p buzz-acp --lib test_steer_merge_target_survives_unstarted_flush_and_late_ack -- --test-threads=1`
+- Invocation: `crates/buzz-acp/src/lib.rs` → `requeue`; exact call `else if let Some(dead) = queue.requeue(batch) {`; behavior test `native_steer_fallback_cancel_error_retries_full_original_batch`; verify `cargo test --locked -p buzz-acp --lib native_steer_fallback_cancel_error_retries_full_original_batch -- --test-threads=1`
 - Verify: `just ci`
 - Verify: `BUZZ_TEST_BIN_DIR="$PWD/target/debug" env -u BUZZ_ACP_ALLOWED_RESPOND_TO -u BUZZ_ACP_LAZY_POOL -u BUZZ_ACP_IDLE_POOL_SLEEP -u BUZZ_ACP_SESSION_POLICY cargo test --locked -p buzz-acp -- --test-threads=4`
 - Verify: `cargo test --locked -p buzz-acp --lib codex_host_late_steers_preserve_dm_order_and_reply_anchor -- --test-threads=1`
 - Verify: `cargo test --locked -p buzz-acp --lib test_native_steer_bulk_release_preserves_fifo -- --test-threads=1`
 - Verify: `cargo test --locked -p buzz-acp --lib native_steer_fallback_includes_correction_in_first_merged_dm_batch -- --test-threads=1`
 - Verify: `cargo test --locked -p buzz-acp --lib test_steer_merge_target_survives_unstarted_flush_and_late_ack -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib native_steer_fallback_cancel_error_retries_full_original_batch -- --test-threads=1`
 
 ## `crates/buzz-acp/src/recovery_wake.rs`
 
@@ -8577,7 +8579,7 @@ New module: `true`.
 
 ## `crates/buzz-acp/src/pool/codex_host_recovery_tests.rs`
 
-Verify missing Codex host recovery over real ACP pipes, preserving background collection, signed notices, interruption semantics and accepted steers. Verify admission order and the reply anchor after successive refused steers. Verify steer fallback with a full first merged batch in a threaded DM.
+Verify missing Codex host recovery over real ACP pipes, preserving background collection, signed notices, interruption semantics and accepted steers. Verify admission order and the reply anchor after successive refused steers. Verify steer fallback in full batches, logical-work merges and ordinary retries after a failed cancellation.
 
 New module: `true`.
 
@@ -8588,6 +8590,8 @@ New module: `true`.
 - Required symbol: `async fn codex_host_warning_releases_only_unsent_steer(`
 - Required symbol: `async fn codex_host_late_steers_preserve_dm_order_and_reply_anchor(`
 - Required symbol: `async fn native_steer_fallback_includes_correction_in_first_merged_dm_batch(`
+- Required symbol: `async fn native_steer_fallback_preserves_kimi_order_and_reserves_at_capacity(`
+- Required symbol: `async fn native_steer_fallback_cancel_error_retries_full_original_batch(`
 - Verify: `cargo test --locked -p buzz-acp --lib codex_host_recovery_tests -- --test-threads=1`
 
 ## `crates/git-sign-nostr/src/lib.rs`
@@ -9936,12 +9940,14 @@ New module: `true`.
 
 ## `crates/buzz-acp/src/queue/recovery.rs`
 
-Retain original logical work, delivery identity, bounded independent jitter and revocation across retry and collection
+Retain original logical work, delivery identity, bounded independent jitter and revocation across retry and collection. Preserve arrival order in logical steer merges and reserve a slot for a compatible correction when the merge fills.
 
 New module: `true`.
 
 - Invocation: `crates/buzz-acp/src/queue/recovery.rs` → `record_continuation_reply_route`; exact call `self.record_continuation_reply_route(&scope, continuation);`; behavior test `kimi_collection_crash_retry_listener_interrupt_delivers_correction`; verify `BUZZ_TEST_BIN_DIR="$PWD/target/debug" env -u BUZZ_ACP_ALLOWED_RESPOND_TO -u BUZZ_ACP_LAZY_POOL -u BUZZ_ACP_IDLE_POOL_SLEEP -u BUZZ_ACP_SESSION_POLICY cargo test --locked -p buzz-acp -- --test-threads=1`
+- Invocation: `crates/buzz-acp/src/queue.rs` → `merge_logical_control`; exact call `self.merge_logical_control(batch, reason);`; behavior test `native_steer_fallback_preserves_kimi_order_and_reserves_at_capacity`; verify `cargo test --locked -p buzz-acp --lib native_steer_fallback_preserves_kimi_order_and_reserves_at_capacity -- --test-threads=1`
 - Verify: `BUZZ_TEST_BIN_DIR="$PWD/target/debug" env -u BUZZ_ACP_ALLOWED_RESPOND_TO -u BUZZ_ACP_LAZY_POOL -u BUZZ_ACP_IDLE_POOL_SLEEP -u BUZZ_ACP_SESSION_POLICY cargo test --locked -p buzz-acp -- --test-threads=4`
+- Verify: `cargo test --locked -p buzz-acp --lib native_steer_fallback_preserves_kimi_order_and_reserves_at_capacity -- --test-threads=1`
 
 ## `crates/buzz-acp/src/queue/recovery_observer.rs`
 

@@ -380,7 +380,8 @@ pub struct EventQueue {
     /// by `flush_next` / `has_flushable_work` (recover, not log-and-drop —
     /// the events were never delivered to the agent).
     withheld_native_steer: HashMap<SessionScope, Vec<QueuedEvent>>,
-    /// The event that stopped a turn needs one slot in the next prompt batch.
+    /// A steer fallback's correction. It gets a reserved slot only if the
+    /// original turn is requeued for a cancelled merge.
     steer_merge_targets: HashMap<SessionScope, EventId>,
     /// Duration after which an in-flight channel is auto-expired as orphaned.
     /// Must be strictly greater than `max_turn_duration` so a turn running to
@@ -651,13 +652,17 @@ impl EventQueue {
         // Reserve one slot for the correction that stopped the original turn
         // if it would otherwise miss this batch. Leave displaced input queued.
         let queue = self.queues.entry(scope.clone()).or_default();
-        let correction = self.steer_merge_targets.get(&scope).and_then(|id| {
-            let position = queue.iter().position(|event| event.event.id == *id)?;
-            if position < MAX_BATCH_EVENTS {
-                return None;
-            }
-            queue.remove(position)
-        });
+        let correction = if self.cancel_reasons.get(&scope) == Some(&CancelReason::Steer) {
+            self.steer_merge_targets.get(&scope).and_then(|id| {
+                let position = queue.iter().position(|event| event.event.id == *id)?;
+                if position < MAX_BATCH_EVENTS {
+                    return None;
+                }
+                queue.remove(position)
+            })
+        } else {
+            None
+        };
         let drain_count = (MAX_BATCH_EVENTS - usize::from(correction.is_some())).min(queue.len());
         let mut events: Vec<BatchEvent> = queue
             .drain(..drain_count)
@@ -760,6 +765,9 @@ impl EventQueue {
     /// Also cleans up any already-expired `retry_after` entry.
     pub fn mark_complete<K: IntoScope>(&mut self, scope: K) {
         let scope = scope.into_scope();
+        if self.cancel_reasons.get(&scope) != Some(&CancelReason::Steer) {
+            self.steer_merge_targets.remove(&scope);
+        }
         self.in_flight_work.remove(&scope);
         let collecting = self.in_flight_continuations.remove(&scope);
         self.in_flight_scopes.remove(&scope);
@@ -833,6 +841,7 @@ impl EventQueue {
     /// Note: does NOT remove from `in_flight_channels` — caller must call
     /// `mark_complete` separately.
     pub fn requeue(&mut self, batch: FlushBatch) -> Option<FlushBatch> {
+        self.steer_merge_targets.remove(&batch.scope);
         if batch.work.is_some() {
             return self.requeue_logical_work(batch);
         }
@@ -1436,7 +1445,7 @@ impl EventQueue {
         self.restore_native_steer(scope.into_scope(), event_id, false);
     }
 
-    /// Keep a correction in the first resumed batch after the steer fallback.
+    /// Restore the correction and record it for a possible cancelled merge.
     pub(crate) fn release_native_steer_for_merge(&mut self, scope: &SessionScope, event_id: &str) {
         self.restore_native_steer(scope.clone(), event_id, true);
     }
@@ -1468,18 +1477,11 @@ impl EventQueue {
             self.withheld_native_steer.remove(&scope);
         }
         let channel_id = scope.channel_id();
-        let logical_merge = for_merge && self.has_logical_work_in_flight(&scope);
         let queue = self.queues.entry(scope.clone()).or_default();
-        if logical_merge {
-            // Logical recovery merges route-compatible events in queue order
-            // under the original work's remaining budget. Keep its input priority.
-            queue.push_front(qe);
-        } else {
-            if for_merge {
-                self.steer_merge_targets.insert(scope.clone(), qe.event.id);
-            }
-            Self::restore_steer_by_arrival(queue, qe);
+        if for_merge {
+            self.steer_merge_targets.insert(scope.clone(), qe.event.id);
         }
+        Self::restore_steer_by_arrival(queue, qe);
         while queue.len() > MAX_PENDING_PER_SCOPE {
             Self::drop_newest_without_reservation(queue, self.steer_merge_targets.get(&scope));
             tracing::warn!(
@@ -1530,6 +1532,7 @@ impl EventQueue {
     /// events were never delivered to the agent, so normal dispatch must
     /// have a chance to deliver them.
     fn recover_withheld_for_expired_scope(&mut self, scope: &SessionScope) {
+        self.steer_merge_targets.remove(scope);
         let Some(entries) = self.withheld_native_steer.remove(scope) else {
             return;
         };
@@ -6805,6 +6808,8 @@ mod tests {
         let mut q = EventQueue::new(DedupMode::Queue);
         let ch = Uuid::new_v4();
         let scope = conv(ch);
+        assert!(q.push(make_queued(ch, "original")));
+        let original = q.flush_next().unwrap();
         let late = make_queued_at(ch, "late ack", Duration::from_secs(5));
         let late_id = late.event.id.to_hex();
         assert!(q.push(late));
@@ -6821,6 +6826,8 @@ mod tests {
         assert!(q.push(correction));
         assert!(q.mark_native_steer_pending(&scope, &correction_id.to_hex()));
         q.release_native_steer_for_merge(&scope, &correction_id.to_hex());
+        q.requeue_as_cancelled(original, CancelReason::Steer);
+        q.mark_complete(&scope);
 
         let held = q.flush_next().unwrap();
         assert_eq!(held.events.last().unwrap().event.id, correction_id);
