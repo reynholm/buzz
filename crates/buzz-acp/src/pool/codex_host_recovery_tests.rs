@@ -1,0 +1,567 @@
+//! Exercise Codex host failure through the ACP pipes, dispatcher and queue.
+use super::*;
+use crate::queue::{EventQueue, QueuedEvent};
+use nostr::{EventBuilder, Keys, Kind, Tag};
+use std::os::unix::fs::PermissionsExt;
+
+const ADAPTER: &str = r#"#!/usr/bin/env python3
+import json, os, pathlib, signal, subprocess, sys, time
+root = pathlib.Path(sys.argv[1])
+case = sys.argv[2]
+old_worker = not (root / 'worker-started').exists()
+(root / 'worker-started').touch()
+signal.signal(signal.SIGCHLD, signal.SIG_IGN)
+prompts = 0
+session = f'codex-session-{os.getpid()}'
+
+def send(**fields):
+    print(json.dumps(dict(jsonrpc='2.0', **fields)), flush=True)
+
+def warn():
+    title = 'Code Mode is unavailable because failed to spawn code-mode host /old package/bin/codex-code-mode-host: host executable was not found. Code mode will fail closed; enable `features.code_mode_host` and install `codex-code-mode-host`.'
+    failure = {'id': f'notice-{prompts}', 'revision': 1, 'category': 'unknown', 'severity': 'warning', 'title': title, 'actions': []}
+    update = {'sessionUpdate': 'session_info_update', '_meta': {'jetbrains': {'air': {'version': 1, 'sessionFailure': failure}}}}
+    send(method='session/update', params={'sessionId': session, 'update': update})
+
+def await_warning_read():
+    # A response proves Buzz has consumed all preceding notifications, including the warning.
+    send(id='permission', method='session/request_permission', params={'sessionId': session,
+         'toolCall': {'toolCallId': 'sync', 'title': 'Sync after warning'},
+         'options': [{'optionId': 'allow', 'name': 'Allow', 'kind': 'allow_once'}]})
+    assert json.loads(sys.stdin.readline())['id'] == 'permission'
+    (root / 'warning-read').touch()
+
+def start_child():
+    subprocess.Popen([sys.executable, '-c', """
+from pathlib import Path
+import sys, time
+root = Path(sys.argv[1])
+deadline = time.monotonic() + 30
+while not (root / 'release').exists() and time.monotonic() < deadline:
+    time.sleep(0.01)
+if (root / 'release').exists():
+    (root / 'child-result').touch()
+""", str(root)])
+
+for line in sys.stdin:
+    request = json.loads(line)
+    if 'id' not in request:
+        continue
+    method = request['method']
+    result = {}
+    if method == 'initialize':
+        result = {'protocolVersion': 2, 'agentInfo': {'name': '@agentclientprotocol/codex-acp', 'version': '2.1.1'},
+                  '_meta': {'steering': {'supported': True}}}
+    elif method == 'session/new':
+        result = {'sessionId': session}
+    elif method == 'session/prompt':
+        prompts += 1
+        with (root / 'prompts').open('a') as log:
+            print(json.dumps(request['params']), file=log)
+        result = {'stopReason': 'end_turn'}
+        if old_worker and prompts == 1:
+            if case == 'steer_accepted':
+                (root / 'prompt-read').touch()
+                steer = json.loads(sys.stdin.readline())
+                assert steer['method'] == '_session/steering'
+                warn()
+                send(id=steer['id'], result={'outcome':'injected'})
+            elif case == 'steer_pending':
+                warn()
+                await_warning_read()
+                # Hold the prompt open so the test can observe the acknowledgment.
+                # If a broken worker receives a steer it will answer with success.
+                import select
+                deadline = time.monotonic() + 10
+                while not (root / 'finish-turn').exists() and time.monotonic() < deadline:
+                    if select.select([sys.stdin], [], [], 0.01)[0]:
+                        steer = json.loads(sys.stdin.readline())
+                        (root / 'unexpected-steer').touch()
+                        send(id=steer['id'], result={'outcome':'injected'})
+            else:
+                start_child()
+                if case != 'interrupt':
+                    warn()
+                if case == 'metric':
+                    result['usage'] = {'inputTokens': 7, 'outputTokens': 3, 'totalTokens': 10}
+        elif old_worker and prompts == 2:
+            if case in ('collection_rpc_error', 'collection_warning', 'interrupt'):
+                warn()
+            if case == 'collection_rpc_error':
+                send(id=request['id'], error={'code': -32603, 'message': 'temporary error'})
+                continue
+            if case == 'interrupt':
+                await_warning_read()
+                assert json.loads(sys.stdin.readline())['method'] == 'session/cancel'
+    send(id=request['id'], result=result)
+"#;
+
+struct Fixture {
+    dir: tempfile::TempDir,
+    config: crate::Config,
+    pool: AgentPool,
+    scope: SessionScope,
+    event_id: String,
+    queue: EventQueue,
+    ctx: Arc<PromptContext>,
+    notices: mpsc::UnboundedReceiver<nostr::Event>,
+    relay: tokio::task::JoinHandle<()>,
+}
+
+fn worker(acp: AcpClient, protocol_version: u32, agent_name: String) -> OwnedAgent {
+    OwnedAgent {
+        index: 0,
+        acp,
+        state: SessionState::default(),
+        model_capabilities: None,
+        desired_model: None,
+        model_overridden: false,
+        desired_model_request_id: None,
+        desired_model_pending_ack: false,
+        startup_effort: None,
+        agent_name,
+        goose_system_prompt_supported: None,
+        protocol_version,
+        background_context: None,
+    }
+}
+
+impl Fixture {
+    async fn start(case: &str) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let adapter = dir.path().join("codex-acp");
+        std::fs::write(&adapter, ADAPTER).unwrap();
+        std::fs::set_permissions(&adapter, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut config = crate::build_mcp_servers_tests::test_config();
+        config.agent_command = adapter.to_string_lossy().into_owned();
+        config.agent_args = vec![dir.path().to_string_lossy().into_owned(), case.into()];
+        let (acp, protocol, name) = crate::spawn_and_init(
+            &config.agent_command,
+            &config.agent_args,
+            &[],
+            false,
+            0,
+            None,
+        )
+        .await
+        .unwrap();
+        let pool = AgentPool::from_slots(vec![Some(worker(acp, protocol, name))]);
+        let scope = SessionScope::Thread {
+            channel_id: Uuid::new_v4(),
+            root_event_id: "a".repeat(64),
+        };
+        let event = EventBuilder::new(Kind::Custom(9), "original request")
+            .tag(Tag::parse(["e", scope.root_event_id().unwrap(), "", "reply"]).unwrap())
+            .sign_with_keys(&Keys::generate())
+            .unwrap();
+        let event_id = event.id.to_hex();
+        let mut queue = EventQueue::new(DedupMode::Queue);
+        queue.push(QueuedEvent {
+            channel_id: scope.channel_id(),
+            scope: scope.clone(),
+            event,
+            prompt_tag: "test".into(),
+            received_at: std::time::Instant::now(),
+            edit: None,
+        });
+        let mut ctx = tests::make_prompt_context_no_owner();
+        ctx.cwd = dir.path().to_string_lossy().into_owned();
+        ctx.memory_enabled = false;
+        ctx.context_message_limit = 0;
+        if case == "metric" {
+            ctx.agent_owner_pubkey = Some(Keys::generate().public_key());
+        }
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        ctx.rest_client.base_url = format!("http://{}", listener.local_addr().unwrap());
+        ctx.channel_info = ChannelInfoResolver::new(HashMap::new(), ctx.rest_client.clone());
+        let (notices_tx, notices) = mpsc::unbounded_channel();
+        let root = dir.path().to_path_buf();
+        let project_unavailable = root.join("project-unavailable");
+        let relay = axum::Router::new()
+            .route(
+                "/query",
+                axum::routing::post(move || async move {
+                    let status = if project_unavailable.exists() {
+                        axum::http::StatusCode::BAD_REQUEST
+                    } else {
+                        axum::http::StatusCode::OK
+                    };
+                    (status, axum::Json(serde_json::json!([])))
+                }),
+            )
+            .route(
+                "/events",
+                axum::routing::post(move |axum::Json(event): axum::Json<nostr::Event>| {
+                    let root = root.clone();
+                    let notices_tx = notices_tx.clone();
+                    async move {
+                        if event.kind == Kind::Custom(9) {
+                            notices_tx.send(event).unwrap();
+                        } else if event.kind
+                            == Kind::Custom(buzz_core::kind::KIND_AGENT_TURN_METRIC as u16)
+                        {
+                            std::fs::write(root.join("release"), "").unwrap();
+                            wait_for(|| root.join("child-result").exists()).await;
+                            tokio::time::sleep(Duration::from_millis(500)).await;
+                        }
+                        axum::Json(serde_json::json!({"accepted": true}))
+                    }
+                }),
+            );
+        let relay = tokio::spawn(async move { axum::serve(listener, relay).await.unwrap() });
+        Self {
+            dir,
+            config,
+            pool,
+            scope,
+            event_id,
+            queue,
+            ctx: Arc::new(ctx),
+            notices,
+            relay,
+        }
+    }
+
+    fn dispatch(&mut self) -> usize {
+        background_work_tests::dispatch(&mut self.pool, &mut self.queue, &self.ctx)
+    }
+
+    async fn result(&mut self) -> PromptResult {
+        timeout(Duration::from_secs(10), self.pool.result_rx.recv())
+            .await
+            .unwrap()
+            .unwrap()
+    }
+
+    fn apply(&mut self, result: PromptResult) {
+        background_work_tests::apply_result(
+            &mut self.pool,
+            &mut self.queue,
+            result,
+            Some(&self.ctx.rest_client),
+            &HashSet::new(),
+        );
+    }
+
+    fn follow_up(&mut self) {
+        background_work_tests::push_new_message(&mut self.queue, &self.scope);
+    }
+
+    async fn finish_child(&mut self) {
+        std::fs::write(self.dir.path().join("release"), "").unwrap();
+        wait_for(|| {
+            self.pool.queue_finished_background_work(&mut self.queue);
+            self.queue.has_pending_continuation(&self.scope)
+        })
+        .await;
+        assert!(self.dir.path().join("child-result").exists());
+    }
+
+    async fn stop(&mut self) {
+        for agent in self.pool.agents.iter_mut().flatten() {
+            agent.acp.shutdown().await;
+        }
+        self.relay.abort();
+    }
+}
+
+async fn wait_for(mut ready: impl FnMut() -> bool) {
+    timeout(Duration::from_secs(5), async {
+        while !ready() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn codex_host_loss_does_not_replay_and_replaces_only_after_collection() {
+    let mut fixture = Fixture::start("standard").await;
+    let mut circuits = [crate::SlotCircuit {
+        crash_times: vec![],
+        open_until: None,
+        respawn_in_flight: false,
+    }];
+    let (tx, mut rx) = mpsc::channel(8);
+    let mut tasks = JoinSet::new();
+    let mut replace = |fixture: &mut Fixture| {
+        crate::worker_retirement::replace_failed_codex_workers(
+            &mut fixture.pool,
+            &fixture.config,
+            &mut circuits,
+            &tx,
+            &mut tasks,
+            None,
+        );
+    };
+    assert_eq!(fixture.dispatch(), 1);
+    let result = fixture.result().await;
+    assert!(
+        matches!(&result.outcome, PromptOutcome::Error(AcpError::CodexHostUnavailable(title))
+        if title.ends_with("/old package/bin/codex-code-mode-host: host executable was not found"))
+    );
+    assert!(!result
+        .agent
+        .state
+        .deliveries
+        .get(&fixture.scope)
+        .is_some_and(|ledger| ledger.delivered_event_ids.contains(&fixture.event_id)));
+    let old_process = result.agent.acp.process_instance;
+    let old_session = result.agent.state.sessions[&fixture.scope].clone();
+    fixture.apply(result);
+    let notice = timeout(Duration::from_secs(5), fixture.notices.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    notice.verify().unwrap();
+    assert_eq!(notice.pubkey, fixture.ctx.agent_keys.public_key());
+    assert_eq!(
+        crate::queue::parse_thread_tags(&notice)
+            .root_event_id
+            .as_deref(),
+        fixture.scope.root_event_id()
+    );
+    assert!(
+        !fixture.queue.has_undispatched_work(),
+        "the failed request must never be replayed"
+    );
+    assert!(
+        fixture.pool.has_runtime_hold(),
+        "an actual child must hold the failed worker"
+    );
+    assert!(fixture.pool.try_claim(Some(&fixture.scope)).is_none());
+    assert!(fixture.pool.try_claim(None).is_none());
+    replace(&mut fixture);
+    assert!(
+        fixture.pool.slot_alive(0),
+        "replacement must wait for the child"
+    );
+    assert!(rx.try_recv().is_err());
+    fixture.follow_up();
+    assert_eq!(fixture.dispatch(), 0);
+    fixture.finish_child().await;
+    replace(&mut fixture);
+    assert!(
+        fixture.pool.slot_alive(0),
+        "replacement must also wait for collection"
+    );
+    assert_eq!(fixture.dispatch(), 1);
+    let result = fixture.result().await;
+    assert_eq!(result.agent.state.sessions[&fixture.scope], old_session);
+    assert!(matches!(
+        result.outcome,
+        PromptOutcome::Ok(StopReason::EndTurn)
+    ));
+    fixture.apply(result);
+    assert!(
+        fixture.pool.try_claim(Some(&fixture.scope)).is_none(),
+        "completed collection must not heal the worker"
+    );
+    replace(&mut fixture);
+    let replacement = timeout(Duration::from_secs(10), rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    let (acp, protocol, name) = replacement.result.unwrap();
+    assert_ne!(acp.process_instance, old_process);
+    fixture.pool.return_agent(worker(acp, protocol, name));
+    assert_eq!(fixture.dispatch(), 1);
+    let mut result = fixture.result().await;
+    assert!(matches!(
+        result.outcome,
+        PromptOutcome::Ok(StopReason::EndTurn)
+    ));
+    assert_ne!(result.agent.state.sessions[&fixture.scope], old_session);
+    result.agent.acp.shutdown().await;
+
+    let log = std::fs::read_to_string(fixture.dir.path().join("prompts")).unwrap();
+    let prompts: Vec<_> = log.lines().collect();
+    assert_eq!(prompts.len(), 3);
+    assert!(prompts[0].contains("original request"));
+    assert!(prompts[1].contains("The background child process"));
+    assert!(prompts[2].contains("unrelated new request"));
+    assert!(prompts[1..]
+        .iter()
+        .all(|prompt| !prompt.contains(&fixture.event_id)));
+    fixture.stop().await;
+}
+
+#[tokio::test]
+async fn codex_host_collection_retry_preserves_original_delivery_key() {
+    for case in ["project", "collection_rpc_error", "collection_warning"] {
+        let mut fixture = Fixture::start(case).await;
+        assert_eq!(fixture.dispatch(), 1);
+        let result = fixture.result().await;
+        assert!(matches!(
+            result.outcome,
+            PromptOutcome::Error(AcpError::CodexHostUnavailable(_))
+        ));
+        let session = result.agent.state.sessions[&fixture.scope].clone();
+        fixture.apply(result);
+        fixture.finish_child().await;
+        let key = fixture.pool.runtime_holds[&0]
+            .continuation
+            .as_ref()
+            .unwrap()
+            .delivery_key;
+        if case == "project" {
+            fixture.ctx.channel_info.cache.write().unwrap().insert(
+                fixture.scope.channel_id(),
+                PromptChannelInfo {
+                    name: "channel".into(),
+                    channel_type: "stream".into(),
+                    ..Default::default()
+                },
+            );
+            fixture.ctx.channel_info.projects.write().unwrap().insert(
+                fixture.scope.channel_id(),
+                CachedProjectInfo {
+                    fetched_at: std::time::Instant::now() - Duration::from_secs(31),
+                    value: None,
+                },
+            );
+            std::fs::write(fixture.dir.path().join("project-unavailable"), "").unwrap();
+        }
+        assert_eq!(fixture.dispatch(), 1);
+        let result = fixture.result().await;
+        assert!(
+            matches!(
+                (&result.outcome, case),
+                (PromptOutcome::ProjectContextIndeterminate(_), "project")
+                    | (
+                        PromptOutcome::Error(AcpError::AgentError { code: -32603, .. }),
+                        "collection_rpc_error"
+                    )
+                    | (
+                        PromptOutcome::Error(AcpError::CodexHostUnavailable(_)),
+                        "collection_warning"
+                    )
+            ),
+            "{case}"
+        );
+        assert_eq!(result.agent.state.sessions[&fixture.scope], session);
+        assert_eq!(
+            result.agent.acp.codex_host_warning().is_some(),
+            case != "project"
+        );
+        assert!(result.agent.acp.codex_host_failed);
+        fixture.apply(result);
+        assert!(fixture.pool.has_runtime_hold(), "{case}");
+        assert!(
+            !fixture.queue.has_flushable_work(),
+            "retry backoff must apply to {case}"
+        );
+        tokio::time::sleep_until(fixture.queue.next_retry_deadline().unwrap().into()).await;
+        let retry = fixture.queue.flush_next().unwrap();
+        assert_eq!(retry.continuation.unwrap().delivery_key, key);
+        assert!(retry.events.is_empty() && retry.cancelled_events.is_empty());
+        fixture.stop().await;
+    }
+}
+
+#[tokio::test]
+async fn codex_host_loss_preserves_child_observed_before_metric_await() {
+    let mut fixture = Fixture::start("metric").await;
+    assert_eq!(fixture.dispatch(), 1);
+    let result = fixture.result().await;
+    assert!(fixture.dir.path().join("child-result").exists());
+    assert!(matches!(
+        result.outcome,
+        PromptOutcome::Error(AcpError::CodexHostUnavailable(_))
+    ));
+    fixture.apply(result);
+    fixture
+        .pool
+        .queue_finished_background_work(&mut fixture.queue);
+    assert!(fixture.queue.has_pending_continuation(&fixture.scope));
+    fixture.stop().await;
+}
+
+#[tokio::test]
+async fn codex_host_warning_during_interrupt_preserves_earlier_collection() {
+    for signal in [ControlSignal::Interrupt, ControlSignal::Cancel] {
+        let preserve = matches!(signal, ControlSignal::Interrupt);
+        let mut fixture = Fixture::start("interrupt").await;
+        assert_eq!(fixture.dispatch(), 1);
+        let result = fixture.result().await;
+        let session = result.agent.state.sessions[&fixture.scope].clone();
+        fixture.apply(result);
+        let key = fixture.pool.runtime_holds[&0]
+            .continuation
+            .as_ref()
+            .unwrap()
+            .delivery_key;
+        fixture.follow_up();
+        assert_eq!(fixture.dispatch(), 1);
+        wait_for(|| fixture.dir.path().join("warning-read").exists()).await;
+        assert!(crate::signal_in_flight_task_for_scope(
+            &mut fixture.pool,
+            &fixture.scope,
+            signal
+        ));
+        let result = fixture.result().await;
+        assert_eq!(
+            result.agent.state.sessions.get(&fixture.scope) == Some(&session),
+            preserve
+        );
+        fixture.apply(result);
+        assert!(
+            !fixture.queue.has_undispatched_work(),
+            "interrupted foreground request must never replay"
+        );
+        if preserve {
+            fixture.finish_child().await;
+            let batch = fixture.queue.flush_next().unwrap();
+            assert_eq!(batch.continuation.unwrap().delivery_key, key);
+        } else {
+            assert!(fixture
+                .pool
+                .runtime_holds
+                .get(&0)
+                .is_none_or(|hold| hold.continuation.is_none()));
+        }
+        fixture.stop().await;
+    }
+}
+
+#[tokio::test]
+async fn codex_host_warning_releases_only_unsent_steer() {
+    for (case, marker) in [
+        ("steer_pending", "warning-read"),
+        ("steer_accepted", "prompt-read"),
+    ] {
+        let mut fixture = Fixture::start(case).await;
+        assert_eq!(fixture.dispatch(), 1);
+        wait_for(|| fixture.dir.path().join(marker).exists()).await;
+        let (ack_tx, ack_rx) = tokio::sync::oneshot::channel();
+        fixture
+            .pool
+            .send_steer(
+                &fixture.scope,
+                SteerRequest {
+                    prompt_blocks: vec!["follow up".into()],
+                    ack_tx,
+                },
+            )
+            .unwrap();
+        let ack = timeout(Duration::from_secs(5), ack_rx)
+            .await
+            .unwrap()
+            .unwrap();
+        std::fs::write(fixture.dir.path().join("finish-turn"), "").unwrap();
+        let result = fixture.result().await;
+        assert!(matches!(
+            result.outcome,
+            PromptOutcome::Error(AcpError::CodexHostUnavailable(_))
+        ));
+        if case == "steer_pending" {
+            assert!(matches!(ack, SteerAck::PromptCompletedNeutral));
+            assert!(!fixture.dir.path().join("unexpected-steer").exists());
+        } else {
+            assert!(matches!(ack, SteerAck::Success { .. }));
+        }
+        fixture.apply(result);
+        fixture.stop().await;
+    }
+}

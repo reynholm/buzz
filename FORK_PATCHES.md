@@ -2793,7 +2793,7 @@ New module: `false`.
 
 ## `crates/buzz-acp/src/acp.rs`
 
-Integrate existing reynholm/buzz main 33f54de2 without retiring fork patches Route standard usage_update occupancy to the status binding of its own session ID; the harness owns BUZZ_SESSION_STATUS_DIR in adapter spawns. Negotiate structured terminal provider failures and propagate them through the existing queue retry and authentication paths. Kimi recovery: preserve original logical work and delivery identity across bounded retries, permission and checked child retirement. Linux worker memory containment: opt-in cgroup v2 scope per ACP worker, terminal OOM/isolation failures without automatic replay, and checked retirement that retains ownership until cleanup is verified. Drain the Codex prompt and retain the missing-host failure for worker replacement.
+Integrate existing reynholm/buzz main 33f54de2 without retiring fork patches Route standard usage_update occupancy to the status binding of its own session ID; the harness owns BUZZ_SESSION_STATUS_DIR in adapter spawns. Negotiate structured terminal provider failures and propagate them through the existing queue retry and authentication paths. Kimi recovery: preserve original logical work and delivery identity across bounded retries, permission and checked child retirement. Linux worker memory containment: opt-in cgroup v2 scope per ACP worker, terminal OOM/isolation failures without automatic replay, and checked retirement that retains ownership until cleanup is verified. Drain the Codex prompt and retain the missing-host failure for worker replacement. Keep missing-host warnings local to the prompt and release unsent steers without dropping an accepted acknowledgment.
 
 New module: `false`.
 
@@ -2827,12 +2827,14 @@ New module: `false`.
 - Invocation: `crates/buzz-acp/src/acp.rs` → `handle_kimi_permission_request`; exact call `return self.handle_kimi_permission_request(msg).await;`; behavior test `kimi_permission_from_another_session_is_never_approved`; verify `BUZZ_TEST_BIN_DIR="$PWD/target/debug" env -u BUZZ_ACP_ALLOWED_RESPOND_TO -u BUZZ_ACP_LAZY_POOL -u BUZZ_ACP_IDLE_POOL_SLEEP -u BUZZ_ACP_SESSION_POLICY cargo test --locked -p buzz-acp -- --test-threads=4`
 - Invocation: `crates/buzz-acp/src/acp.rs` → `trace_outgoing`; exact call `self.trace_outgoing(&msg, false);
                             match self.write_ndjson(&msg).await {`; behavior test `kimi_native_steer_keeps_safe_logs_and_ack_variants`; verify `BUZZ_TEST_BIN_DIR="$PWD/target/debug" env -u BUZZ_ACP_ALLOWED_RESPOND_TO -u BUZZ_ACP_LAZY_POOL -u BUZZ_ACP_IDLE_POOL_SLEEP -u BUZZ_ACP_SESSION_POLICY cargo test --locked -p buzz-acp -- --test-threads=4`
+- Invocation: `crates/buzz-acp/src/acp.rs` → `send`; exact call `let _ = req.ack_tx.send(crate::pool::SteerAck::PromptCompletedNeutral);`; behavior test `codex_host_warning_releases_only_unsent_steer`; verify `cargo test --locked -p buzz-acp --lib codex_host_recovery_tests -- --test-threads=1`
 - Verify: `just ci`
 - Verify: `BUZZ_TEST_BIN_DIR="$PWD/target/debug" env -u BUZZ_ACP_ALLOWED_RESPOND_TO -u BUZZ_ACP_LAZY_POOL -u BUZZ_ACP_IDLE_POOL_SLEEP -u BUZZ_ACP_SESSION_POLICY cargo test --locked -p buzz-acp -- --test-threads=4`
 - Verify: `cargo test --locked -p buzz-acp --lib linux_resources -- --test-threads=1`
 - Verify: `cargo test --locked -p buzz-acp --lib resource_limit_dead_letters -- --test-threads=1`
 - Verify: `cargo test --locked -p buzz-acp -- --test-threads=1`
 - Verify: `cargo test --locked -p buzz-acp --lib codex_host_loss_does_not_replay_and_replaces_only_after_collection -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib codex_host_recovery_tests -- --test-threads=1`
 
 ## `crates/buzz-acp/src/acp/launch.rs`
 
@@ -2895,7 +2897,7 @@ New module: `false`.
 
 ## `crates/buzz-acp/src/lib.rs`
 
-Integrate existing reynholm/buzz main 33f54de2 without retiring fork patches Preserve the heartbeat collection call with a textual drift guard; full live-service-loop behavioral mutation coverage is not claimed. Refresh idle clocks when a non-heartbeat prompt result is handled (port of block/buzz#7173). Enable session status once per harness and retire status on owner rotate and channel removal; forward the status directory to the managed MCP server. Schedule one asynchronous shared process poll, fence its application, and continue capacity dispatch across unavailable scopes. Main-loop select wiring is textually guarded; full relay-loop mutation coverage is not claimed. Kimi recovery: preserve original logical work and delivery identity across bounded retries, permission and checked child retirement. Linux worker memory containment: opt-in cgroup v2 scope per ACP worker, terminal OOM/isolation failures without automatic replay, and checked retirement that retains ownership until cleanup is verified. Report the Codex helper failure in the original conversation without retrying the request and drive bounded worker replacement.
+Integrate existing reynholm/buzz main 33f54de2 without retiring fork patches Preserve the heartbeat collection call with a textual drift guard; full live-service-loop behavioral mutation coverage is not claimed. Refresh idle clocks when a non-heartbeat prompt result is handled (port of block/buzz#7173). Enable session status once per harness and retire status on owner rotate and channel removal; forward the status directory to the managed MCP server. Schedule one asynchronous shared process poll, fence its application, and continue capacity dispatch across unavailable scopes. Main-loop select wiring is textually guarded; full relay-loop mutation coverage is not claimed. Kimi recovery: preserve original logical work and delivery identity across bounded retries, permission and checked child retirement. Linux worker memory containment: opt-in cgroup v2 scope per ACP worker, terminal OOM/isolation failures without automatic replay, and checked retirement that retains ownership until cleanup is verified. Report the Codex helper failure in the original conversation without retrying the request and drive bounded worker replacement. Report the failed request and preserve the bounded retry of event-free Codex background collection.
 
 New module: `false`.
 
@@ -2951,10 +2953,11 @@ New module: `false`.
 - Verify: `cargo test --locked -p buzz-acp --lib resource_limit_dead_letters -- --test-threads=1`
 - Verify: `cargo test --locked -p buzz-acp --lib resource_review_ -- --include-ignored --test-threads=1`
 - Verify: `cargo test --locked -p buzz-acp --lib codex_host_loss_does_not_replay_and_replaces_only_after_collection -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib codex_host_recovery_tests -- --test-threads=1`
 
 ## `crates/buzz-acp/src/pool.rs`
 
-Integrate existing reynholm/buzz main 33f54de2 without retiring fork patches Expose already-known DM metadata for display-only restart activity routing. Kimi recovery: preserve original logical work and delivery identity across bounded retries, permission and checked child retirement. Preserve terminal resource failures through idle-timeout cancellation on ordinary and bootstrap prompts. Exclude failed Codex workers from new requests while allowing their original background collection.
+Integrate existing reynholm/buzz main 33f54de2 without retiring fork patches Expose already-known DM metadata for display-only restart activity routing. Kimi recovery: preserve original logical work and delivery identity across bounded retries, permission and checked child retirement. Preserve terminal resource failures through idle-timeout cancellation on ordinary and bootstrap prompts. Exclude failed Codex workers from new requests while allowing their original background collection. Retain the original background session across interruption and capture child PIDs before publishing metrics on a missing-host warning.
 
 New module: `false`.
 
@@ -3004,6 +3007,7 @@ New module: `false`.
 - Verify: `BUZZ_TEST_BIN_DIR="$PWD/target/debug" env -u BUZZ_ACP_ALLOWED_RESPOND_TO -u BUZZ_ACP_LAZY_POOL -u BUZZ_ACP_IDLE_POOL_SLEEP -u BUZZ_ACP_SESSION_POLICY cargo test --locked -p buzz-acp -- --test-threads=4`
 - Verify: `cargo test --locked -p buzz-acp --lib resource_failure_during -- --test-threads=1`
 - Verify: `cargo test --locked -p buzz-acp --lib codex_host_loss_does_not_replay_and_replaces_only_after_collection -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib codex_host_recovery_tests -- --test-threads=1`
 
 ## `crates/buzz-acp/src/queue.rs`
 
@@ -8548,16 +8552,27 @@ New module: `true`.
 
 ## `crates/buzz-acp/src/pool/provider_failure_tests.rs`
 
-Bind provider failure recovery to production dispatch, backoff, queue redelivery and successful delivery accounting Regress terminal resource failures during idle cancellation for both prompt paths. Exercise missing Codex host recovery through ACP pipes, dispatch, background collection and replacement.
+Bind provider failure recovery to production dispatch, backoff, queue redelivery and successful delivery accounting Regress terminal resource failures during idle cancellation for both prompt paths.
 
 New module: `true`.
 
 - Required symbol: `async fn provider_failure_requeues_original_event_and_commits_only_after_recovery(`
 - Required symbol: `async fn resource_failure_during_idle_cancel_is_terminal_for_both_prompt_paths(`
-- Required symbol: `async fn codex_host_loss_does_not_replay_and_replaces_only_after_collection(`
 - Verify: `cargo test -p buzz-acp --lib provider_failure -- --test-threads=1`
 - Verify: `cargo test --locked -p buzz-acp --lib resource_failure_during -- --test-threads=1`
-- Verify: `cargo test --locked -p buzz-acp --lib codex_host_loss_does_not_replay_and_replaces_only_after_collection -- --test-threads=1`
+
+## `crates/buzz-acp/src/pool/codex_host_recovery_tests.rs`
+
+Verify missing Codex host recovery over real ACP pipes, preserving background collection, signed notices, interruption semantics and accepted steers.
+
+New module: `true`.
+
+- Required symbol: `async fn codex_host_loss_does_not_replay_and_replaces_only_after_collection(`
+- Required symbol: `async fn codex_host_collection_retry_preserves_original_delivery_key(`
+- Required symbol: `async fn codex_host_loss_preserves_child_observed_before_metric_await(`
+- Required symbol: `async fn codex_host_warning_during_interrupt_preserves_earlier_collection(`
+- Required symbol: `async fn codex_host_warning_releases_only_unsent_steer(`
+- Verify: `cargo test --locked -p buzz-acp --lib codex_host_recovery_tests -- --test-threads=1`
 
 ## `crates/git-sign-nostr/src/lib.rs`
 

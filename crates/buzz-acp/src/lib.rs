@@ -5965,6 +5965,7 @@ fn handle_prompt_result(
         result.batch = None;
         result.outcome = result.outcome.discard_retired_output();
     }
+    let codex_host_warning = result.agent.acp.take_codex_host_warning();
     let before = pool.task_map().len();
     let agent_index = result.agent.index;
     // Continuations always have a recovery token at dispatch. Explicit owner
@@ -6091,6 +6092,9 @@ fn handle_prompt_result(
         // Don't requeue batches for channels the agent was removed from —
         // those events are stale and should be silently dropped.
         if !removed_channels.contains(&batch.channel_id) {
+            let collection_only = batch.continuation.is_some()
+                && batch.events.is_empty()
+                && batch.cancelled_events.is_empty();
             if matches!(
                 result.outcome,
                 PromptOutcome::Error(acp::AcpError::DeliveryJournalUnavailable)
@@ -6106,7 +6110,10 @@ fn handle_prompt_result(
                 }
                 spawn_failure_notice(rest_client, &batch,
                     "The worker exceeded its memory budget or lost resource isolation. Check the task's current state and reduce its workload before retrying explicitly. The request was not replayed automatically.".into());
-            } else if let Some(title) = &result.agent.acp.codex_host_warning {
+            } else if let Some(title) = codex_host_warning.as_deref().filter(|_| !collection_only) {
+                // The request may have performed work before the warning.
+                // An event-free collection can use its ordinary retry budget
+                // and the same delivery key.
                 let content = format!(
                     "⚠️ Codex could not run its Code Mode helper. {title}. Check what the request already did before sending it again. Buzz will try to replace the affected worker when its background work finishes."
                 );
@@ -6268,7 +6275,7 @@ fn handle_prompt_result(
                         "the turn exceeded the maximum duration".to_string()
                     }
                     PromptOutcome::AgentExited => "the agent process exited".to_string(),
-                    PromptOutcome::Error(e) => format!("{e}"),
+                    PromptOutcome::Error(e) => codex_host_warning.unwrap_or_else(|| e.to_string()),
                     PromptOutcome::ProjectContextIndeterminate(reason) => reason.clone(),
                     _ => "repeated failures".to_string(),
                 };

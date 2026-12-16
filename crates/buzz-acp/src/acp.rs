@@ -326,7 +326,8 @@ pub struct AcpClient {
     standard_adapter: Option<StandardAdapterKind>,
     // The process cached a missing helper path. Only a new process can resolve it again.
     pub(crate) codex_host_failed: bool,
-    pub(crate) codex_host_warning: Option<String>,
+    // Diagnostic for the active prompt, including its cancellation drain.
+    codex_host_warning: Option<String>,
     /// Ask Claude Code for summarized thinking on `session/new`. Opus omits
     /// readable thinking unless asked; set only when the CLI the adapter runs
     /// is new enough to accept `--thinking-display`.
@@ -1498,6 +1499,14 @@ impl AcpClient {
         parsed
     }
 
+    pub(crate) fn codex_host_warning(&self) -> Option<&str> {
+        self.codex_host_warning.as_deref()
+    }
+
+    pub(crate) fn take_codex_host_warning(&mut self) -> Option<String> {
+        self.codex_host_warning.take()
+    }
+
     /// Send a `session/cancel` **notification** (no `id` field, no response expected).
     ///
     /// After calling this, the agent will eventually respond to the in-flight
@@ -1806,13 +1815,10 @@ impl AcpClient {
                 remaining,
             )
             .await?;
-        let stop = self.parse_prompt_response(session_id, &result)?;
-        if stop != StopReason::Cancelled {
-            if let Some(title) = &self.codex_host_warning {
-                return Err(AcpError::CodexHostUnavailable(title.clone()));
-            }
-        }
-        Ok(stop)
+        // A response drained cleanly. The caller handles the interruption
+        // and the turn's warning independently so existing background work
+        // can retain its session.
+        self.parse_prompt_response(session_id, &result)
     }
 
     /// Serialize `value` as a single NDJSON line and flush to the agent's stdin.
@@ -2226,6 +2232,12 @@ impl AcpClient {
                         None => None,
                     }
                 }, if pending_steer.is_none() => {
+                    if self.codex_host_failed {
+                        // The request is still withheld in the event queue.
+                        // Release it without cancelling or writing to this worker.
+                        let _ = req.ack_tx.send(crate::pool::SteerAck::PromptCompletedNeutral);
+                        continue;
+                    }
                     // Selected: choose the steer transport and build its
                     // params at write time using the lexical `session_id`
                     // and the freshest `active_run_id`.

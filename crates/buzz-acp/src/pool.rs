@@ -47,6 +47,8 @@ use crate::scope::SessionScope;
 #[cfg(all(test, unix))]
 pub(crate) mod background_work_tests;
 
+#[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
+mod codex_host_recovery_tests;
 #[cfg(all(test, unix))]
 mod provider_failure_tests;
 
@@ -2637,11 +2639,10 @@ fn send_prompt_result(
             .acp
             .logical_work()
             .is_some_and(|work| !work.cancelled());
-    if !matches!(
-        outcome,
-        PromptOutcome::Ok(_) | PromptOutcome::Error(AcpError::CodexHostUnavailable(_))
-    ) && !agent.has_background_collection()
+    if !matches!(outcome, PromptOutcome::Ok(_))
+        && !agent.has_background_collection()
         && !kimi_work
+        && agent.acp.codex_host_warning().is_none()
     {
         if let Some(context) = &mut agent.background_context {
             context.continuation = None;
@@ -2746,6 +2747,8 @@ async fn run_prompt_execution(
     turn_id: String,
     prompt_routing: crate::queue::PromptRouting,
 ) -> (PromptOutcome, Option<FlushBatch>) {
+    // Project/context checks can finish before the first ACP prompt.
+    agent.acp.take_codex_host_warning();
     agent.acp.configure_kimi_policy(ctx.permission_mode);
     let source = match &batch {
         Some(batch) => PromptSource::Channel(batch.scope.clone()),
@@ -3788,6 +3791,11 @@ async fn run_prompt_execution(
                         {
                             Ok(stop_reason) => {
                                 log_stop_reason(&source, &stop_reason);
+                                if agent.acp.codex_host_warning().is_some()
+                                    && matches!(control_signal, ControlSignal::Steer | ControlSignal::Interrupt)
+                                {
+                                    agent.background_work_running(&source);
+                                }
                                 if !matches!(control_signal, ControlSignal::Steer | ControlSignal::Interrupt)
                                     || !agent.has_background_collection()
                                 {
@@ -4147,6 +4155,11 @@ async fn run_prompt_execution(
             ) {
                 agent.state.invalidate_after_error(&source, &e);
             }
+            let codex_host_unavailable = agent.acp.codex_host_warning().is_some();
+            if codex_host_unavailable {
+                // A background child can exit while metrics are delivered.
+                agent.background_work_running(&source);
+            }
             let usage = agent.acp.take_turn_usage();
             publish_agent_turn_metric(
                 &ctx,
@@ -4157,7 +4170,7 @@ async fn run_prompt_execution(
                 Some(buzz_core::agent_turn_metric::StopReason::Error),
             )
             .await;
-            let batch = if matches!(e, AcpError::CodexHostUnavailable(_)) {
+            let batch = if codex_host_unavailable {
                 batch
             } else {
                 requeue_batch_if_queue(&ctx, batch)
