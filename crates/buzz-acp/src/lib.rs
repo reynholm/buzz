@@ -3476,6 +3476,14 @@ async fn run_harness(
             &mut respawn_tasks,
             observer.clone(),
         );
+        worker_retirement::replace_failed_codex_workers(
+            &mut pool,
+            config,
+            &mut crash_history,
+            &respawn_tx,
+            &mut respawn_tasks,
+            observer.clone(),
+        );
         worker_retirement::retire_finished_kimi_background(
             &mut pool,
             config,
@@ -4590,17 +4598,13 @@ async fn run_harness(
                     queue.remove_event(&scope, &event_id);
                 }
                 if release_withheld {
-                    queue.release_native_steer(&scope, &event_id);
-                }
-                if signal_fallback {
-                    // Universal cancel+merge fallback. Note: the
-                    // queued event has already been released to the
-                    // front of `queues[scope]`, so the cancel will pick
-                    // it up as part of the merged batch and re-prompt the
-                    // agent. Scope-exact so the fallback cancels the
-                    // steered event's OWN thread, not a sibling thread
-                    // in the same channel.
-                    signal_in_flight_task_for_scope(&mut pool, &scope, ControlSignal::Steer);
+                    restore_steer_after_ack(
+                        &mut pool,
+                        &mut queue,
+                        &scope,
+                        &event_id,
+                        signal_fallback,
+                    );
                 }
                 // After releasing a withheld event, give dispatch a chance
                 // to re-flush. If the prompt is still in flight, the
@@ -5037,11 +5041,27 @@ fn signal_in_flight_task_for_scope(
                 ?mode,
                 "control signal sent to in-flight task (scope-exact)"
             );
-            let _ = tx.send(mode);
-            return true;
+            return tx.send(mode).is_ok();
         }
     }
     false
+}
+
+fn restore_steer_after_ack(
+    pool: &mut AgentPool,
+    queue: &mut EventQueue,
+    scope: &scope::SessionScope,
+    event_id: &str,
+    signal_fallback: bool,
+) {
+    // Only a delivered cancel signal earns a slot in the upcoming merge.
+    // The main loop owns the queue and restores the event before it can
+    // process the task's cancellation result.
+    if signal_fallback && signal_in_flight_task_for_scope(pool, scope, ControlSignal::Steer) {
+        queue.release_native_steer_for_merge(scope, event_id);
+    } else {
+        queue.release_native_steer(scope, event_id);
+    }
 }
 
 /// Attempt the non-cancelling (ACP) steer for a freshly-queued event.
@@ -5603,7 +5623,12 @@ fn dispatch_pending(
         // thread's provider session so a temporarily busy worker cannot cause
         // another to open a duplicate session for the same thread.
         let affinity_hit = pool.has_session_for(&scope);
-        let mut agent = match pool.try_claim(Some(&scope)) {
+        let collection_worker = batch
+            .continuation
+            .as_ref()
+            .filter(|continuation| !continuation.crash_recovery)
+            .map(|continuation| continuation.worker_index);
+        let mut agent = match pool.claim_worker(Some(&scope), collection_worker) {
             Some(a) => a,
             None => {
                 pool.report_unavailable(&batch);
@@ -5614,6 +5639,7 @@ fn dispatch_pending(
             }
         };
         pool.report_available(&scope);
+        queue.consume_steer_merge_target(&batch);
         // Consume a bounded hold only after a worker was actually claimed.
         // If every slot is checked out, the expired stamp remains sticky and
         // the worker-return event retries immediately instead of waiting for a
@@ -5952,6 +5978,7 @@ fn handle_prompt_result(
         result.batch = None;
         result.outcome = result.outcome.discard_retired_output();
     }
+    let codex_host_warning = result.agent.acp.take_codex_host_warning();
     let before = pool.task_map().len();
     let agent_index = result.agent.index;
     // Continuations always have a recovery token at dispatch. Explicit owner
@@ -6078,6 +6105,9 @@ fn handle_prompt_result(
         // Don't requeue batches for channels the agent was removed from —
         // those events are stale and should be silently dropped.
         if !removed_channels.contains(&batch.channel_id) {
+            let collection_only = batch.continuation.is_some()
+                && batch.events.is_empty()
+                && batch.cancelled_events.is_empty();
             if matches!(
                 result.outcome,
                 PromptOutcome::Error(acp::AcpError::DeliveryJournalUnavailable)
@@ -6093,6 +6123,14 @@ fn handle_prompt_result(
                 }
                 spawn_failure_notice(rest_client, &batch,
                     "The worker exceeded its memory budget or lost resource isolation. Check the task's current state and reduce its workload before retrying explicitly. The request was not replayed automatically.".into());
+            } else if let Some(title) = codex_host_warning.as_deref().filter(|_| !collection_only) {
+                // The request may have performed work before the warning.
+                // An event-free collection can use its ordinary retry budget
+                // and the same delivery key.
+                let content = format!(
+                    "⚠️ Codex could not run its Code Mode helper. {title}. Check what the request already did before sending it again. Buzz will try to replace the affected worker when its background work finishes."
+                );
+                spawn_failure_notice(rest_client, &batch, content);
             } else if batch
                 .work
                 .as_ref()
@@ -6250,7 +6288,7 @@ fn handle_prompt_result(
                         "the turn exceeded the maximum duration".to_string()
                     }
                     PromptOutcome::AgentExited => "the agent process exited".to_string(),
-                    PromptOutcome::Error(e) => format!("{e}"),
+                    PromptOutcome::Error(e) => codex_host_warning.unwrap_or_else(|| e.to_string()),
                     PromptOutcome::ProjectContextIndeterminate(reason) => reason.clone(),
                     _ => "repeated failures".to_string(),
                 };
@@ -6496,6 +6534,10 @@ fn handle_prompt_result(
                 "agent_returned (local project context indeterminate — pipe intact)"
             );
             emit_turn_error(&reason, None);
+            pool.return_agent(result.agent);
+        }
+        PromptOutcome::Error(acp::AcpError::CodexHostUnavailable(ref title)) => {
+            emit_turn_error(title, None);
             pool.return_agent(result.agent);
         }
         PromptOutcome::Error(ref e) => {

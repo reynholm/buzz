@@ -148,6 +148,9 @@ pub enum AcpError {
     AgentError { code: i64, message: String },
 
     #[error("{0}")]
+    CodexHostUnavailable(String),
+
+    #[error("{0}")]
     KimiFailure(kimi_recovery::KimiFailure),
 
     #[error("Logical work recovery deadline exhausted")]
@@ -321,6 +324,10 @@ pub struct AcpClient {
     claude_context: HashMap<String, claude_context::State>,
     /// Known adapter identity for prompt-response usage mapping.
     standard_adapter: Option<StandardAdapterKind>,
+    // The process cached a missing helper path. Only a new process can resolve it again.
+    pub(crate) codex_host_failed: bool,
+    // Diagnostic for the active prompt, including its cancellation drain.
+    codex_host_warning: Option<String>,
     /// Ask Claude Code for summarized thinking on `session/new`. Opus omits
     /// readable thinking unless asked; set only when the CLI the adapter runs
     /// is new enough to accept `--thinking-display`.
@@ -828,6 +835,8 @@ impl AcpClient {
             standard_usage: StandardUsageTracker::default(),
             claude_context: HashMap::new(),
             standard_adapter,
+            codex_host_failed: false,
+            codex_host_warning: None,
             claude_thinking_summaries,
             resident_pids: HashSet::new(),
             process_instance: uuid::Uuid::new_v4(),
@@ -1402,6 +1411,7 @@ impl AcpClient {
         idle_timeout: std::time::Duration,
         max_duration: std::time::Duration,
     ) -> Result<StopReason, AcpError> {
+        self.codex_host_warning = None;
         self.begin_claude_context_turn(session_id);
         self.capture_kimi_retirement_evidence().await;
         let params = build_prompt_params(session_id, prompt_blocks);
@@ -1469,7 +1479,13 @@ impl AcpClient {
                 }
             }
         }
-        let parsed = result.and_then(|result| self.parse_prompt_response(session_id, &result));
+        let parsed = result.and_then(|result| {
+            let stop = self.parse_prompt_response(session_id, &result)?;
+            if let Some(title) = &self.codex_host_warning {
+                return Err(AcpError::CodexHostUnavailable(title.clone()));
+            }
+            Ok(stop)
+        });
         if self.kimi {
             self.finish_kimi_permissions(if parsed.is_ok() {
                 "prompt_completed"
@@ -1481,6 +1497,14 @@ impl AcpClient {
             self.reset_claude_context(session_id, Some(false));
         }
         parsed
+    }
+
+    pub(crate) fn codex_host_warning(&self) -> Option<&str> {
+        self.codex_host_warning.as_deref()
+    }
+
+    pub(crate) fn take_codex_host_warning(&mut self) -> Option<String> {
+        self.codex_host_warning.take()
     }
 
     /// Send a `session/cancel` **notification** (no `id` field, no response expected).
@@ -1791,6 +1815,9 @@ impl AcpClient {
                 remaining,
             )
             .await?;
+        // A response drained cleanly. The caller handles the interruption
+        // and the turn's warning independently so existing background work
+        // can retain its session.
         self.parse_prompt_response(session_id, &result)
     }
 
@@ -2205,6 +2232,12 @@ impl AcpClient {
                         None => None,
                     }
                 }, if pending_steer.is_none() => {
+                    if self.codex_host_failed {
+                        // The request is still withheld in the event queue.
+                        // Release it without cancelling or writing to this worker.
+                        let _ = req.ack_tx.send(crate::pool::SteerAck::PromptCompletedNeutral);
+                        continue;
+                    }
                     // Selected: choose the steer transport and build its
                     // params at write time using the lexical `session_id`
                     // and the freshest `active_run_id`.
@@ -2513,6 +2546,17 @@ impl AcpClient {
                     if let Some(method) = msg.get("method").and_then(|v| v.as_str()) {
                         match method {
                             "session/update" => {
+                                if self.standard_adapter == Some(StandardAdapterKind::Codex)
+                                    && self.codex_host_warning.is_none()
+                                {
+                                    if let Some(title) =
+                                        provider_failure::codex_host_warning(&msg, session_id)
+                                    {
+                                        tracing::warn!(session_id, diagnostic = %title, "Codex Code Mode host failed to start");
+                                        self.codex_host_failed = true;
+                                        self.codex_host_warning = Some(title);
+                                    }
+                                }
                                 if self.handle_session_update(&msg) {
                                     let activity_now = Instant::now();
                                     idle_deadline = activity_now + idle_timeout;

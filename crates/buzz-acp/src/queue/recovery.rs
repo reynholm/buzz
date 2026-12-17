@@ -369,6 +369,7 @@ impl EventQueue {
     }
 
     pub(super) fn merge_logical_control(&mut self, mut batch: FlushBatch, reason: CancelReason) {
+        let correction = self.steer_merge_targets.remove(&batch.scope);
         let Some(work) = batch.work.as_mut() else {
             return;
         };
@@ -383,10 +384,28 @@ impl EventQueue {
             .min(MAX_BATCH_EVENTS);
         let mut incoming = Vec::new();
         if let (Some(route), Some(queued)) = (route, self.queues.get_mut(&batch.scope)) {
+            // Let a route-compatible correction use one of the available
+            // slots while keeping all selected events in arrival order.
+            let mut reserved = correction.filter(|id| {
+                reason == CancelReason::Steer
+                    && available > 0
+                    && queued
+                        .iter()
+                        .find(|event| event.event.id == *id)
+                        .is_some_and(|event| {
+                            route.accepts_steer(
+                                &event.clone().into_batch_event().reply_route(),
+                                is_dm,
+                            )
+                        })
+            });
             let mut retained = VecDeque::new();
             for event in queued.drain(..) {
                 let candidate = event.clone().into_batch_event();
-                if incoming.len() < available
+                if reserved == Some(event.event.id) {
+                    reserved = None;
+                    incoming.push(candidate);
+                } else if incoming.len() < available - usize::from(reserved.is_some())
                     && route.accepts_steer(&candidate.reply_route(), is_dm)
                 {
                     incoming.push(candidate);
@@ -394,7 +413,7 @@ impl EventQueue {
                     retained.push_back(event);
                 }
             }
-            *queued = std::mem::take(&mut retained);
+            *queued = retained;
         }
         if !incoming.is_empty() {
             batch.cancelled_events.append(&mut batch.events);

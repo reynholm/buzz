@@ -47,6 +47,8 @@ use crate::scope::SessionScope;
 #[cfg(all(test, unix))]
 pub(crate) mod background_work_tests;
 
+#[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
+mod codex_host_recovery_tests;
 #[cfg(all(test, unix))]
 mod provider_failure_tests;
 
@@ -1197,6 +1199,19 @@ impl AgentPool {
     ///
     /// Returns `None` if all agents are checked out.
     pub fn try_claim(&mut self, scope: Option<&SessionScope>) -> Option<OwnedAgent> {
+        self.claim_worker(scope, None)
+    }
+
+    pub(crate) fn claim_worker(
+        &mut self,
+        scope: Option<&SessionScope>,
+        collection_worker: Option<usize>,
+    ) -> Option<OwnedAgent> {
+        // A collection belongs to its original worker. An ordinary turn must
+        // wait for collection before it can take ownership from a failed worker.
+        if collection_worker.is_none() && self.codex_background_holds_scope(scope) {
+            return None;
+        }
         // Pass 1: prefer agent with existing session for this scope.
         if let Some(scope) = scope {
             let idx = self.agents.iter().position(|slot| {
@@ -1204,6 +1219,8 @@ impl AgentPool {
                     .map(|a| {
                         self.agent_owns_scope(a, scope)
                             && self.runtime_claim_allowed(a.index, Some(scope))
+                            && collection_worker
+                                .map_or(!a.acp.codex_host_failed, |index| index == a.index)
                     })
                     .unwrap_or(false)
             });
@@ -1217,12 +1234,14 @@ impl AgentPool {
             }
         }
 
+        if collection_worker.is_some() {
+            return None;
+        }
         // Pass 2: first idle agent that is not waiting on background children.
         // Stealing that worker would kill the process group under it.
         let idx = self.agents.iter().position(|slot| {
             slot.as_ref().is_some_and(|agent| {
-                !self.runtime_holds.contains_key(&agent.index)
-                    && !self.retire_on_return.contains(&agent.index)
+                !agent.acp.codex_host_failed && self.runtime_claim_allowed(agent.index, None)
             })
         });
         idx.map(|i| self.agents[i].take().unwrap())
@@ -1274,10 +1293,9 @@ impl AgentPool {
 
     /// Whether an idle worker can accept unrelated work without a runtime hold.
     pub fn any_idle(&self) -> bool {
-        self.agents
-            .iter()
-            .flatten()
-            .any(|agent| self.runtime_claim_allowed(agent.index, None))
+        self.agents.iter().flatten().any(|agent| {
+            !agent.acp.codex_host_failed && self.runtime_claim_allowed(agent.index, None)
+        })
     }
 
     /// Confirm that pending work for `scope` successfully claimed a worker.
@@ -1324,10 +1342,10 @@ impl AgentPool {
         self.held_since
             .iter()
             .filter(|(scope, _)| {
-                self.agents
-                    .iter()
-                    .flatten()
-                    .any(|agent| self.runtime_claim_allowed(agent.index, Some(scope)))
+                self.agents.iter().flatten().any(|agent| {
+                    !agent.acp.codex_host_failed
+                        && self.runtime_claim_allowed(agent.index, Some(scope))
+                })
             })
             .map(|(_, held_since)| *held_since + timeout)
             .min()
@@ -1595,15 +1613,17 @@ impl AgentPool {
         }
         let Some((agent_index, scope)) =
             self.agents.iter().enumerate().find_map(|(index, slot)| {
-                slot.as_ref().and_then(|agent| {
-                    agent
-                        .state
-                        .sessions
-                        .keys()
-                        .find(|scope| scope.channel_id() == channel_id)
-                        .cloned()
-                        .map(|scope| (index, scope))
-                })
+                slot.as_ref()
+                    .filter(|agent| !agent.acp.codex_host_failed)
+                    .and_then(|agent| {
+                        agent
+                            .state
+                            .sessions
+                            .keys()
+                            .find(|scope| scope.channel_id() == channel_id)
+                            .cloned()
+                            .map(|scope| (index, scope))
+                    })
             })
         else {
             return IdleSwitchResult::NoIdleAgent;
@@ -2619,7 +2639,10 @@ fn send_prompt_result(
             .acp
             .logical_work()
             .is_some_and(|work| !work.cancelled());
-    if !matches!(outcome, PromptOutcome::Ok(_)) && !agent.has_background_collection() && !kimi_work
+    if !matches!(outcome, PromptOutcome::Ok(_))
+        && !agent.has_background_collection()
+        && !kimi_work
+        && agent.acp.codex_host_warning().is_none()
     {
         if let Some(context) = &mut agent.background_context {
             context.continuation = None;
@@ -2724,6 +2747,8 @@ async fn run_prompt_execution(
     turn_id: String,
     prompt_routing: crate::queue::PromptRouting,
 ) -> (PromptOutcome, Option<FlushBatch>) {
+    // Project/context checks can finish before the first ACP prompt.
+    agent.acp.take_codex_host_warning();
     agent.acp.configure_kimi_policy(ctx.permission_mode);
     let source = match &batch {
         Some(batch) => PromptSource::Channel(batch.scope.clone()),
@@ -3347,6 +3372,9 @@ async fn run_prompt_execution(
                         requeue_batch_if_queue(&ctx, batch),
                     );
                 }
+                Err(e @ AcpError::CodexHostUnavailable(_)) => {
+                    return (PromptOutcome::Error(e), batch);
+                }
                 Err(e) => {
                     tracing::error!(
                         target: "pool::session",
@@ -3763,6 +3791,11 @@ async fn run_prompt_execution(
                         {
                             Ok(stop_reason) => {
                                 log_stop_reason(&source, &stop_reason);
+                                if agent.acp.codex_host_warning().is_some()
+                                    && matches!(control_signal, ControlSignal::Steer | ControlSignal::Interrupt)
+                                {
+                                    agent.background_work_running(&source);
+                                }
                                 if !matches!(control_signal, ControlSignal::Steer | ControlSignal::Interrupt)
                                     || !agent.has_background_collection()
                                 {
@@ -4114,8 +4147,18 @@ async fn run_prompt_execution(
             // AgentError means the agent caught a problem before mutating
             // session state (e.g. bad LLM response). The session is healthy —
             // don't invalidate it. Other errors may have corrupted state.
-            if !matches!(e, AcpError::AgentError { .. } | AcpError::KimiFailure(_)) {
+            if !matches!(
+                e,
+                AcpError::AgentError { .. }
+                    | AcpError::KimiFailure(_)
+                    | AcpError::CodexHostUnavailable(_)
+            ) {
                 agent.state.invalidate_after_error(&source, &e);
+            }
+            let codex_host_unavailable = agent.acp.codex_host_warning().is_some();
+            if codex_host_unavailable {
+                // A background child can exit while metrics are delivered.
+                agent.background_work_running(&source);
             }
             let usage = agent.acp.take_turn_usage();
             publish_agent_turn_metric(
@@ -4127,7 +4170,12 @@ async fn run_prompt_execution(
                 Some(buzz_core::agent_turn_metric::StopReason::Error),
             )
             .await;
-            (PromptOutcome::Error(e), requeue_batch_if_queue(&ctx, batch))
+            let batch = if codex_host_unavailable {
+                batch
+            } else {
+                requeue_batch_if_queue(&ctx, batch)
+            };
+            (PromptOutcome::Error(e), batch)
         }
     }
     // _reaction_guard drops here → spawns clear_reactions for all exit paths.

@@ -1,6 +1,43 @@
 //! Translate negotiated Air v1 terminal failures into ordinary ACP errors.
 use super::AcpError;
 use serde::Deserialize;
+use serde_json::Value;
+
+/// Codex ACP reports this local launch failure as a warning before `end_turn`.
+/// Match only the negotiated notification, in the session of the active prompt.
+pub(super) fn codex_host_warning(msg: &Value, session_id: &str) -> Option<String> {
+    if msg.get("id").is_some()
+        || msg.pointer("/params/sessionId")?.as_str()? != session_id
+        || msg.pointer("/params/update/sessionUpdate")?.as_str()? != "session_info_update"
+    {
+        return None;
+    }
+    let air = msg.pointer("/params/update/_meta/jetbrains/air")?;
+    let failure = air.get("sessionFailure")?;
+    if air.get("version")?.as_u64()? != 1
+        || failure.get("category")?.as_str()? != "unknown"
+        || failure.get("severity")?.as_str()? != "warning"
+    {
+        return None;
+    }
+    let title = failure.get("title")?.as_str()?;
+    // Codex appends setup advice in CodeModeOnly. It is not part of the path.
+    let diagnostic = title
+        .split_once(". Code mode will fail closed;")
+        .map_or(title, |(cause, _)| cause);
+    let path = diagnostic
+        .strip_prefix("Code Mode is unavailable because failed to spawn code-mode host ")?
+        .strip_suffix(": host executable was not found")?;
+    let executable = path.rsplit(['/', '\\']).next()?;
+    if matches!(
+        executable,
+        "codex-code-mode-host" | "codex-code-mode-host.exe"
+    ) {
+        Some(diagnostic.chars().take(2048).collect())
+    } else {
+        None
+    }
+}
 
 #[derive(Deserialize)]
 struct Failure {
@@ -86,6 +123,50 @@ mod tests {
             .unwrap_err();
             assert!(matches!(error, AcpError::AgentError { .. }));
             assert_eq!(crate::is_auth_error(&error), auth);
+        }
+    }
+
+    #[test]
+    fn codex_host_warning_requires_the_active_session_and_exact_warning() {
+        let title = "Code Mode is unavailable because failed to spawn code-mode host /old package/bin/codex-code-mode-host: host executable was not found";
+        let air = "/params/update/_meta/jetbrains/air";
+        let failure = format!("{air}/sessionFailure");
+        let msg = json!({"jsonrpc": "2.0", "method": "session/update", "params": {
+            "sessionId": "codex-session", "update": {
+                "sessionUpdate": "session_info_update", "_meta": {"jetbrains": {"air": {
+                    "version": 1, "sessionFailure": {"category": "unknown", "severity": "warning", "title": title}
+                }}}
+            }
+        }});
+        assert_eq!(
+            codex_host_warning(&msg, "codex-session").as_deref(),
+            Some(title)
+        );
+        assert!(codex_host_warning(&msg, "another-session").is_none());
+        for (pointer, replacement) in [
+            (
+                "/params/update/sessionUpdate".into(),
+                json!("agent_message_chunk"),
+            ),
+            (format!("{air}/version"), json!(2)),
+            (format!("{failure}/category"), json!("service")),
+            (format!("{failure}/severity"), json!("error")),
+            (format!("{failure}/title"), json!("provider is unavailable")),
+            (
+                format!("{failure}/title"),
+                json!(title.replace("codex-code-mode-host", "another-host")),
+            ),
+            (
+                format!("{failure}/title"),
+                json!(title.replace("host executable was not found", "host exited")),
+            ),
+        ] {
+            let mut invalid = msg.clone();
+            *invalid.pointer_mut(&pointer).unwrap() = replacement;
+            assert!(
+                codex_host_warning(&invalid, "codex-session").is_none(),
+                "accepted {pointer}"
+            );
         }
     }
 

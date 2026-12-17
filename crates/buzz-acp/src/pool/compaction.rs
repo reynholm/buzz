@@ -100,6 +100,9 @@ impl AgentPool {
                 let Some(agent) = self.agents.get_mut(*worker).and_then(Option::as_mut) else {
                     return Ok(None);
                 };
+                if agent.acp.codex_host_failed {
+                    return Ok(None);
+                }
                 if !agent
                     .state
                     .sessions
