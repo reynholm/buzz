@@ -16369,3 +16369,59 @@ Route scoped subscriptions using their sorted channel IDs
 New module: `false`.
 
 - Verify: `cargo test -p buzz-core -p buzz-db -p buzz-relay -p buzz-test-client`
+
+## `crates/buzz-core/src/pairing/session.rs`
+
+Support an optional bounded remote-agent pairing payload
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-core -p buzz-db -p buzz-pair-relay`
+
+## `crates/buzz-pair-relay/src/lib.rs`
+
+Enforce the larger pairing frame limit and preserve signature validation
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-core -p buzz-db -p buzz-pair-relay`
+
+## `crates/buzz-pair-relay/tests/integration.rs`
+
+Verify accepted and oversized pairing frames
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-core -p buzz-db -p buzz-pair-relay`
+
+## `crates/buzz-pairing-cli/README.md`
+
+Link to the current pairing protocol specification
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-core -p buzz-db -p buzz-pair-relay`
+
+## `docs/nips/NIP-AB.md`
+
+Maintain the bundled pairing wire specification
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-core -p buzz-db -p buzz-pair-relay`
+
+## `migrations/20261218215554_workflow_run_channel.sql`
+
+Expand workflow tables with nullable channel fields compatible with existing writers
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-core -p buzz-db -p buzz-pair-relay`
+
+## `schema/tables/public/workflow_approvals.sql`
+
+Keep the desired workflow approval schema aligned with the additive migration
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-core -p buzz-db -p buzz-pair-relay`

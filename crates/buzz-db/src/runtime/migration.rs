@@ -3353,6 +3353,8 @@ mod postgres_tests {
             "entity_deletion_stage_history",
             "user_deletion_fences",
             "workflow_runs",
+            "workflow_approvals",
+            "scheduled_workflow_fires",
             "push_gateway_installations",
         ] {
             assert_eq!(

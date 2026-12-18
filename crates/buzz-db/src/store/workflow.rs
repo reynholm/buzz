@@ -612,8 +612,8 @@ pub async fn claim_scheduled_workflow_fire(
     .await?;
     let row = sqlx::query(
         r#"
-        INSERT INTO scheduled_workflow_fires (community_id, workflow_id, scheduled_for)
-        SELECT w.community_id, w.id, $3
+        INSERT INTO scheduled_workflow_fires (community_id, workflow_id, scheduled_for, channel_id)
+        SELECT w.community_id, w.id, $3, COALESCE(w.channel_id, $4)
         FROM workflows w
         WHERE w.community_id = $1 AND w.id = $2
         FOR KEY SHARE OF w
@@ -624,6 +624,7 @@ pub async fn claim_scheduled_workflow_fire(
     .bind(community_id.as_uuid())
     .bind(workflow_id)
     .bind(scheduled_for)
+    .bind(Uuid::nil())
     .fetch_optional(tx.conn())
     .await?;
     tx.commit().await?;
@@ -969,13 +970,14 @@ pub async fn create_workflow_run(
     .await?;
     let id = Uuid::new_v4();
 
-    reference_check::require_workflow(tx.conn(), community_id, workflow_id).await?;
+    let channel_id =
+        reference_check::require_workflow(tx.conn(), community_id, workflow_id).await?;
     sqlx::query(
         r#"
         INSERT INTO workflow_runs
             (community_id, id, workflow_id, status, trigger_event_id, current_step, execution_trace,
-             trigger_context, cause_source, cause_pubkey)
-        VALUES ($1, $2, $3, 'pending', $4, 0, '[]', $5, $6, $7)
+             trigger_context, cause_source, cause_pubkey, channel_id)
+        VALUES ($1, $2, $3, 'pending', $4, 0, '[]', $5, $6, $7, $8)
         "#,
     )
     .bind(community_id.as_uuid())
@@ -985,6 +987,7 @@ pub async fn create_workflow_run(
     .bind(trigger_context)
     .bind(cause.source())
     .bind(cause.pubkey())
+    .bind(channel_id)
     .execute(tx.conn())
     .await?;
     tx.commit().await?;
@@ -1164,7 +1167,7 @@ pub struct CreateApprovalParams<'a> {
 /// The `token` parameter is the raw (plaintext) token. It is hashed with
 /// SHA-256 before storage so the DB never holds the raw value.
 ///
-/// Both the workflow and the run must exist in `community_id`; otherwise this
+/// The run must belong to the workflow in `community_id`; otherwise this
 /// returns [`DbError::NotFound`] and writes nothing.
 pub async fn create_approval(pool: &PgPool, params: CreateApprovalParams<'_>) -> Result<()> {
     let CreateApprovalParams {
@@ -1185,13 +1188,15 @@ pub async fn create_approval(pool: &PgPool, params: CreateApprovalParams<'_>) ->
     )
     .await?;
 
-    reference_check::require_workflow(tx.conn(), community_id, workflow_id).await?;
-    reference_check::require_workflow_run(tx.conn(), community_id, run_id).await?;
+    let channel_id =
+        reference_check::require_workflow(tx.conn(), community_id, workflow_id).await?;
+    reference_check::require_workflow_run(tx.conn(), community_id, workflow_id, run_id).await?;
     sqlx::query(
         r#"
         INSERT INTO workflow_approvals
-            (community_id, token, workflow_id, run_id, step_id, step_index, approver_spec, status, expires_at)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending', $8)
+            (community_id, token, workflow_id, run_id, step_id, step_index, approver_spec, status,
+             expires_at, channel_id)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending', $8, $9)
         "#,
     )
     .bind(community_id.as_uuid())
@@ -1202,6 +1207,7 @@ pub async fn create_approval(pool: &PgPool, params: CreateApprovalParams<'_>) ->
     .bind(step_index)
     .bind(approver_spec)
     .bind(expires_at)
+    .bind(channel_id)
     .execute(tx.conn())
     .await?;
     tx.commit().await?;
@@ -1361,7 +1367,10 @@ pub async fn update_approval_by_stored_hash(
 
 fn row_to_workflow_record(row: sqlx::postgres::PgRow) -> Result<WorkflowRecord> {
     let id: Uuid = row.try_get("id")?;
-    let channel_id: Option<Uuid> = row.try_get("channel_id")?;
+    // Rows may store the home channel for a workflow with none; callers see `None`.
+    let channel_id: Option<Uuid> = row
+        .try_get::<Option<Uuid>, _>("channel_id")?
+        .filter(|channel| *channel != Uuid::nil());
 
     let status_str: String = row.try_get("status")?;
     let status = status_str.parse::<WorkflowStatus>()?;
@@ -1467,6 +1476,8 @@ pub async fn find_by_owner_and_name(
 
 // -- Run and approval Db API --------------------------------------------------
 
+// Old relays can continue to write these rows with no stored channel. Reads
+// by workflow, run or approval ID continue to use the owning community.
 impl Db {
     /// Create a new workflow run.
     #[datastore_span(name = "create_workflow_run", system = "postgresql")]
@@ -3054,6 +3065,86 @@ mod postgres_tests {
             ApprovalStatus::Pending,
             "B's approval must remain pending after A is granted"
         );
+    }
+
+    /// Runs, approvals and scheduled fires store their workflow's channel,
+    /// or the home channel for a workflow with none.
+    #[tokio::test]
+    #[ignore = "requires Postgres"]
+    async fn workflow_rows_store_the_workflow_channel_or_home() {
+        let pool = setup_pool().await;
+        let community = make_community(&pool).await;
+        let owner = vec![0xb2; 32];
+        ensure_user(&pool, community, &owner)
+            .await
+            .expect("ensure owner");
+        let channel = make_channel(&pool, community, &owner).await;
+
+        for (workflow_channel, stored) in [(Some(channel), channel), (None, Uuid::nil())] {
+            let workflow_id = create_workflow(
+                &pool,
+                community,
+                workflow_channel,
+                &owner,
+                "channel-key",
+                r#"{"trigger":{"on":"schedule"},"steps":[]}"#,
+                &[0u8; 32],
+            )
+            .await
+            .expect("create workflow");
+            let run_id = create_workflow_run(
+                &pool,
+                community,
+                workflow_id,
+                None,
+                None,
+                &RunCause::Schedule,
+            )
+            .await
+            .expect("create run");
+            create_approval(
+                &pool,
+                CreateApprovalParams {
+                    community_id: community,
+                    token: &format!("token-{run_id}"),
+                    workflow_id,
+                    run_id,
+                    step_id: "gate",
+                    step_index: 0,
+                    approver_spec: "@anyone",
+                    expires_at: Utc::now() + chrono::Duration::hours(1),
+                },
+            )
+            .await
+            .expect("create approval");
+            claim_scheduled_workflow_fire(&pool, community, workflow_id, Utc::now())
+                .await
+                .expect("claim fire")
+                .expect("fire claimed");
+
+            for (table, sql) in [
+                (
+                    "workflow_runs",
+                    "SELECT channel_id FROM workflow_runs WHERE community_id = $1 AND workflow_id = $2",
+                ),
+                (
+                    "workflow_approvals",
+                    "SELECT channel_id FROM workflow_approvals WHERE community_id = $1 AND workflow_id = $2",
+                ),
+                (
+                    "scheduled_workflow_fires",
+                    "SELECT channel_id FROM scheduled_workflow_fires WHERE community_id = $1 AND workflow_id = $2",
+                ),
+            ] {
+                let channels: Vec<Option<Uuid>> = sqlx::query_scalar(sql)
+                .bind(community.as_uuid())
+                .bind(workflow_id)
+                .fetch_all(&pool)
+                .await
+                .expect("read stored channel");
+                assert_eq!(channels, vec![Some(stored)], "{table} channel");
+            }
+        }
     }
 
     // -- SEC-006: disable-on-membership-loss primitive -------------------------
