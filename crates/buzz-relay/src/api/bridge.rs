@@ -2187,11 +2187,8 @@ async fn query_member_events(
         if let Some(channel) = extract_buzz_channel(raw) {
             query.custom_tag = Some(("buzz-channel".into(), channel.into()));
         }
-        // Shared-gated visibility pushdown: must mirror WS REQ so that a page of
-        // newer private events does not starve older shared ones off the page.
-        if crate::handlers::req::filter_can_match_shared_gated_kinds(filter) {
-            query.shared_gated_reader = Some(pubkey_bytes.clone());
-        }
+        // SQL visibility pushdown (author-only and shared-gated kinds) before ORDER/LIMIT.
+        query.reader = Some(pubkey_bytes.clone());
 
         match extract_before_id(raw) {
             BeforeId::Malformed => {
@@ -2232,6 +2229,7 @@ async fn query_member_events(
     // and error semantics match the previous serial loop.
     use futures_util::stream::{self, StreamExt};
     let db = state.db.clone();
+    let lookups = &state.shared_lookups;
     let mut catchall_results = stream::iter(catchall_queries.into_iter().map(
         |(idx, query, read_route)| {
             let db = db.clone();
@@ -2241,9 +2239,22 @@ async fn query_member_events(
                 // read to the writer pool (`query_events`); `Routed` takes the
                 // replica-eligible path. Only these two directions exist — the
                 // inverse "force replica" is deliberately unrepresentable.
+                // A routed latest-state author lookup shares its rows with
+                // identical concurrent ones; phase 3 still scopes them per
+                // request.
                 let result = match read_route {
-                    ReadRoute::Writer => db.query_events(&query).await,
-                    ReadRoute::Routed => db.query_events_routed("bridge_query", &query).await,
+                    ReadRoute::Writer => db.query_events(&query).await.map(Arc::new),
+                    ReadRoute::Routed => match crate::shared_lookups::lookup_key(&query) {
+                        Some(key) => {
+                            lookups
+                                .read(key, || db.query_events_routed("bridge_query", &query))
+                                .await
+                        }
+                        None => db
+                            .query_events_routed("bridge_query", &query)
+                            .await
+                            .map(Arc::new),
+                    },
                 };
                 (idx, result)
             }
@@ -2261,11 +2272,11 @@ async fn query_member_events(
         );
         match filter_events {
             Ok(stored_events) => {
-                for se in stored_events {
-                    if !event_in_accessible_channel(&se, &accessible_channels) {
+                for se in stored_events.iter() {
+                    if !event_in_accessible_channel(se, &accessible_channels) {
                         continue;
                     }
-                    if !buzz_core::filter::filters_match(std::slice::from_ref(filter), &se) {
+                    if !buzz_core::filter::filters_match(std::slice::from_ref(filter), se) {
                         continue;
                     }
                     // Result-level read auth: never hand a viewer-private snapshot
@@ -2519,8 +2530,6 @@ async fn count_member_events(
             &accessible_channels,
             &named_only,
         );
-        let needs_author_only_filtering =
-            crate::handlers::req::filter_can_match_author_only_kinds(filter);
         // Same result-gated guard as the WS COUNT handler: force the per-event
         // fallback for filters that can match 44200 or 30622 unless #p=[self]
         // is safely pushed down (existence leak otherwise).
@@ -2569,19 +2578,9 @@ async fn count_member_events(
             if let Some(channel) = extract_buzz_channel(raw) {
                 query.custom_tag = Some(("buzz-channel".into(), channel.into()));
             }
-            // Shared-gated visibility pushdown: same as REQ and /query paths, so
-            // the fallback's query_events call doesn't over-fetch private rows.
-            if needs_shared_gate_filtering {
-                query.shared_gated_reader = Some(pubkey_bytes.clone());
-            }
-            let author_is_self = filter.authors.as_ref().is_some_and(|authors| {
-                !authors.is_empty()
-                    && authors
-                        .iter()
-                        .all(|a| a.to_hex().eq_ignore_ascii_case(&authed_pubkey_hex))
-            });
+            // SQL visibility pushdown (author-only and shared-gated kinds) before ORDER/LIMIT.
+            query.reader = Some(pubkey_bytes.clone());
             if crate::handlers::req::filter_fully_pushable(filter)
-                && (!needs_author_only_filtering || author_is_self)
                 && !needs_result_gated_filtering
                 && !needs_shared_gate_filtering
             {
@@ -2641,20 +2640,10 @@ async fn count_member_events(
             if let Some(channel) = extract_buzz_channel(raw) {
                 query.custom_tag = Some(("buzz-channel".into(), channel.into()));
             }
-            // Shared-gated visibility pushdown: pre-filter before ORDER/LIMIT on
-            // the fallback query_events path.
-            if needs_shared_gate_filtering {
-                query.shared_gated_reader = Some(pubkey_bytes.clone());
-            }
+            // SQL visibility pushdown (author-only and shared-gated kinds) before ORDER/LIMIT.
+            query.reader = Some(pubkey_bytes.clone());
 
-            let author_is_self = filter.authors.as_ref().is_some_and(|authors| {
-                !authors.is_empty()
-                    && authors
-                        .iter()
-                        .all(|a| a.to_hex().eq_ignore_ascii_case(&authed_pubkey_hex))
-            });
             if crate::handlers::req::filter_fully_pushable(filter)
-                && (!needs_author_only_filtering || author_is_self)
                 && !needs_result_gated_filtering
                 && !needs_shared_gate_filtering
             {
@@ -11824,6 +11813,100 @@ pub(crate) mod postgres_tests {
             let _ = sqlx::raw_sql(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
                 .execute(&admin)
                 .await;
+        }
+    }
+
+    /// Two members' identical profile lookups on `POST /query` take the rows
+    /// of one in-flight read instead of each reading the database.
+    /// Mutation: read straight from the database in phase 2 → each lookup
+    /// finds no stored profile → RED.
+    #[tokio::test]
+    #[ignore = "requires Postgres"]
+    async fn identical_profile_lookups_share_one_in_flight_read() {
+        let state = bridge_handler_test_state()
+            .await
+            .expect("local Postgres and Redis");
+        let tenant = fresh_tenant("shared-lookup.test");
+        sqlx::query("INSERT INTO communities (id, host) VALUES ($1, $2)")
+            .bind(tenant.community().as_uuid())
+            .bind(format!(
+                "shared-lookup-{}.example",
+                tenant.community().as_uuid().simple()
+            ))
+            .execute(state.db.pool())
+            .await
+            .expect("insert community");
+        let joiner = Keys::generate();
+        let profile = EventBuilder::new(Kind::Metadata, r#"{"name":"joiner"}"#)
+            .sign_with_keys(&joiner)
+            .expect("sign profile");
+        let raw = serde_json::json!([{ "kinds": [0], "authors": [joiner.public_key().to_hex()] }]);
+        let filter: nostr::Filter = serde_json::from_value(raw[0].clone()).expect("filter");
+        let mut query = crate::handlers::req::build_event_query_from_filter(
+            &filter,
+            &[],
+            &state,
+            tenant.community(),
+        )
+        .await;
+        crate::handlers::req::apply_channel_scope_to_query(&mut query, &filter, None, &[]);
+        let key = crate::shared_lookups::lookup_key(&query).expect("a shareable lookup");
+
+        // Stand in for a read already in flight; the profile is never stored.
+        let (release, released) = tokio::sync::oneshot::channel::<()>();
+        let (started, leader_started) = tokio::sync::oneshot::channel::<()>();
+        let leader = {
+            let (state, profile) = (state.clone(), profile.clone());
+            tokio::spawn(async move {
+                state
+                    .shared_lookups
+                    .read(key, || async move {
+                        started.send(()).expect("observe the in-flight lookup");
+                        released.await.ok();
+                        Ok(vec![buzz_core::StoredEvent::new(profile, None)])
+                    })
+                    .await
+            })
+        };
+        leader_started.await.expect("start the leader read");
+        let body = serde_json::to_vec(&raw).expect("body");
+        let joined = Arc::new(tokio::sync::Semaphore::new(0));
+        let lookups: Vec<_> = (0..2)
+            .map(|_| {
+                let (state, tenant, body, joined) =
+                    (state.clone(), tenant.clone(), body.clone(), joined.clone());
+                tokio::spawn(async move {
+                    let caller = ProvenCaller {
+                        pubkey: Keys::generate().public_key(),
+                        event_id_bytes: fresh_nip98_event_id_bytes(),
+                        signed_at: None,
+                        token_owner: None,
+                        slot: AccessSlot::default(),
+                    };
+                    crate::shared_lookups::SHARED_WAITER_JOINED
+                        .scope(joined, query_member_events(&state, &tenant, &body, &caller))
+                        .await
+                        .map(|Json(events)| events)
+                        .map_err(|(status, _)| status)
+                })
+            })
+            .collect();
+        let _joined =
+            tokio::time::timeout(std::time::Duration::from_secs(5), joined.acquire_many(2))
+                .await
+                .expect("both queries join the existing read")
+                .expect("waiter observer remains open");
+        release.send(()).expect("leader waits");
+        leader.await.expect("join").expect("leader rows");
+        for lookup in lookups {
+            let events = lookup.await.expect("join").expect("lookup succeeds");
+            let ids: Vec<_> = events
+                .as_array()
+                .expect("event array")
+                .iter()
+                .filter_map(|event| event["id"].as_str())
+                .collect();
+            assert_eq!(ids, [profile.id.to_hex()], "{events}");
         }
     }
 }

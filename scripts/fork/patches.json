@@ -21943,6 +21943,36 @@
       "verification_commands": [
         "cargo test -p buzz-relay"
       ]
+    },
+    {
+      "path": "crates/buzz-relay/src/shared_lookups.rs",
+      "responsibility": "Preserve author-only result visibility and scope in latest-state query execution",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-test-client/tests/e2e_event_reminder.rs",
+      "responsibility": "Preserve author-only result visibility and scope in latest-state query execution",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-test-client/tests/e2e_persona.rs",
+      "responsibility": "Preserve author-only result visibility and scope in latest-state query execution",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-relay"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

@@ -15440,3 +15440,27 @@ Keep pending subscription ownership, artifact recovery and read filtering intact
 New module: `false`.
 
 - Verify: `cargo test -p buzz-relay`
+
+## `crates/buzz-relay/src/shared_lookups.rs`
+
+Preserve author-only result visibility and scope in latest-state query execution
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-relay`
+
+## `crates/buzz-test-client/tests/e2e_event_reminder.rs`
+
+Preserve author-only result visibility and scope in latest-state query execution
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-relay`
+
+## `crates/buzz-test-client/tests/e2e_persona.rs`
+
+Preserve author-only result visibility and scope in latest-state query execution
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-relay`

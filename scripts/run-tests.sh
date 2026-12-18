@@ -122,6 +122,9 @@ run_unit_tests() {
   run_test_step "buzz-pubsub subscriber tests" \
     cargo test -p buzz-pubsub --lib subscriber::tests:: -- --nocapture
 
+  run_test_step "buzz-relay shared lookups tests" \
+    cargo test -p buzz-relay --lib shared_lookups::tests:: -- --nocapture
+
   run_test_step "buzz-relay artifact sync tests" \
     cargo test -p buzz-relay --lib handlers::artifact_sync:: -- --nocapture
 
