@@ -16617,3 +16617,627 @@ Preserve checkpoint recovery for original writers
 New module: `false`.
 
 - Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `.github/workflows/webhook-gateway-packaging.yml`
+
+Build, smoke test, and deploy the optional webhook gateway
+
+New module: `true`.
+
+- Verify: `helm lint deploy/charts/buzz-webhook-gateway --set image.tag=local`
+
+## `Dockerfile.webhook-gateway`
+
+Build, smoke test, and deploy the optional webhook gateway
+
+New module: `true`.
+
+- Verify: `helm lint deploy/charts/buzz-webhook-gateway --set image.tag=local`
+
+## `crates/buzz-core/Cargo.toml`
+
+Shared HTTP client and relay integration for the optional webhook gateway
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-core -p buzz-ws-client -p buzz-relay`
+
+## `crates/buzz-core/src/http.rs`
+
+Shared HTTP client and relay integration for the optional webhook gateway
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-core -p buzz-ws-client -p buzz-relay`
+
+## `crates/buzz-webhook-gateway/Cargo.toml`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/README.md`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/examples/dev_nip98.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/examples/webhook_subscription.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/migrations/0001_webhook_gateway.sql`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/migrations/0002_remove_message_size_limits.sql`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/migrations/20261211022047_add_join_signed_at.sql`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/migrations/20261216235800_delivery_quotas.sql`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/migrations/AGENTS.md`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/schema/schema.sql`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/schema/tables/public/webhook_gateway_agent_bindings.sql`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/schema/tables/public/webhook_gateway_applied_operations.sql`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/schema/tables/public/webhook_gateway_deliveries.sql`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/schema/tables/public/webhook_gateway_delivery_quotas.sql`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/schema/tables/public/webhook_gateway_integration_secrets.sql`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/schema/tables/public/webhook_gateway_integrations.sql`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/schema/tables/public/webhook_gateway_message_groups.sql`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/schema/tables/public/webhook_gateway_messages.sql`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/schema/tables/public/webhook_gateway_user_proofs.sql`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/channel_subscriptions.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/config.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/fanout.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/filter.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/filter/eval.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/forwarder.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/forwarder/event.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/forwarder/tests.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/forwarder/tests/caller_routing.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/forwarder/tests/registered_subscriptions.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/forwarder/tests/remote_custody.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/forwarder/tests/shared_socket.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/http.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/intake.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/lib.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/main.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/management.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/management/cel_validator.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/management/user.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/management/user/tests.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/metrics.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/postgres.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/postgres/bootstrap_guard.sql`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/postgres/outbox.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/postgres/postgres_tests.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/providers/buildkite.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/providers/github.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/providers/hmac_signature.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/providers/internal.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/providers/mod.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/providers/pagerduty.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/relay_client.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/relay_ws.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/relay_ws/shared.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/remote_signer.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/secrets.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/signer.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/store/grouping_tests.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/store/integration_config.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/store/memory.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/store/memory/tests.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/store/mod.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/store/outbox.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/subscription_artifact.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/worker.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/tests/http_error_logs.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `deploy/charts/buzz-webhook-gateway/Chart.yaml`
+
+Build, smoke test, and deploy the optional webhook gateway
+
+New module: `true`.
+
+- Verify: `helm lint deploy/charts/buzz-webhook-gateway --set image.tag=local`
+
+## `deploy/charts/buzz-webhook-gateway/README.md`
+
+Build, smoke test, and deploy the optional webhook gateway
+
+New module: `true`.
+
+- Verify: `helm lint deploy/charts/buzz-webhook-gateway --set image.tag=local`
+
+## `deploy/charts/buzz-webhook-gateway/templates/_helpers.tpl`
+
+Build, smoke test, and deploy the optional webhook gateway
+
+New module: `true`.
+
+- Verify: `helm lint deploy/charts/buzz-webhook-gateway --set image.tag=local`
+
+## `deploy/charts/buzz-webhook-gateway/templates/deployment.yaml`
+
+Build, smoke test, and deploy the optional webhook gateway
+
+New module: `true`.
+
+- Verify: `helm lint deploy/charts/buzz-webhook-gateway --set image.tag=local`
+
+## `deploy/charts/buzz-webhook-gateway/templates/migration-job.yaml`
+
+Build, smoke test, and deploy the optional webhook gateway
+
+New module: `true`.
+
+- Verify: `helm lint deploy/charts/buzz-webhook-gateway --set image.tag=local`
+
+## `deploy/charts/buzz-webhook-gateway/templates/networkpolicy.yaml`
+
+Build, smoke test, and deploy the optional webhook gateway
+
+New module: `true`.
+
+- Verify: `helm lint deploy/charts/buzz-webhook-gateway --set image.tag=local`
+
+## `deploy/charts/buzz-webhook-gateway/templates/service.yaml`
+
+Build, smoke test, and deploy the optional webhook gateway
+
+New module: `true`.
+
+- Verify: `helm lint deploy/charts/buzz-webhook-gateway --set image.tag=local`
+
+## `deploy/charts/buzz-webhook-gateway/values.yaml`
+
+Build, smoke test, and deploy the optional webhook gateway
+
+New module: `true`.
+
+- Verify: `helm lint deploy/charts/buzz-webhook-gateway --set image.tag=local`
+
+## `scripts/smoke-webhook-gateway-image.sh`
+
+Build, smoke test, and deploy the optional webhook gateway
+
+New module: `true`.
+
+- Verify: `helm lint deploy/charts/buzz-webhook-gateway --set image.tag=local`

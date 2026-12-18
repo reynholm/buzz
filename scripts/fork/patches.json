@@ -23414,6 +23414,786 @@
       "verification_commands": [
         "cargo test -p buzz-db -p buzz-relay"
       ]
+    },
+    {
+      "path": ".github/workflows/webhook-gateway-packaging.yml",
+      "responsibility": "Build, smoke test, and deploy the optional webhook gateway",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "helm lint deploy/charts/buzz-webhook-gateway --set image.tag=local"
+      ]
+    },
+    {
+      "path": "Dockerfile.webhook-gateway",
+      "responsibility": "Build, smoke test, and deploy the optional webhook gateway",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "helm lint deploy/charts/buzz-webhook-gateway --set image.tag=local"
+      ]
+    },
+    {
+      "path": "crates/buzz-core/Cargo.toml",
+      "responsibility": "Shared HTTP client and relay integration for the optional webhook gateway",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-core -p buzz-ws-client -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-core/src/http.rs",
+      "responsibility": "Shared HTTP client and relay integration for the optional webhook gateway",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-core -p buzz-ws-client -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/Cargo.toml",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/README.md",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/examples/dev_nip98.rs",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/examples/webhook_subscription.rs",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/migrations/0001_webhook_gateway.sql",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/migrations/0002_remove_message_size_limits.sql",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/migrations/20261211022047_add_join_signed_at.sql",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/migrations/20261216235800_delivery_quotas.sql",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/migrations/AGENTS.md",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/schema/schema.sql",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/schema/tables/public/webhook_gateway_agent_bindings.sql",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/schema/tables/public/webhook_gateway_applied_operations.sql",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/schema/tables/public/webhook_gateway_deliveries.sql",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/schema/tables/public/webhook_gateway_delivery_quotas.sql",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/schema/tables/public/webhook_gateway_integration_secrets.sql",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/schema/tables/public/webhook_gateway_integrations.sql",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/schema/tables/public/webhook_gateway_message_groups.sql",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/schema/tables/public/webhook_gateway_messages.sql",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/schema/tables/public/webhook_gateway_user_proofs.sql",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/src/channel_subscriptions.rs",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/src/config.rs",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/src/fanout.rs",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/src/filter.rs",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/src/filter/eval.rs",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/src/forwarder.rs",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/src/forwarder/event.rs",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/src/forwarder/tests.rs",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/src/forwarder/tests/caller_routing.rs",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/src/forwarder/tests/registered_subscriptions.rs",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/src/forwarder/tests/remote_custody.rs",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/src/forwarder/tests/shared_socket.rs",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/src/http.rs",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/src/intake.rs",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/src/lib.rs",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/src/main.rs",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/src/management.rs",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/src/management/cel_validator.rs",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/src/management/user.rs",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/src/management/user/tests.rs",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/src/metrics.rs",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/src/postgres.rs",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/src/postgres/bootstrap_guard.sql",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/src/postgres/outbox.rs",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/src/postgres/postgres_tests.rs",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/src/providers/buildkite.rs",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/src/providers/github.rs",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/src/providers/hmac_signature.rs",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/src/providers/internal.rs",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/src/providers/mod.rs",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/src/providers/pagerduty.rs",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/src/relay_client.rs",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/src/relay_ws.rs",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/src/relay_ws/shared.rs",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/src/remote_signer.rs",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/src/secrets.rs",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/src/signer.rs",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/src/store/grouping_tests.rs",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/src/store/integration_config.rs",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/src/store/memory.rs",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/src/store/memory/tests.rs",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/src/store/mod.rs",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/src/store/outbox.rs",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/src/subscription_artifact.rs",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/src/worker.rs",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-webhook-gateway/tests/http_error_logs.rs",
+      "responsibility": "Webhook gateway intake, isolated persistence, and authenticated relay delivery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-webhook-gateway"
+      ]
+    },
+    {
+      "path": "deploy/charts/buzz-webhook-gateway/Chart.yaml",
+      "responsibility": "Build, smoke test, and deploy the optional webhook gateway",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "helm lint deploy/charts/buzz-webhook-gateway --set image.tag=local"
+      ]
+    },
+    {
+      "path": "deploy/charts/buzz-webhook-gateway/README.md",
+      "responsibility": "Build, smoke test, and deploy the optional webhook gateway",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "helm lint deploy/charts/buzz-webhook-gateway --set image.tag=local"
+      ]
+    },
+    {
+      "path": "deploy/charts/buzz-webhook-gateway/templates/_helpers.tpl",
+      "responsibility": "Build, smoke test, and deploy the optional webhook gateway",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "helm lint deploy/charts/buzz-webhook-gateway --set image.tag=local"
+      ]
+    },
+    {
+      "path": "deploy/charts/buzz-webhook-gateway/templates/deployment.yaml",
+      "responsibility": "Build, smoke test, and deploy the optional webhook gateway",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "helm lint deploy/charts/buzz-webhook-gateway --set image.tag=local"
+      ]
+    },
+    {
+      "path": "deploy/charts/buzz-webhook-gateway/templates/migration-job.yaml",
+      "responsibility": "Build, smoke test, and deploy the optional webhook gateway",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "helm lint deploy/charts/buzz-webhook-gateway --set image.tag=local"
+      ]
+    },
+    {
+      "path": "deploy/charts/buzz-webhook-gateway/templates/networkpolicy.yaml",
+      "responsibility": "Build, smoke test, and deploy the optional webhook gateway",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "helm lint deploy/charts/buzz-webhook-gateway --set image.tag=local"
+      ]
+    },
+    {
+      "path": "deploy/charts/buzz-webhook-gateway/templates/service.yaml",
+      "responsibility": "Build, smoke test, and deploy the optional webhook gateway",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "helm lint deploy/charts/buzz-webhook-gateway --set image.tag=local"
+      ]
+    },
+    {
+      "path": "deploy/charts/buzz-webhook-gateway/values.yaml",
+      "responsibility": "Build, smoke test, and deploy the optional webhook gateway",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "helm lint deploy/charts/buzz-webhook-gateway --set image.tag=local"
+      ]
+    },
+    {
+      "path": "scripts/smoke-webhook-gateway-image.sh",
+      "responsibility": "Build, smoke test, and deploy the optional webhook gateway",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "helm lint deploy/charts/buzz-webhook-gateway --set image.tag=local"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"
