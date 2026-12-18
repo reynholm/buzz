@@ -9,7 +9,7 @@ use crate::{
     managed_agents::{
         apply_persona_behavior, effective_agent_command, load_personas, managed_agent_avatar_url,
         save_personas, try_regenerate_nest, validate_agent_definition_text, AgentDefinition,
-        ManagedAgentRecord, UpdatePersonaRequest,
+        ManagedAgentRecord, UpdatePersonaRequest, DEFAULT_AGENT_PARALLELISM,
     },
     util::now_iso,
 };
@@ -20,6 +20,8 @@ use super::{normalize_description, pending, trim_optional, trim_required};
 mod device_edit_tests;
 #[cfg(test)]
 mod name_propagation_tests;
+#[cfg(test)]
+mod parallelism_propagation_tests;
 
 /// Return value of the `update_persona` command. Uses flatten so all
 /// `AgentDefinition` fields appear at the top level of the JSON response —
@@ -54,6 +56,39 @@ fn propagate_persona_name_rename(
         renamed.push(record.pubkey.clone());
     }
     renamed
+}
+
+/// Propagate a persona definition's `parallelism` edit to linked agent instances.
+/// Runtime reads `record.parallelism` of the instance, never the definition, so
+/// without this the persona card changes a value nothing spawns with. Mirrors
+/// the rename rule: only instances whose current value equals the previous
+/// definition value (a missing value means the default) are updated;
+/// instances the user customised keep their own value. A cleared definition
+/// value propagates the default.
+/// Returns the pubkeys of the records that were updated.
+fn propagate_persona_parallelism(
+    records: &mut [ManagedAgentRecord],
+    persona_id: &str,
+    old_parallelism: Option<u32>,
+    new_parallelism: Option<u32>,
+) -> Vec<String> {
+    let old_value = old_parallelism.unwrap_or(DEFAULT_AGENT_PARALLELISM);
+    let new_value = new_parallelism.unwrap_or(DEFAULT_AGENT_PARALLELISM);
+    let mut updated = Vec::new();
+    if old_value == new_value {
+        return updated;
+    }
+    for record in records.iter_mut() {
+        if record.persona_id.as_deref() != Some(persona_id) {
+            continue;
+        }
+        if record.parallelism != old_value {
+            continue; // customised instance — keep its own value
+        }
+        record.parallelism = new_value;
+        updated.push(record.pubkey.clone());
+    }
+    updated
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -519,6 +554,7 @@ fn update_persona_locked_with<R: tauri::Runtime, T>(
         crate::managed_agents::effective_agent_description(persona.description.as_deref());
     let new_about = crate::managed_agents::effective_agent_description(description.as_deref());
     let about_changed = old_about != new_about;
+    let old_parallelism = persona.parallelism;
 
     persona.display_name = display_name;
     persona.avatar_url = avatar_url;
@@ -539,6 +575,7 @@ fn update_persona_locked_with<R: tauri::Runtime, T>(
         persona.env_vars = env_vars;
     }
     apply_persona_behavior(persona, input.behavior)?;
+    let parallelism_changed = persona.parallelism != old_parallelism;
     persona.updated_at = now_iso();
 
     let result = persona.clone();
@@ -551,7 +588,11 @@ fn update_persona_locked_with<R: tauri::Runtime, T>(
     // propagate to linked agent records and collect relay profile sync
     // params for the async phase. An about-only change touches no
     // record bytes but still republishes each linked kind:0 profile.
-    let sync_params: ProfileSyncParams = if avatar_changed || name_changed || about_changed {
+    let sync_params: ProfileSyncParams = if avatar_changed
+        || name_changed
+        || about_changed
+        || parallelism_changed
+    {
         let mut records = crate::managed_agents::persona_device_view::read_policy_records(
             &crate::managed_agents::managed_agents_store_path(app)?,
         )?;
@@ -599,6 +640,25 @@ fn update_persona_locked_with<R: tauri::Runtime, T>(
         } else {
             Vec::new()
         };
+
+        // Propagate a changed parallelism to instances that still track the
+        // definition value. The restart badge is derived by comparing the
+        // record with the spawn snapshot, so saving the record is enough;
+        // running agents adopt the value on their next restart.
+        if parallelism_changed {
+            let updated = propagate_persona_parallelism(
+                &mut records,
+                &result.id,
+                old_parallelism,
+                result.parallelism,
+            );
+            agents_modified = agents_modified || !updated.is_empty();
+            tracing::info!(
+                persona_id = %result.id,
+                updated = updated.len(),
+                "persona parallelism changed; propagated to linked agents"
+            );
+        }
 
         for record in records.iter_mut() {
             if record.persona_id.as_deref() != Some(&result.id) {

@@ -3,7 +3,11 @@
 
 use super::*;
 
-fn agent(persona_id: &str, name: &str, display_name: Option<&str>) -> ManagedAgentRecord {
+pub(super) fn agent(
+    persona_id: &str,
+    name: &str,
+    display_name: Option<&str>,
+) -> ManagedAgentRecord {
     ManagedAgentRecord {
         share_across_devices: None,
         origin_device_id: None,
