@@ -16337,3 +16337,35 @@ Describe the existing and new read-state coordinates for clients that implement 
 New module: `false`.
 
 - Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-db/src/store/group_discovery.rs`
+
+Find missing channel discovery events within the owning tenant
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-core -p buzz-db -p buzz-relay -p buzz-test-client`
+
+## `crates/buzz-relay/src/handlers/discovery_repair.rs`
+
+Republish channel discovery through the existing locked relay writers
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-core -p buzz-db -p buzz-relay -p buzz-test-client`
+
+## `crates/buzz-relay/src/handlers/discovery_repair_postgres_tests.rs`
+
+Verify missing discovery and idempotent direct-message reopening on PostgreSQL
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-core -p buzz-db -p buzz-relay -p buzz-test-client`
+
+## `crates/buzz-relay/src/subscription.rs`
+
+Route scoped subscriptions using their sorted channel IDs
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-core -p buzz-db -p buzz-relay -p buzz-test-client`

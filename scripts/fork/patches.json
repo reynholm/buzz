@@ -23064,6 +23064,46 @@
       "verification_commands": [
         "cargo test -p buzz-db -p buzz-relay"
       ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/group_discovery.rs",
+      "responsibility": "Find missing channel discovery events within the owning tenant",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-core -p buzz-db -p buzz-relay -p buzz-test-client"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/handlers/discovery_repair.rs",
+      "responsibility": "Republish channel discovery through the existing locked relay writers",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-core -p buzz-db -p buzz-relay -p buzz-test-client"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/handlers/discovery_repair_postgres_tests.rs",
+      "responsibility": "Verify missing discovery and idempotent direct-message reopening on PostgreSQL",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-core -p buzz-db -p buzz-relay -p buzz-test-client"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/subscription.rs",
+      "responsibility": "Route scoped subscriptions using their sorted channel IDs",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-core -p buzz-db -p buzz-relay -p buzz-test-client"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

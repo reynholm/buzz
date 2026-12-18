@@ -72,7 +72,7 @@ impl SubscriptionScope {
     fn matches_channel(&self, channel_id: Option<Uuid>) -> bool {
         match channel_id {
             None => self.global,
-            Some(channel_id) => self.channels.contains(&channel_id),
+            Some(channel_id) => self.channels.binary_search(&channel_id).is_ok(),
         }
     }
 
