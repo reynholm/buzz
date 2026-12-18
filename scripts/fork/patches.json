@@ -16801,7 +16801,7 @@
         {
           "caller_path": "crates/buzz-pubsub/src/subscriber.rs",
           "callee_symbol": "subscribe",
-          "invocation": "sink.subscribe(SYNC_LOSS_CHANNEL).await?;",
+          "invocation": "keepalive.bounded(sink.subscribe(SYNC_LOSS_CHANNEL)).await?;",
           "behavior_test": "control_subscription_covers_ready_readers_and_never_forwards_events",
           "verification_command": "cargo test -p buzz-pubsub --lib subscriber::tests::control_subscription_covers_ready_readers_and_never_forwards_events -- --exact",
           "coverage": "Removing the control subscription fails the observed subscription-before-readiness assertion."
@@ -21902,6 +21902,46 @@
       "invocation_seams": [],
       "verification_commands": [
         "python3 scripts/fork/sync.py validate"
+      ]
+    },
+    {
+      "path": "crates/buzz-pubsub/src/cache_invalidation.rs",
+      "responsibility": "Bound Redis subscription setup, detect stale connections and restore retained topics",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-pubsub"
+      ]
+    },
+    {
+      "path": "crates/buzz-pubsub/src/keepalive.rs",
+      "responsibility": "Bound Redis subscription setup, detect stale connections and restore retained topics",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-pubsub"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/handlers/artifact_sync_postgres_tests.rs",
+      "responsibility": "Keep pending subscription ownership, artifact recovery and read filtering intact",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/handlers/close.rs",
+      "responsibility": "Keep pending subscription ownership, artifact recovery and read filtering intact",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-relay"
       ]
     }
   ],

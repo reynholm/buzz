@@ -11418,7 +11418,7 @@ Subscribe to operational loss before readiness and advance the live loss epoch w
 New module: `false`.
 
 - Required symbol: `pub(crate) const SYNC_LOSS_CHANNEL: &str = "buzz:control:artifact-sync-loss";`
-- Invocation: `crates/buzz-pubsub/src/subscriber.rs` → `subscribe`; exact call `sink.subscribe(SYNC_LOSS_CHANNEL).await?;`; behavior test `control_subscription_covers_ready_readers_and_never_forwards_events`; verify `cargo test -p buzz-pubsub --lib subscriber::tests::control_subscription_covers_ready_readers_and_never_forwards_events -- --exact`
+- Invocation: `crates/buzz-pubsub/src/subscriber.rs` → `subscribe`; exact call `keepalive.bounded(sink.subscribe(SYNC_LOSS_CHANNEL)).await?;`; behavior test `control_subscription_covers_ready_readers_and_never_forwards_events`; verify `cargo test -p buzz-pubsub --lib subscriber::tests::control_subscription_covers_ready_readers_and_never_forwards_events -- --exact`
 - Invocation: `crates/buzz-pubsub/src/subscriber.rs` → `mark_loss`; exact call `if channel_name == SYNC_LOSS_CHANNEL {
                     // Even an unfamiliar control payload means possible loss.
                     mark_loss(link, true);`; behavior test `control_subscription_covers_ready_readers_and_never_forwards_events`; verify `cargo test -p buzz-pubsub --lib subscriber::tests::control_subscription_covers_ready_readers_and_never_forwards_events -- --exact`
@@ -15408,3 +15408,35 @@ Keep the relay mirror of gateway authority consistent
 New module: `false`.
 
 - Verify: `python3 scripts/fork/sync.py validate`
+
+## `crates/buzz-pubsub/src/cache_invalidation.rs`
+
+Bound Redis subscription setup, detect stale connections and restore retained topics
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-pubsub`
+
+## `crates/buzz-pubsub/src/keepalive.rs`
+
+Bound Redis subscription setup, detect stale connections and restore retained topics
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-pubsub`
+
+## `crates/buzz-relay/src/handlers/artifact_sync_postgres_tests.rs`
+
+Keep pending subscription ownership, artifact recovery and read filtering intact
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-relay`
+
+## `crates/buzz-relay/src/handlers/close.rs`
+
+Keep pending subscription ownership, artifact recovery and read filtering intact
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-relay`
