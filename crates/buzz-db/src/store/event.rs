@@ -4812,8 +4812,9 @@ mod postgres_tests {
                 .unwrap();
             let (_, inserted) = db
                 .insert_event_with_thread_metadata(
-                    Scope::Channel(community, channel),
+                    community,
                     &ev,
+                    Some(channel),
                     Some(ThreadMetadataParams {
                         event_id: ev.id.as_bytes(),
                         event_created_at: ts(&ev),
