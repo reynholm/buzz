@@ -16425,3 +16425,11 @@ Keep the desired workflow approval schema aligned with the additive migration
 New module: `false`.
 
 - Verify: `cargo test -p buzz-core -p buzz-db -p buzz-pair-relay`
+
+## `docs/nips/NIP-AO.md`
+
+Describe owner-authorized cancellation of a single agent thread and its outcomes
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-acp`

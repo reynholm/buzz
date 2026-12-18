@@ -23174,6 +23174,16 @@
       "verification_commands": [
         "cargo test -p buzz-core -p buzz-db -p buzz-pair-relay"
       ]
+    },
+    {
+      "path": "docs/nips/NIP-AO.md",
+      "responsibility": "Describe owner-authorized cancellation of a single agent thread and its outcomes",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-acp"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

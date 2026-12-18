@@ -2590,6 +2590,7 @@ mod postgres_tests {
         let mesh = buzz_core::kind::KIND_BOOKMARK_SET as u16;
         let read_state_d = format!("read-state:{}", "b".repeat(32));
         let unread_d = format!("read-state-unread-v2:{}", "b".repeat(32));
+        let follows_d = format!("thread-follows:{}", "b".repeat(32));
         let mesh_d = "buzz-mesh-member-status:purge-test".to_string();
         let tag = |parts: &[&str]| parts.iter().map(|p| p.to_string()).collect::<Vec<_>>();
         let t_read_state = tag(&["t", "read-state"]);
@@ -2609,6 +2610,13 @@ mod postgres_tests {
                 nip_rs,
                 unread_d.clone(),
                 vec![tag(&["d", &unread_d]), tag(&["t", "read-state-unread-v2"])],
+                true,
+            ),
+            (
+                "nip-rs thread follows",
+                nip_rs,
+                follows_d.clone(),
+                vec![tag(&["d", &follows_d]), tag(&["t", "thread-follows"])],
                 true,
             ),
             (
@@ -2808,8 +2816,9 @@ mod postgres_tests {
 
         for (label, kind, d_tag, tags, purged) in cases {
             if migration {
-                // Trigger half of the parity table: a pre-0009 writer's plain
-                // soft delete, classified only by the 0009/0011/0019 triggers.
+                // SQL-only deletions still use the published triggers.
+                // The installed triggers predate the unread and follow namespaces.
+                let legacy_purged = purged && d_tag != unread_d && d_tag != follows_d;
                 let (_, id, _) = store(label, kind, d_tag.clone(), tags.clone()).await;
                 sqlx::query("UPDATE events SET deleted_at = NOW() WHERE community_id=$1 AND id=$2")
                     .bind(community.as_uuid())
@@ -2819,7 +2828,7 @@ mod postgres_tests {
                     .expect("legacy soft delete");
                 assert_eq!(
                     state(id).await,
-                    expected(purged),
+                    expected(legacy_purged),
                     "{label}: trigger classification"
                 );
             }
