@@ -182,18 +182,30 @@ pub struct SessionState {
     leases: HashMap<SessionScope, Uuid>,
     /// Status generation of every session this worker acquired, by scope.
     pub(crate) status: HashMap<SessionScope, crate::session_status::StatusBinding>,
-    /// Live model switches to apply to a kept session before its next prompt.
+    /// Model switches to apply to a kept session before its next prompt, by
+    /// scope. Without a session in memory, a live pick whose session was
+    /// discarded as [`DiscardCause::ModelUnsupported`]: the scope's next
+    /// session on this worker applies it.
     pub(crate) pending_model_switches: HashMap<SessionScope, PendingModelSwitch>,
     /// The model catalog each session was acquired with, by scope.
-    model_catalogs: HashMap<SessionScope, serde_json::Value>,
+    pub(crate) model_catalogs: HashMap<SessionScope, serde_json::Value>,
 }
 
-/// A live model pick waiting to be applied to a kept session.
+/// A model switch waiting to be applied to a scope's session.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct PendingModelSwitch {
-    pub model_id: String,
-    /// The pick's correlator, echoed on its late `control_result` frame.
-    pub request_id: Option<String>,
+    pub desired: DesiredModel,
+    /// The record's model before the switch was written through to it,
+    /// restored when the adapter refuses the switch. `None` when the switch
+    /// was not written to the record.
+    pub revert: Option<RecordedModel>,
+}
+
+/// The model a durable record holds for its scope.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct RecordedModel {
+    pub model: Option<String>,
+    pub overridden: bool,
 }
 
 impl SessionState {
@@ -261,6 +273,8 @@ impl SessionState {
             .chain(self.deliveries.keys())
             .chain(self.scope_owner_generations.keys())
             .chain(self.status.keys())
+            .chain(self.pending_model_switches.keys())
+            .chain(self.model_catalogs.keys())
             .filter(|s| s.channel_id() == *channel_id)
             .cloned()
             .collect::<HashSet<_>>()
@@ -355,27 +369,10 @@ pub struct OwnedAgent {
     pub state: SessionState,
     /// Model catalog from first session/new. None until first session created.
     pub model_capabilities: Option<AgentModelCapabilities>,
-    /// Desired model ID (from `Config.model`). Applied after every `session_new_full()`.
+    /// Configured model ID (from `Config.model`). Applied after every
+    /// `session_new_full()` unless the scope has a live pick; live picks are
+    /// per scope (see [`PendingModelSwitch`]) and never change this.
     pub desired_model: Option<String>,
-    /// Whether `desired_model` was set by a live `SwitchModel` control signal
-    /// (as opposed to being derived from config/persona at spawn). Used by the
-    /// desktop reader to distinguish a genuine runtime override from a stale
-    /// session whose persona model was edited. Reset on spawn/restart.
-    pub model_overridden: bool,
-    /// Opaque per-pick `request_id` from the live `SwitchModel` that set
-    /// `desired_model`, echoed on the late `control_result` frame so the
-    /// Desktop ModelPicker can correlate it to the pick that fired the switch.
-    /// `None` for config/persona-derived models (no live pick to correlate).
-    pub desired_model_request_id: Option<String>,
-    /// True when a busy-path live switch is awaiting its deferred apply: the
-    /// switch was delivered to an in-flight turn (`sent` ack), the turn was
-    /// cancelled+requeued, and the real apply runs at the next session. On that
-    /// apply, `create_session_and_apply_model` emits a positive terminal
-    /// `control_result` (success) so the Desktop learns the outcome instead of
-    /// inferring it from timeout silence. The idle path never sets this — it
-    /// already emits its terminal immediately — so this gate prevents a
-    /// double-emit there. Consumed (reset) at apply time.
-    pub desired_model_pending_ack: bool,
     /// Persisted startup effort value from `BUZZ_ACP_EFFORT_LEVEL` (carried from
     /// the Desktop record via `Config.effort_level`). Held per-worker and applied
     /// once, at the first session creation, by pairing with the adapter's
@@ -456,17 +453,14 @@ impl OwnedAgent {
         )
     }
 
-    /// This worker's desired model, applied to every session it creates.
+    /// This worker's configured model, applied to every session it creates
+    /// for a scope without a live pick.
     pub(crate) fn desired(&self) -> Option<DesiredModel> {
-        self.desired_model.clone().map(|model_id| DesiredModel {
-            model_id,
-            request_id: self.desired_model_request_id.clone(),
-            overridden: self.model_overridden,
-        })
+        self.desired_model.clone().map(DesiredModel::configured)
     }
 
     /// The model a resumed session runs: the scope's recorded live pick,
-    /// else this worker's desired model. A configured model in the record
+    /// else this worker's configured model. A configured model in the record
     /// gives way to this worker's configuration, which may have changed.
     pub(crate) fn resume_model(
         &self,
@@ -475,14 +469,19 @@ impl OwnedAgent {
         match &live.model {
             Some(model_id) if live.model_overridden => Some(DesiredModel {
                 model_id: model_id.clone(),
-                // Only this worker's own pick has a correlator to echo.
-                request_id: self
-                    .desired_model_request_id
-                    .clone()
-                    .filter(|_| self.desired_model.as_ref() == Some(model_id)),
+                request_id: None,
                 overridden: true,
+                ack: false,
             }),
             _ => self.desired(),
+        }
+    }
+
+    /// The model a record holds when its scope has no live pick.
+    pub(crate) fn configured_record_model(&self) -> RecordedModel {
+        RecordedModel {
+            model: self.desired_model.clone(),
+            overridden: false,
         }
     }
 }
@@ -493,9 +492,32 @@ pub(crate) struct DesiredModel {
     pub model_id: String,
     /// The live pick's correlator, echoed on its `control_result` frames.
     pub request_id: Option<String>,
-    /// Picked live rather than configured: the session config capture reports
-    /// the applied model as an override.
+    /// Picked live for its scope rather than configured: the record keeps it
+    /// over a resuming worker's configuration, and the session config
+    /// capture reports it as an override.
     pub overridden: bool,
+    /// A pick delivered to a busy turn, already acknowledged as `sent`: a
+    /// successful apply reports `switched` so the Desktop learns the outcome
+    /// from a real frame. The idle path acknowledges `switched` at once.
+    pub ack: bool,
+}
+
+impl DesiredModel {
+    fn configured(model_id: String) -> Self {
+        Self {
+            model_id,
+            request_id: None,
+            overridden: false,
+            ack: false,
+        }
+    }
+
+    fn recorded(&self) -> RecordedModel {
+        RecordedModel {
+            model: Some(self.model_id.clone()),
+            overridden: self.overridden,
+        }
+    }
 }
 
 /// The model catalog halves of a session/new or session/resume answer, or
@@ -645,33 +667,27 @@ fn apply_completed_before_control_signal(
         // An explicit restart: the next turn creates a fresh session.
         (ControlSignal::Rotate, _) => state.invalidate(source, DiscardCause::UserRestart),
         (ControlSignal::SwitchModel { .. }, PromptSource::Channel(scope)) => {
-            apply_model_pick(state, cached, scope, control_signal);
+            if let Some(pick) = busy_model_pick(control_signal) {
+                state.switch_model(scope, pick, cached);
+            }
         }
         _ => {}
     }
 }
 
-/// A `SwitchModel` signal for the turn's scope: keep the session and switch
-/// it in place before its next prompt, see [`SessionState::switch_model`].
-fn apply_model_pick(
-    state: &mut SessionState,
-    cached: Option<&AgentModelCapabilities>,
-    scope: &SessionScope,
-    control_signal: &ControlSignal,
-) {
-    if let ControlSignal::SwitchModel {
-        model_id,
-        request_id,
-    } = control_signal
-    {
-        state.switch_model(
-            scope,
-            PendingModelSwitch {
-                model_id: model_id.clone(),
-                request_id: request_id.clone(),
-            },
-            cached,
-        );
+/// The live pick a `SwitchModel` signal delivered to a busy turn carries.
+fn busy_model_pick(control_signal: &ControlSignal) -> Option<DesiredModel> {
+    match control_signal {
+        ControlSignal::SwitchModel {
+            model_id,
+            request_id,
+        } => Some(DesiredModel {
+            model_id: model_id.clone(),
+            request_id: request_id.clone(),
+            overridden: true,
+            ack: true,
+        }),
+        _ => None,
     }
 }
 
@@ -696,12 +712,12 @@ pub enum ControlSignal {
     /// invalidated just like cancel; the next turn creates a fresh session.
     Rotate,
     /// Switch the agent's model, then requeue the triggering batch so it
-    /// re-runs under the new model. The session is kept: the pick is written
-    /// through to its durable record and applied to the session before the
-    /// requeued turn's prompt (see [`SessionState::switch_model`]). It also
-    /// becomes the worker's `desired_model` for the sessions it creates. Only
-    /// an adapter that cannot switch the model of a live session gets a new
-    /// session instead.
+    /// re-runs under the new model. The pick belongs to the turn's scope: the
+    /// session is kept, the pick is written through to its durable record
+    /// when the session's catalog offers the model, and it is applied to the
+    /// session before the requeued turn's prompt (see
+    /// [`SessionState::switch_model`]). Only an adapter that cannot switch the
+    /// model of a live session gets a new session instead.
     ///
     /// Carries `(model_id, request_id)`: the opaque per-pick `request_id`
     /// originates in the Desktop ModelPicker and is echoed on every
@@ -1758,8 +1774,8 @@ impl AgentPool {
         scopes.any(|scope| scope != first)
     }
 
-    /// Idle-path model switch: set `desired_model` on the idle agent for
-    /// `channel_id` and switch its exact session scope: the session is kept
+    /// Idle-path model switch: pick `model_id` for the exact session scope of
+    /// the idle agent for `channel_id`: the session is kept
     /// and switched before its next prompt, or, on an adapter that cannot
     /// switch the model of a live session, discarded so the next turn
     /// creates one under the new model (see [`SessionState::switch_model`]).
@@ -1815,16 +1831,16 @@ impl AgentPool {
             }
         }
 
-        agent.desired_model = Some(model_id.to_string());
-        agent.model_overridden = true;
         // Carry the pick's correlator so a deferred-validation miss on the next
-        // turn's session creation emits a late frame the Desktop can match.
-        agent.desired_model_request_id = request_id.clone();
+        // turn's apply emits a late frame the Desktop can match. The idle
+        // path has acknowledged `switched` already.
         let kept = agent.state.switch_model(
             &scope,
-            PendingModelSwitch {
+            DesiredModel {
                 model_id: model_id.to_string(),
                 request_id,
+                overridden: true,
+                ack: false,
             },
             agent.model_capabilities.as_ref(),
         );
@@ -1861,8 +1877,8 @@ pub enum HoldDecision {
 pub enum IdleSwitchResult {
     /// More than one session scope belongs to this channel; nothing changed.
     AmbiguousTarget,
-    /// `desired_model` set and the selected session switched: kept with the
-    /// switch pending, or discarded when the adapter cannot switch it.
+    /// The pick is set for the selected session: kept with the switch
+    /// pending, or discarded when the adapter cannot switch it.
     Switched,
     /// Desired model is not in the agent's cached catalog — pick rejected,
     /// session untouched.
@@ -1964,7 +1980,19 @@ async fn create_session_and_apply_model(
     channel: NewSessionChannelContext<'_>,
 ) -> Result<String, AcpError> {
     let desired = agent.desired();
-    create_or_resume_session_and_apply_model(agent, ctx, agent_core, channel, None, desired).await
+    create_or_resume_session_and_apply_model(agent, ctx, agent_core, channel, None, desired)
+        .await
+        .map(|session| session.session_id)
+}
+
+/// A session created or resumed by [`create_or_resume_session_and_apply_model`].
+pub(crate) struct AcquiredSession {
+    pub session_id: String,
+    /// The model catalog the session was acquired with.
+    pub catalog: serde_json::Value,
+    /// The model its record holds from now on: the desired model when it
+    /// applied, else the configured model.
+    pub model: RecordedModel,
 }
 
 /// [`create_session_and_apply_model`], or with `resume` set, `session/resume`
@@ -1977,7 +2005,7 @@ async fn create_or_resume_session_and_apply_model(
     channel: NewSessionChannelContext<'_>,
     resume: Option<&str>,
     desired: Option<DesiredModel>,
-) -> Result<String, AcpError> {
+) -> Result<AcquiredSession, AcpError> {
     // Build base_prompt + system_prompt + agent core + canvas metadata into a
     // single prompt. Standard protocol-v2 agents receive it in `session/new`;
     // Goose receives it through the custom request below. Legacy agents receive
@@ -2084,13 +2112,6 @@ async fn create_or_resume_session_and_apply_model(
     let catalog = response_model_catalog(&resp.raw)
         .or_else(|| cached_model_catalog(agent.model_capabilities.as_ref()))
         .unwrap_or(serde_json::Value::Null);
-    if let Some(scope) = channel.scope {
-        // A later live switch of this session matches against it.
-        agent
-            .state
-            .model_catalogs
-            .insert(scope.clone(), catalog.clone());
-    }
 
     // `post_switch_snapshot` drives everything downstream:
     //   `Some(value)` → a switch applied; `value` is the adapter's post-switch
@@ -2106,6 +2127,12 @@ async fn create_or_resume_session_and_apply_model(
         None => None,
     };
     let switch_succeeded = post_switch_snapshot.is_some();
+    // A refused model is not kept in the record: later resumes run the
+    // configured model instead of retrying it.
+    let recorded_model = match &desired {
+        Some(desired) if switch_succeeded => desired.recorded(),
+        _ => agent.configured_record_model(),
+    };
 
     // Apply the worker's spawn-scoped startup effort, if configured and the
     // running model advertises a `thought_level` option. Runs on every session
@@ -2141,7 +2168,11 @@ async fn create_or_resume_session_and_apply_model(
         apply_permission_mode(&mut agent.acp, &resp.session_id, &ctx.permission_mode).await?;
     }
 
-    Ok(resp.session_id)
+    Ok(AcquiredSession {
+        session_id: resp.session_id,
+        catalog,
+        model: recorded_model,
+    })
 }
 
 /// Apply `desired` to the session `session_id`, matching it against
@@ -2155,12 +2186,11 @@ async fn apply_desired_model(
     desired: &DesiredModel,
 ) -> Result<Option<serde_json::Value>, AcpError> {
     let model_id = desired.model_id.as_str();
-    // Consume the busy-path pending-ack once for this apply: only the
-    // `Applied` arm turns it into a positive terminal; the rejection and
-    // unsupported arms already emit their own correlated failure frame, so
-    // taking it here keeps a leftover flag from firing a spurious success
-    // on some later unrelated session.
-    let pending_ack = std::mem::take(&mut agent.desired_model_pending_ack);
+    // Only the `Applied` arm turns a busy pick's ack into a positive
+    // terminal; the rejection and unsupported arms emit their own correlated
+    // failure frame. The ack belongs to the pick, so no other scope's apply
+    // can fire it.
+    let pending_ack = desired.ack;
     let Some(method) = resolve_model_switch_method(catalog, model_id) else {
         tracing::warn!(
             target: "pool::model",
@@ -2289,41 +2319,41 @@ fn emit_session_config_capture(
     );
 }
 
-/// Apply a live model pick to the kept session of `scope` before its next
-/// prompt, matching it against the catalog the session was acquired with. A
-/// transport failure leaves the pick pending for the session's next turn.
+/// Apply a pending model switch to the kept session of `scope` before its
+/// next prompt, matching it against the catalog the session was acquired
+/// with. A switch the adapter refuses restores the record's previous model.
+/// A transport failure leaves the switch pending for the session's next turn.
 async fn apply_pending_model_switch(
     agent: &mut OwnedAgent,
     ctx: &PromptContext,
     scope: &SessionScope,
     session_id: &str,
 ) -> Result<(), AcpError> {
-    let Some(pick) = agent.state.pending_model_switches.remove(scope) else {
+    let Some(pending) = agent.state.pending_model_switches.remove(scope) else {
         return Ok(());
     };
     let catalog = agent
         .state
-        .model_catalogs
-        .get(scope)
-        .cloned()
-        .or_else(|| cached_model_catalog(agent.model_capabilities.as_ref()))
+        .session_model_catalog(scope, agent.model_capabilities.as_ref())
         .unwrap_or(serde_json::Value::Null);
-    let desired = DesiredModel {
-        model_id: pick.model_id.clone(),
-        request_id: pick.request_id.clone(),
-        overridden: true,
-    };
-    let snapshot = match apply_desired_model(agent, session_id, &catalog, &desired).await {
+    let applied = apply_desired_model(agent, session_id, &catalog, &pending.desired).await;
+    let snapshot = match applied {
         Ok(Some(snapshot)) => snapshot,
-        Ok(None) => return Ok(()),
+        Ok(None) => {
+            if let Some(previous) = &pending.revert {
+                agent.state.record_model(scope, previous);
+            }
+            return Ok(());
+        }
         Err(error) => {
             agent
                 .state
                 .pending_model_switches
-                .insert(scope.clone(), pick);
+                .insert(scope.clone(), pending);
             return Err(error);
         }
     };
+    agent.state.record_model(scope, &pending.desired.recorded());
     // As after a fresh session's switch: the effort and the panel follow the
     // model the session now runs.
     let effort_outcome = apply_startup_effort(agent, &snapshot, session_id).await?;
@@ -2333,7 +2363,7 @@ async fn apply_pending_model_switch(
         &snapshot,
         catalog.get("modes"),
         effort_outcome.as_ref(),
-        true,
+        pending.desired.overridden,
     );
     Ok(())
 }
@@ -3390,6 +3420,8 @@ async fn run_prompt_execution(
                             .as_ref()
                             .is_some_and(|dispatch| !dispatch.current())
                         {
+                            // The session is not kept, nor its catalog.
+                            agent.state.model_catalogs.remove(scope);
                             return (PromptOutcome::Cancelled, None);
                         }
                         tracing::info!(
@@ -4057,20 +4089,10 @@ async fn run_prompt_execution(
                 ) => result,
                 mode = rx => {
                     let control_signal = mode.unwrap_or(ControlSignal::Cancel);
-                    // Land the model switch before any cancel/requeue work: the
-                    // kept session is switched before the requeued turn's (busy)
-                    // or the next turn's (already-completed) prompt, and any
-                    // session this worker creates applies the new model.
-                    if let ControlSignal::SwitchModel { model_id, request_id } = &control_signal {
-                        agent.desired_model = Some(model_id.clone());
-                        agent.model_overridden = true;
-                        agent.desired_model_request_id = request_id.clone();
-                        // Busy path: the real apply is deferred to the requeued
-                        // session. Arm the positive-terminal emit so that apply
-                        // reports success explicitly rather than the Desktop
-                        // inferring it from timeout silence.
-                        agent.desired_model_pending_ack = true;
-                    }
+                    // A model switch lands on the turn's scope only: its kept
+                    // session is switched before the requeued turn's (busy) or
+                    // the next turn's (already-completed) prompt, and the
+                    // pick's `switched` ack travels with it.
                     // Control signal received. Guard against Race 1: the turn may
                     // have completed naturally just as cancel fired.
                     if agent.acp.has_in_flight_prompt() {
@@ -4098,12 +4120,13 @@ async fn run_prompt_execution(
                                             .state
                                             .invalidate(&source, DiscardCause::UserRestart),
                                         (ControlSignal::SwitchModel { .. }, PromptSource::Channel(scope)) => {
-                                            apply_model_pick(
-                                                &mut agent.state,
-                                                agent.model_capabilities.as_ref(),
-                                                scope,
-                                                &control_signal,
-                                            );
+                                            if let Some(pick) = busy_model_pick(&control_signal) {
+                                                agent.state.switch_model(
+                                                    scope,
+                                                    pick,
+                                                    agent.model_capabilities.as_ref(),
+                                                );
+                                            }
                                         }
                                         _ => {}
                                     }
@@ -4134,8 +4157,7 @@ async fn run_prompt_execution(
                                 // the classification. A model switch keeps the
                                 // session like any failed turn.
                                 let restart = matches!(control_signal, ControlSignal::Rotate);
-                                let pick = matches!(control_signal, ControlSignal::SwitchModel { .. })
-                                    .then(|| control_signal.clone());
+                                let pick = busy_model_pick(&control_signal);
                                 let failure = classify_control_cancel_failure(
                                     &ctx,
                                     error,
@@ -4144,20 +4166,14 @@ async fn run_prompt_execution(
                                 );
                                 let retires =
                                     failure.invalidate_all || failure.outcome.requires_retirement();
-                                if let (Some(pick), PromptSource::Channel(scope)) = (&pick, &source) {
+                                if let (Some(pick), PromptSource::Channel(scope)) = (pick, &source) {
+                                    let cached = agent.model_capabilities.as_ref();
                                     if retires {
                                         // The session departs with the worker; the
-                                        // resume applies the recorded pick.
-                                        if let ControlSignal::SwitchModel { model_id, .. } = pick {
-                                            agent.state.record_model_pick(scope, model_id);
-                                        }
+                                        // resume applies the pick if it was recorded.
+                                        agent.state.record_offered_pick(scope, &pick, cached);
                                     } else {
-                                        apply_model_pick(
-                                            &mut agent.state,
-                                            agent.model_capabilities.as_ref(),
-                                            scope,
-                                            pick,
-                                        );
+                                        agent.state.switch_model(scope, pick, cached);
                                     }
                                 }
                                 if failure.invalidate_all {
@@ -7990,9 +8006,6 @@ pub(crate) mod tests {
                 state: SessionState::default(),
                 model_capabilities: None,
                 desired_model: None,
-                model_overridden: false,
-                desired_model_request_id: None,
-                desired_model_pending_ack: false,
                 startup_effort: None,
                 agent_name: "observer-test-agent".into(),
                 goose_system_prompt_supported: None,
@@ -8121,9 +8134,6 @@ done"#
             state: SessionState::default(),
             model_capabilities: None,
             desired_model: None,
-            model_overridden: false,
-            desired_model_request_id: None,
-            desired_model_pending_ack: false,
             startup_effort: None,
             agent_name: "legacy-test-agent".into(),
             goose_system_prompt_supported: None,
@@ -8223,9 +8233,6 @@ done"#
             state: SessionState::default(),
             model_capabilities: None,
             desired_model: None,
-            model_overridden: false,
-            desired_model_request_id: None,
-            desired_model_pending_ack: false,
             startup_effort: None,
             agent_name: "legacy-test-agent".into(),
             goose_system_prompt_supported: None,
@@ -8415,9 +8422,6 @@ done"#
             state: SessionState::default(),
             model_capabilities: None,
             desired_model: None,
-            model_overridden: false,
-            desired_model_request_id: None,
-            desired_model_pending_ack: false,
             startup_effort: None,
             agent_name: "legacy-test-agent".into(),
             goose_system_prompt_supported: None,
@@ -8639,9 +8643,6 @@ done"#
             state: SessionState::default(),
             model_capabilities: None,
             desired_model: None,
-            model_overridden: false,
-            desired_model_request_id: None,
-            desired_model_pending_ack: false,
             startup_effort: None,
             agent_name: "legacy-test-agent".into(),
             goose_system_prompt_supported: None,
@@ -8798,9 +8799,6 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
             state: SessionState::default(),
             model_capabilities: None,
             desired_model: None,
-            model_overridden: false,
-            desired_model_request_id: None,
-            desired_model_pending_ack: false,
             startup_effort: None,
             agent_name: "legacy-test-agent".into(),
             goose_system_prompt_supported: None,
@@ -9521,9 +9519,6 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
             state: SessionState::default(),
             model_capabilities: None,
             desired_model: None,
-            model_overridden: false,
-            desired_model_request_id: None,
-            desired_model_pending_ack: false,
             startup_effort: None,
             agent_name: "test".into(),
             goose_system_prompt_supported: None,
@@ -9606,9 +9601,6 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
             state: SessionState::default(),
             model_capabilities: None,
             desired_model: None,
-            model_overridden: false,
-            desired_model_request_id: None,
-            desired_model_pending_ack: false,
             startup_effort: None,
             agent_name: "test".into(),
             goose_system_prompt_supported: None,
@@ -10100,7 +10092,10 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
 
         assert_eq!(s.sessions.get(&conv(ch_a)).unwrap(), "sess-a");
         assert_eq!(*s.turn_counts.get(&conv(ch_a)).unwrap(), 5);
-        assert_eq!(s.pending_model_switches[&conv(ch_a)].model_id, "gpt-5");
+        assert_eq!(
+            s.pending_model_switches[&conv(ch_a)].desired.model_id,
+            "gpt-5"
+        );
         assert!(!s.pending_model_switches.contains_key(&conv(ch_b)));
     }
 
@@ -10120,7 +10115,14 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
             },
         );
 
-        assert!(!s.has_channel_state(&ch_a));
+        assert!(!s.sessions.contains_key(&conv(ch_a)));
+        assert!(!s.turn_counts.contains_key(&conv(ch_a)));
+        assert!(!s.core_sections.contains_key(&conv(ch_a)));
+        // Only the pick is left, for the scope's next session.
+        assert_eq!(
+            s.pending_model_switches[&conv(ch_a)].desired.model_id,
+            "gpt-5"
+        );
         // ch_b untouched — the switch is channel-scoped.
         assert_eq!(s.sessions.get(&conv(ch_b)).unwrap(), "sess-b");
         assert_eq!(*s.turn_counts.get(&conv(ch_b)).unwrap(), 3);
@@ -10707,9 +10709,6 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
             state: SessionState::default(),
             model_capabilities: None,
             desired_model: None,
-            model_overridden: false,
-            desired_model_request_id: None,
-            desired_model_pending_ack: false,
             startup_effort: None,
             agent_name: "unknown".into(),
             goose_system_prompt_supported: None,
@@ -10769,9 +10768,6 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
             state: SessionState::default(),
             model_capabilities: None,
             desired_model: None,
-            model_overridden: false,
-            desired_model_request_id: None,
-            desired_model_pending_ack: false,
             startup_effort: None,
             agent_name: "unknown".into(),
             goose_system_prompt_supported: None,
@@ -12075,9 +12071,6 @@ done"#
             state: SessionState::default(),
             model_capabilities: None,
             desired_model: None,
-            model_overridden: false,
-            desired_model_request_id: None,
-            desired_model_pending_ack: false,
             startup_effort: None,
             agent_name: "boundary-test-agent".into(),
             goose_system_prompt_supported: None,
@@ -12474,9 +12467,6 @@ mod startup_effort_tests {
             state: SessionState::default(),
             model_capabilities: None,
             desired_model: None,
-            model_overridden: false,
-            desired_model_request_id: None,
-            desired_model_pending_ack: false,
             startup_effort: startup_effort.map(str::to_string),
             agent_name: "effort-test-agent".into(),
             goose_system_prompt_supported: None,
@@ -12725,9 +12715,41 @@ mod model_switch_tests {
     use crate::acp::AcpClient;
     use tests::make_prompt_context_no_owner;
 
-    /// A protocol-v2 agent with a live `desired_model` override and no startup
-    /// effort. `model_overridden` is set so the capture's `modelOverridden`
-    /// reflects only whether the switch actually landed.
+    /// Create a session whose desired model is a live pick of the agent's
+    /// `desired_model`, so the capture's `modelOverridden` reflects only
+    /// whether the switch actually landed. Shadows the production helper,
+    /// which applies the configured model.
+    async fn create_session_and_apply_model(
+        agent: &mut OwnedAgent,
+        ctx: &PromptContext,
+        agent_core: Option<&str>,
+        channel: NewSessionChannelContext<'_>,
+    ) -> Result<String, AcpError> {
+        create_with_pick(agent, ctx, agent_core, channel, None, false).await
+    }
+
+    /// [`create_session_and_apply_model`] for a pick with correlator
+    /// `request_id`; `ack` marks a pick delivered to a busy turn.
+    async fn create_with_pick(
+        agent: &mut OwnedAgent,
+        ctx: &PromptContext,
+        agent_core: Option<&str>,
+        channel: NewSessionChannelContext<'_>,
+        request_id: Option<&str>,
+        ack: bool,
+    ) -> Result<String, AcpError> {
+        let desired = agent.desired_model.clone().map(|model_id| DesiredModel {
+            model_id,
+            request_id: request_id.map(str::to_owned),
+            overridden: true,
+            ack,
+        });
+        create_or_resume_session_and_apply_model(agent, ctx, agent_core, channel, None, desired)
+            .await
+            .map(|session| session.session_id)
+    }
+
+    /// A protocol-v2 agent with a desired model and no startup effort.
     fn switching_agent(acp: AcpClient, desired_model: &str) -> OwnedAgent {
         OwnedAgent {
             index: 0,
@@ -12735,9 +12757,6 @@ mod model_switch_tests {
             state: SessionState::default(),
             model_capabilities: None,
             desired_model: Some(desired_model.to_string()),
-            model_overridden: true,
-            desired_model_request_id: None,
-            desired_model_pending_ack: false,
             startup_effort: None,
             agent_name: "switch-test-agent".into(),
             goose_system_prompt_supported: None,
@@ -12907,6 +12926,11 @@ done"#
         });
         let acp = spawn_switch_acp(OPTS_MODEL_A_AND_B, r#""result":{}"#).await;
         let mut agent = switching_agent(acp, "model-a");
+        agent.model_capabilities = Some(AgentModelCapabilities {
+            config_options_raw: serde_json::from_str(OPTS_MODEL_A_AND_B).unwrap(),
+            available_models_raw: None,
+            thought_level_config_id: None,
+        });
         for scope in &scopes {
             agent
                 .state
@@ -12921,11 +12945,12 @@ done"#
         );
         let agent = pool.agents[0].as_ref().unwrap();
         assert_eq!(agent.desired_model.as_deref(), Some("model-a"));
-        assert_eq!(agent.desired_model_request_id, None);
+        assert!(agent.state.pending_model_switches.is_empty());
         assert_eq!(agent.state.sessions, original_sessions);
 
         // One remaining session is an unambiguous channel control again. The
-        // selected scope and its owner are cleared without broad channel cleanup.
+        // selected scope keeps its session, owner and hold with the pick
+        // pending; the worker's configured model is unchanged.
         pool.invalidate_scope_session(&scopes[1]);
         pool.record_scope_owner(scopes[0].clone(), 0);
         pool.held_since
@@ -12935,13 +12960,13 @@ done"#
             IdleSwitchResult::Switched,
         );
         let agent = pool.agents[0].as_ref().unwrap();
-        assert_eq!(agent.desired_model.as_deref(), Some("model-b"));
-        assert!(!agent.state.sessions.contains_key(&scopes[0]));
-        assert!(!pool.session_owners.contains_key(&scopes[0]));
-        assert!(
-            !pool.held_since.contains_key(&scopes[0]),
-            "switched scope's hold stamp cleared with its session"
-        );
+        assert_eq!(agent.desired_model.as_deref(), Some("model-a"));
+        assert!(agent.state.sessions.contains_key(&scopes[0]));
+        let pending = &agent.state.pending_model_switches[&scopes[0]].desired;
+        assert_eq!(pending.model_id, "model-b");
+        assert_eq!(pending.request_id.as_deref(), Some("pick"));
+        assert!(pool.session_owners.contains_key(&scopes[0]));
+        assert!(pool.held_since.contains_key(&scopes[0]));
     }
 
     #[tokio::test]
@@ -12954,16 +12979,14 @@ done"#
         let acp = spawn_switch_acp(OPTS_MODEL_A_AND_B, switch_reply).await;
         let mut agent = switching_agent(acp, "model-b");
         // Busy path: this switch was delivered to an in-flight turn and its apply
-        // is deferred to this requeued session. Arm the pending-ack and carry the
-        // pick's correlator so the Applied arm emits a correlated positive
-        // terminal instead of leaving the Desktop to infer success from silence.
-        agent.desired_model_pending_ack = true;
-        agent.desired_model_request_id = Some("req-busy-1".into());
+        // is deferred to this requeued session. The pick carries its ack and
+        // correlator so the Applied arm emits a correlated positive terminal
+        // instead of leaving the Desktop to infer success from silence.
         let obs = observer::ObserverHandle::in_process();
         agent.acp.set_observer(Some(obs.clone()), 0);
 
         let ctx = make_prompt_context_no_owner();
-        create_session_and_apply_model(
+        create_with_pick(
             &mut agent,
             &ctx,
             None,
@@ -12974,6 +12997,8 @@ done"#
                 scope: None,
                 channel_type: None,
             },
+            Some("req-busy-1"),
+            true,
         )
         .await
         .expect("session creation must succeed");
@@ -13011,10 +13036,6 @@ done"#
         assert_eq!(
             results[0]["requestId"], "req-busy-1",
             "the positive terminal must carry the pick's correlator"
-        );
-        assert!(
-            !agent.desired_model_pending_ack,
-            "the pending-ack is consumed once so it cannot re-fire on a later session"
         );
     }
 
@@ -13071,25 +13092,23 @@ done"#
     }
 
     #[tokio::test]
-    async fn test_busy_path_rejection_emits_only_failure_and_consumes_pending_ack() {
-        // K1 delayed-rejection at the Rust seam: a busy-path switch is armed
-        // (pending_ack), its apply is deferred to this requeued session, and the
-        // adapter then refuses it. The rejection arm must emit exactly one
-        // `failure` (no spurious positive `switched`) and consume the pending-ack
-        // so no later session can fire a phantom success.
+    async fn test_busy_path_rejection_emits_only_failure() {
+        // K1 delayed-rejection at the Rust seam: a busy-path pick carries its
+        // ack, its apply is deferred to this requeued session, and the adapter
+        // then refuses it. The rejection arm must emit exactly one `failure`
+        // (no spurious positive `switched`). The ack belongs to the pick, so no
+        // later session can fire a phantom success.
         let acp = spawn_switch_acp(
             OPTS_MODEL_A_AND_B,
             r#""error":{"code":-32602,"message":"model not accepted"}"#,
         )
         .await;
         let mut agent = switching_agent(acp, "model-b");
-        agent.desired_model_pending_ack = true;
-        agent.desired_model_request_id = Some("req-busy-reject".into());
         let obs = observer::ObserverHandle::in_process();
         agent.acp.set_observer(Some(obs.clone()), 0);
 
         let ctx = make_prompt_context_no_owner();
-        create_session_and_apply_model(
+        create_with_pick(
             &mut agent,
             &ctx,
             None,
@@ -13100,6 +13119,8 @@ done"#
                 scope: None,
                 channel_type: None,
             },
+            Some("req-busy-reject"),
+            true,
         )
         .await
         .expect("an application-level rejection is non-fatal");
@@ -13112,10 +13133,6 @@ done"#
         );
         assert_eq!(results[0]["status"], "failure");
         assert_eq!(results[0]["requestId"], "req-busy-reject");
-        assert!(
-            !agent.desired_model_pending_ack,
-            "the pending-ack is consumed even on rejection so it cannot re-fire"
-        );
     }
 
     #[tokio::test]
@@ -13311,9 +13328,6 @@ done"#
             state: SessionState::default(),
             model_capabilities: None,
             desired_model: Some(desired_model.to_string()),
-            model_overridden: true,
-            desired_model_request_id: None,
-            desired_model_pending_ack: false,
             startup_effort: Some(startup_effort.to_string()),
             agent_name: "switch-effort-test-agent".into(),
             goose_system_prompt_supported: None,

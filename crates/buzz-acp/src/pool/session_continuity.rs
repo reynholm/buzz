@@ -20,11 +20,11 @@ use uuid::Uuid;
 
 use super::{
     cached_model_catalog, catalog_switches_models, create_or_resume_session_and_apply_model,
-    AcpError, AgentModelCapabilities, AgentPool, ChannelDeliveryState, NewSessionChannelContext,
-    OwnedAgent, PendingModelSwitch, PromptContext, PromptOutcome, PromptSource, SessionState,
-    TimeoutKind,
+    AcpError, AcquiredSession, AgentModelCapabilities, AgentPool, ChannelDeliveryState,
+    DesiredModel, NewSessionChannelContext, OwnedAgent, PendingModelSwitch, PromptContext,
+    PromptOutcome, PromptSource, RecordedModel, SessionState, TimeoutKind,
 };
-use crate::acp::resume_failure_code;
+use crate::acp::{resolve_model_switch_method, resume_failure_code};
 use crate::scope::SessionScope;
 use crate::session_store::{
     append_delivered, Departure, DiscardCause, Expect, LiveSession, LoadOutcome, SessionReason,
@@ -339,23 +339,21 @@ impl SessionState {
     }
 
     /// A live model pick for `scope`. When the session's model catalog
-    /// offers a way to switch models, the session is kept: the pick is
-    /// written through to the record as the scope's desired model, and it is
-    /// applied to the session before its next prompt. Otherwise the session
-    /// is discarded as [`DiscardCause::ModelUnsupported`], and the next turn
-    /// starts a new one under the desired model. Returns whether the session
-    /// was kept.
+    /// offers a way to switch models, the session is kept and the pick is
+    /// applied to it before its next prompt; the pick is written through to
+    /// the record as the scope's desired model only when the catalog offers
+    /// that model, so a pick the adapter does not know never outlives the
+    /// session. Otherwise the session is discarded as
+    /// [`DiscardCause::ModelUnsupported`], and the scope's next session on
+    /// this worker applies the pick. Returns whether the session was kept.
     pub(super) fn switch_model(
         &mut self,
         scope: &SessionScope,
-        pick: PendingModelSwitch,
+        pick: DesiredModel,
         cached: Option<&AgentModelCapabilities>,
     ) -> bool {
         let switchable = self
-            .model_catalogs
-            .get(scope)
-            .cloned()
-            .or_else(|| cached_model_catalog(cached))
+            .session_model_catalog(scope, cached)
             .is_some_and(|catalog| catalog_switches_models(&catalog));
         if !switchable {
             tracing::info!(
@@ -364,22 +362,88 @@ impl SessionState {
                 "adapter cannot switch the model of a live session; the next turn starts a new one"
             );
             self.invalidate_scope(scope, DiscardCause::ModelUnsupported);
+            self.pending_model_switches.insert(
+                scope.clone(),
+                PendingModelSwitch {
+                    desired: pick,
+                    revert: None,
+                },
+            );
             return false;
         }
-        self.record_model_pick(scope, &pick.model_id);
+        let revert = self.record_offered_pick(scope, &pick, cached);
         if self.sessions.contains_key(scope) {
-            self.pending_model_switches.insert(scope.clone(), pick);
+            self.pending_model_switches.insert(
+                scope.clone(),
+                PendingModelSwitch {
+                    desired: pick,
+                    revert,
+                },
+            );
         }
         true
     }
 
-    /// Write a live model pick through to the scope's record: any later
-    /// resume of the session applies it.
-    pub(super) fn record_model_pick(&mut self, scope: &SessionScope, model_id: &str) {
+    /// Write a live pick through to the scope's record when the session's
+    /// catalog offers its model: any later resume of the session applies it.
+    /// Returns the record's previous model when the pick was written.
+    pub(super) fn record_offered_pick(
+        &mut self,
+        scope: &SessionScope,
+        pick: &DesiredModel,
+        cached: Option<&AgentModelCapabilities>,
+    ) -> Option<RecordedModel> {
+        let offered = self
+            .session_model_catalog(scope, cached)
+            .is_some_and(|catalog| resolve_model_switch_method(&catalog, &pick.model_id).is_some());
+        if offered {
+            self.record_model(scope, &pick.recorded())
+        } else {
+            None
+        }
+    }
+
+    /// Set the model the scope's record holds. Returns the previous one when
+    /// this state owns the record.
+    pub(super) fn record_model(
+        &mut self,
+        scope: &SessionScope,
+        model: &RecordedModel,
+    ) -> Option<RecordedModel> {
+        let mut previous = None;
         self.commit_owned(scope, |live| {
-            live.model = Some(model_id.to_owned());
-            live.model_overridden = true;
+            previous = Some(RecordedModel {
+                model: live.model.take(),
+                overridden: live.model_overridden,
+            });
+            live.model = model.model.clone();
+            live.model_overridden = model.overridden;
         });
+        previous
+    }
+
+    /// Remember the catalog an acquired session came with, for a later live
+    /// switch of the session. Returns its session id.
+    pub(super) fn keep_model_catalog(
+        &mut self,
+        scope: &SessionScope,
+        acquired: AcquiredSession,
+    ) -> String {
+        self.model_catalogs.insert(scope.clone(), acquired.catalog);
+        acquired.session_id
+    }
+
+    /// The catalog the scope's session was acquired with, else the worker's
+    /// cached one.
+    pub(super) fn session_model_catalog(
+        &self,
+        scope: &SessionScope,
+        cached: Option<&AgentModelCapabilities>,
+    ) -> Option<serde_json::Value> {
+        self.model_catalogs
+            .get(scope)
+            .cloned()
+            .or_else(|| cached_model_catalog(cached))
     }
 
     /// Record the scope's turn counter after it was incremented.
@@ -461,12 +525,20 @@ pub(super) async fn acquire_session(
     scope: &SessionScope,
 ) -> Result<(String, SessionStart), AcpError> {
     ensure_dispatch_current(agent)?;
+    // A live pick whose session was discarded because the adapter could not
+    // switch it: the scope's next session applies it.
+    let queued = agent
+        .state
+        .pending_model_switches
+        .remove(scope)
+        .map(|pending| pending.desired);
     let Some(store) = agent.state.store.clone() else {
-        let desired = agent.desired();
-        let sid = create_or_resume_session_and_apply_model(
+        let desired = queued.or_else(|| agent.desired());
+        let acquired = create_or_resume_session_and_apply_model(
             agent, ctx, agent_core, channel, None, desired,
         )
         .await?;
+        let sid = agent.state.keep_model_catalog(scope, acquired);
         return Ok((
             sid,
             SessionStart::New {
@@ -522,6 +594,8 @@ pub(super) async fn acquire_session(
                     ctx,
                     agent_core,
                     channel,
+                    scope,
+                    queued,
                     decision_reason(&decision),
                 )
                 .await;
@@ -529,17 +603,18 @@ pub(super) async fn acquire_session(
         }
         // A resumed session runs the scope's recorded pick, so a resume by
         // another worker does not revert it; otherwise this worker's model.
-        let resumed_model = match &decision {
-            ResumeDecision::Resume { live, .. } => agent.resume_model(live),
-            ResumeDecision::New { .. } => None,
+        // The record learns which one applied when the session is committed.
+        let desired = match &decision {
+            ResumeDecision::Resume { live, .. } => {
+                queued.clone().or_else(|| agent.resume_model(live))
+            }
+            ResumeDecision::New { .. } => queued.clone().or_else(|| agent.desired()),
         };
         let claim = match &decision {
             ResumeDecision::Resume { live, .. } => LiveSession {
                 instance: me.instance,
                 worker_index: me.worker_index,
                 departed: None,
-                model: resumed_model.as_ref().map(|model| model.model_id.clone()),
-                model_overridden: resumed_model.as_ref().is_some_and(|model| model.overridden),
                 ..live.clone()
             },
             ResumeDecision::New { .. } => LiveSession {
@@ -548,7 +623,7 @@ pub(super) async fn acquire_session(
                 session_id: String::new(),
                 cwd: me.cwd.clone(),
                 model: me.model.clone(),
-                model_overridden: me.model.is_some() && agent.model_overridden,
+                model_overridden: false,
                 instance: me.instance,
                 worker_index: me.worker_index,
                 departed: None,
@@ -573,13 +648,14 @@ pub(super) async fn acquire_session(
                     }
                     (ResumeDecision::New { reason }, _) => reason.clone(),
                 };
-                return new_unpersisted(agent, ctx, agent_core, channel, reason).await;
+                return new_unpersisted(agent, ctx, agent_core, channel, scope, desired, reason)
+                    .await;
             }
         };
         // Owned from here: a crash before commit marks this claim departed.
         agent.state.leases.insert(scope.clone(), lease);
 
-        let (sid, start, restored) = match decision {
+        let (acquired, start, restored) = match decision {
             ResumeDecision::Resume { live, reason } => {
                 match create_or_resume_session_and_apply_model(
                     agent,
@@ -587,11 +663,11 @@ pub(super) async fn acquire_session(
                     agent_core,
                     channel,
                     Some(&live.session_id),
-                    resumed_model.clone(),
+                    desired.clone(),
                 )
                 .await
                 {
-                    Ok(sid) => (sid, SessionStart::Resumed { reason }, Some(live)),
+                    Ok(acquired) => (acquired, SessionStart::Resumed { reason }, Some(live)),
                     Err(AcpError::AgentExited) => return Err(AcpError::AgentExited),
                     Err(err) => {
                         // A restart during resume also forbids the fallback RPC.
@@ -606,17 +682,12 @@ pub(super) async fn acquire_session(
                             "resume of session {} failed ({code}): {err}",
                             live.session_id
                         );
-                        let sid = create_or_resume_session_and_apply_model(
-                            agent,
-                            ctx,
-                            agent_core,
-                            channel,
-                            None,
-                            resumed_model,
+                        let acquired = create_or_resume_session_and_apply_model(
+                            agent, ctx, agent_core, channel, None, desired,
                         )
                         .await?;
                         (
-                            sid,
+                            acquired,
                             SessionStart::New {
                                 reason: SessionReason::ResumeFailed(code),
                             },
@@ -626,18 +697,20 @@ pub(super) async fn acquire_session(
                 }
             }
             ResumeDecision::New { reason } => {
-                let desired = agent.desired();
-                let sid = create_or_resume_session_and_apply_model(
+                let acquired = create_or_resume_session_and_apply_model(
                     agent, ctx, agent_core, channel, None, desired,
                 )
                 .await?;
-                (sid, SessionStart::New { reason }, None)
+                (acquired, SessionStart::New { reason }, None)
             }
         };
 
         ensure_dispatch_current(agent)?;
+        let sid = acquired.session_id.clone();
         let committed = store.commit(scope, lease, |live| {
             live.session_id = sid.clone();
+            live.model = acquired.model.model.clone();
+            live.model_overridden = acquired.model.overridden;
             if restored.is_none() {
                 live.turns = 0;
                 live.standing_context_sent = false;
@@ -659,6 +732,7 @@ pub(super) async fn acquire_session(
                 if let Some(live) = restored {
                     agent.state.restore_delivery(scope, live);
                 }
+                agent.state.keep_model_catalog(scope, acquired);
                 return Ok((sid, start));
             }
             Err(StoreError::Conflict) => {
@@ -673,11 +747,14 @@ pub(super) async fn acquire_session(
             }
         }
     }
+    let desired = agent.desired();
     new_unpersisted(
         agent,
         ctx,
         agent_core,
         channel,
+        scope,
+        desired,
         SessionReason::LiveElsewhere,
     )
     .await
@@ -729,19 +806,22 @@ fn decision_reason(decision: &ResumeDecision) -> SessionReason {
 }
 
 /// A new session that this worker keeps only in memory.
+#[allow(clippy::too_many_arguments)]
 async fn new_unpersisted(
     agent: &mut OwnedAgent,
     ctx: &PromptContext,
     agent_core: Option<&str>,
     channel: NewSessionChannelContext<'_>,
+    scope: &SessionScope,
+    desired: Option<DesiredModel>,
     reason: SessionReason,
 ) -> Result<(String, SessionStart), AcpError> {
     ensure_dispatch_current(agent)?;
-    let desired = agent.desired();
-    let sid =
+    let acquired =
         create_or_resume_session_and_apply_model(agent, ctx, agent_core, channel, None, desired)
             .await?;
     ensure_dispatch_current(agent)?;
+    let sid = agent.state.keep_model_catalog(scope, acquired);
     Ok((sid, SessionStart::New { reason }))
 }
 

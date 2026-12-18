@@ -14,7 +14,8 @@ use std::time::Duration;
 /// every session/new and session/resume answer. `MODELS=config|available`
 /// advertises models `model-a` and `model-b` in session/new (as a model
 /// configOption or as availableModels), `RESUME_MODELS=1` in session/resume
-/// too; `SWITCHES=<path>` logs the params of every model switch request.
+/// too; `SWITCHES=<path>` logs the params of every model switch request,
+/// `REJECT_SWITCH=1` refuses them.
 const ADAPTER: &str = r#"
 import json, os, subprocess, sys, time
 log = open(os.environ['LOG'], 'a', buffering=1)
@@ -122,7 +123,10 @@ for line in sys.stdin:
         if method in ('session/set_config_option', 'session/set_model') and os.environ.get('SWITCHES'):
             with open(os.environ['SWITCHES'], 'a') as out:
                 out.write(json.dumps({'method': method, **req['params']}) + '\n')
-        reply['result'] = {}
+        if method in ('session/set_config_option', 'session/set_model') and os.environ.get('REJECT_SWITCH') == '1':
+            reply['error'] = {'code': -32602, 'message': 'model not accepted'}
+        else:
+            reply['result'] = {}
     print(json.dumps(reply), flush=True)
 "#;
 
@@ -170,9 +174,6 @@ impl Fixture {
             state: SessionState::with_store(Some(self.store.clone())),
             model_capabilities: None,
             desired_model: None,
-            model_overridden: false,
-            desired_model_request_id: None,
-            desired_model_pending_ack: false,
             startup_effort: None,
             agent_name: "fake-acp".into(),
             goose_system_prompt_supported: None,
@@ -612,8 +613,17 @@ fn switch_model_after_natural_completion_keeps_the_session() {
         assert_eq!(live.model.as_deref(), Some("model-b"), "{kind}");
         assert!(live.model_overridden, "{kind}");
         let pending = &state.pending_model_switches[&scope];
-        assert_eq!(pending.model_id, "model-b");
-        assert_eq!(pending.request_id.as_deref(), Some("pick-1"));
+        assert_eq!(pending.desired.model_id, "model-b");
+        assert_eq!(pending.desired.request_id.as_deref(), Some("pick-1"));
+        assert!(pending.desired.ack, "a busy pick reports its outcome");
+        assert_eq!(
+            pending.revert,
+            Some(RecordedModel {
+                model: None,
+                overridden: false
+            }),
+            "{kind}: the record's previous model"
+        );
     }
 }
 
@@ -630,7 +640,10 @@ fn switch_model_without_a_model_catalog_discards_as_model_unsupported() {
             &switch_to("model-b"),
         );
         assert!(!state.sessions.contains_key(&scope));
-        assert!(!state.pending_model_switches.contains_key(&scope));
+        assert_eq!(
+            state.pending_model_switches[&scope].desired.model_id, "model-b",
+            "the scope's next session applies the pick"
+        );
         let record = fixture.record(&scope);
         assert_eq!(record.live, None);
         assert_eq!(record.discarded_by, Some(DiscardCause::ModelUnsupported));
@@ -899,6 +912,15 @@ async fn ownership_lost_three_times_runs_unpersisted() {
 
 // ---- run_prompt_task: the production seams ----
 
+/// The model switch requests the adapter received, in order.
+fn switches(path: &std::path::Path) -> Vec<serde_json::Value> {
+    std::fs::read_to_string(path)
+        .unwrap_or_default()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
 fn mention(keys: &Keys, channel_id: Uuid, root: Option<&str>, text: &str) -> nostr::Event {
     let mut tags = vec![Tag::parse(["h", channel_id.to_string().as_str()]).unwrap()];
     if let Some(root) = root {
@@ -1108,9 +1130,6 @@ async fn idle_worker(
         state,
         model_capabilities: None,
         desired_model: None,
-        model_overridden: false,
-        desired_model_request_id: None,
-        desired_model_pending_ack: false,
         startup_effort: None,
         agent_name: "fake-acp".into(),
         goose_system_prompt_supported: None,

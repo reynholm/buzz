@@ -2198,14 +2198,14 @@ fn handle_cancel_turn_control_with_status(
 /// Handle a `switch_model` control frame (Phase 3a, Option ii).
 ///
 /// Busy path: deliver `SwitchModel` over the in-flight task's oneshot — the
-/// task cancels the turn, sets `desired_model`, and requeues the batch so it
-/// re-runs on a fresh session under the new model. A catalog miss surfaces
-/// post-cancel via `create_session_and_apply_model` (the turn restarts on the
-/// unchanged model + an `unsupported_model` result).
+/// task cancels the turn, keeps the session with the pick pending for the
+/// turn's scope, and requeues the batch, so the pick is applied to the same
+/// session before the re-run prompt. A catalog miss surfaces there (the turn
+/// re-runs on the unchanged model + an `unsupported_model` result).
 ///
-/// Idle path: validate against the cached catalog *before* invalidating
-/// (pre-cancel guard), then set `desired_model` + invalidate. The override
-/// takes visible effect on the agent's next turn.
+/// Idle path: validate against the cached catalog *before* touching the
+/// session (pre-cancel guard), then set the pick pending for the session's
+/// scope. The override takes visible effect on the scope's next turn.
 fn handle_switch_model_control(
     payload: &serde_json::Value,
     pool: &mut AgentPool,
@@ -4265,9 +4265,6 @@ async fn run_harness(
                                     state: SessionState::with_store(session_store.clone()),
                                     model_capabilities: None,
                                     desired_model: config.model.clone(),
-                                    model_overridden: false,
-                                    desired_model_request_id: None,
-                                    desired_model_pending_ack: false,
                                     startup_effort: config.effort_level.clone(),
                                     agent_name,
                                     goose_system_prompt_supported: None,
@@ -7138,9 +7135,6 @@ async fn initialize_agent_pool(
                             state: SessionState::default(),
                             model_capabilities: None,
                             desired_model: startup.model.clone(),
-                            model_overridden: false,
-                            desired_model_request_id: None,
-                            desired_model_pending_ack: false,
                             startup_effort: startup.effort_level.clone(),
                             agent_name,
                             goose_system_prompt_supported: None,
@@ -11335,9 +11329,6 @@ mod edit_native_steer_tests {
             state: pool::SessionState::default(),
             model_capabilities: None,
             desired_model: None,
-            model_overridden: false,
-            desired_model_request_id: None,
-            desired_model_pending_ack: false,
             startup_effort: None,
             agent_name: "dispatched-steer-test-agent".into(),
             background_context: None,
@@ -11755,9 +11746,6 @@ mod error_outcome_emission_tests {
             state: Default::default(),
             model_capabilities: None,
             desired_model: None,
-            model_overridden: false,
-            desired_model_request_id: None,
-            desired_model_pending_ack: false,
             startup_effort: None,
             agent_name: "unknown".into(),
             goose_system_prompt_supported: None,

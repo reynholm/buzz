@@ -433,15 +433,6 @@ async fn stop_of_idle_background_collection_keeps_the_provider_session() {
 
 // ---- model switch: the session is kept and switched in place ----
 
-/// The model switch requests the adapter received, in order.
-fn switches(path: &std::path::Path) -> Vec<serde_json::Value> {
-    std::fs::read_to_string(path)
-        .unwrap_or_default()
-        .lines()
-        .map(|line| serde_json::from_str(line).unwrap())
-        .collect()
-}
-
 fn frames(obs: &crate::observer::ObserverHandle, kind: &str) -> Vec<serde_json::Value> {
     obs.snapshot()
         .into_iter()
@@ -712,4 +703,295 @@ async fn model_switch_on_an_adapter_without_models_discards_as_model_unsupported
     assert_eq!(results[0]["status"], "unsupported_model");
     assert_eq!(results[0]["requestId"], "pick-1");
     agent.acp.shutdown().await;
+}
+
+/// The model the scope's record holds and whether it was picked live.
+fn recorded_model(fixture: &Fixture, scope: &SessionScope) -> (Option<String>, bool) {
+    let live = fixture.record(scope).live.expect("a live record");
+    (live.model, live.model_overridden)
+}
+
+#[tokio::test]
+async fn unknown_pick_is_reported_and_never_pins_the_scope() {
+    let fixture = Fixture::new();
+    let human = Keys::generate();
+    let (root, scope) = opened_thread(&human, 65);
+    let (ctx, _relay) = quiet_ctx(&scope).await;
+    let log = fixture.dir.path().join("switches.ndjson");
+    let mut agent = fixture
+        .agent(&[
+            ("PROMPT_DELAY", "0.3"),
+            ("RESUME_CAP", "1"),
+            ("RESUME_MODELS", "1"),
+            ("MODELS", "config"),
+            ("SWITCHES", log.to_str().unwrap()),
+        ])
+        .await;
+    let obs = crate::observer::ObserverHandle::in_process();
+    agent.acp.set_observer(Some(obs.clone()), 0);
+    let result = controlled_turn(&fixture, agent, &ctx, batch(&scope, root), pick("model-z")).await;
+    let sid = result.agent.state.sessions[&scope].clone();
+    assert_eq!(
+        recorded_model(&fixture, &scope),
+        (None, false),
+        "a pick missing from the catalog is not recorded"
+    );
+
+    let mut agent = run_turn(result.agent, &ctx, follow_up(&human, &scope, "next")).await;
+    let results = frames(&obs, "control_result");
+    assert_eq!(results.len(), 1, "{results:?}");
+    assert_eq!(results[0]["status"], "unsupported_model");
+    assert_eq!(results[0]["requestId"], "pick-1");
+    assert!(switches(&log).is_empty());
+    assert_eq!(agent.state.sessions[&scope], sid);
+    assert_eq!(recorded_model(&fixture, &scope), (None, false));
+
+    // The pool sleeps; a worker configured with `model-a` resumes the scope
+    // and runs the configured model, not the unknown pick.
+    agent.state.depart_all(Departure::IdleSleep);
+    agent.acp.shutdown().await;
+    let mut woken = fixture
+        .agent(&[
+            ("RESUME_CAP", "1"),
+            ("RESUME_MODELS", "1"),
+            ("MODELS", "config"),
+            ("SWITCHES", log.to_str().unwrap()),
+        ])
+        .await;
+    woken.desired_model = Some("model-a".into());
+    let woken_obs = crate::observer::ObserverHandle::in_process();
+    woken.acp.set_observer(Some(woken_obs.clone()), 0);
+    let mut woken = run_turn(woken, &ctx, follow_up(&human, &scope, "after")).await;
+    assert_eq!(woken.state.sessions[&scope], sid);
+    let applied = switches(&log);
+    assert_eq!(applied.len(), 1, "{applied:?}");
+    assert_eq!(applied[0]["value"], "model-a");
+    assert!(frames(&woken_obs, "control_result").is_empty());
+    assert_eq!(
+        recorded_model(&fixture, &scope),
+        (Some("model-a".into()), false)
+    );
+    woken.acp.shutdown().await;
+}
+
+#[tokio::test]
+async fn refused_pick_restores_the_recorded_model() {
+    // In place: the pick was recorded, the adapter refuses it, the record
+    // gets its previous model back.
+    let fixture = Fixture::new();
+    let human = Keys::generate();
+    let (root, scope) = opened_thread(&human, 66);
+    let (ctx, _relay) = quiet_ctx(&scope).await;
+    let mut agent = fixture
+        .agent(&[
+            ("PROMPT_DELAY", "0.3"),
+            ("MODELS", "config"),
+            ("REJECT_SWITCH", "1"),
+        ])
+        .await;
+    let obs = crate::observer::ObserverHandle::in_process();
+    agent.acp.set_observer(Some(obs.clone()), 0);
+    let result = controlled_turn(&fixture, agent, &ctx, batch(&scope, root), pick("model-b")).await;
+    assert_eq!(
+        recorded_model(&fixture, &scope),
+        (Some("model-b".into()), true),
+        "an offered pick is written through"
+    );
+    let mut agent = run_turn(result.agent, &ctx, follow_up(&human, &scope, "next")).await;
+    let results = frames(&obs, "control_result");
+    assert_eq!(results.len(), 1, "{results:?}");
+    assert_eq!(results[0]["status"], "failure");
+    assert_eq!(recorded_model(&fixture, &scope), (None, false));
+    agent.acp.shutdown().await;
+
+    // On resume: a recorded pick the adapter refuses gives way to the
+    // resuming worker's configured model.
+    let fixture = Fixture::new();
+    let (root, scope) = opened_thread(&human, 67);
+    let (ctx, _relay) = quiet_ctx(&scope).await;
+    departed_with_model(&fixture, &scope, &ctx, "model-b", true);
+    let mut agent = fixture
+        .agent(&[
+            ("RESUME_CAP", "1"),
+            ("RESUME_MODELS", "1"),
+            ("MODELS", "config"),
+            ("REJECT_SWITCH", "1"),
+        ])
+        .await;
+    agent.desired_model = Some("model-a".into());
+    let mut agent = run_turn(agent, &ctx, batch(&scope, root)).await;
+    assert_eq!(agent.state.sessions[&scope], "old-1");
+    assert_eq!(
+        recorded_model(&fixture, &scope),
+        (Some("model-a".into()), false)
+    );
+    agent.acp.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_pick_marks_only_its_own_scope() {
+    let fixture = Fixture::new();
+    let human = Keys::generate();
+    let (root_a, scope_a) = opened_thread(&human, 68);
+    let (root_b, scope_b) = opened_thread(&human, 168);
+    let (ctx, _relay) = quiet_ctx(&scope_a).await;
+    let log = fixture.dir.path().join("switches.ndjson");
+    let agent = fixture
+        .agent(&[
+            ("PROMPT_DELAY", "0.3"),
+            ("MODELS", "config"),
+            ("SWITCHES", log.to_str().unwrap()),
+        ])
+        .await;
+    let result = controlled_turn(
+        &fixture,
+        agent,
+        &ctx,
+        batch(&scope_a, root_a),
+        pick("model-b"),
+    )
+    .await;
+    assert_eq!(
+        recorded_model(&fixture, &scope_a),
+        (Some("model-b".into()), true)
+    );
+
+    let mut agent = run_turn(result.agent, &ctx, batch(&scope_b, root_b)).await;
+    assert_eq!(
+        recorded_model(&fixture, &scope_b),
+        (None, false),
+        "a new scope on the same worker runs the configured model"
+    );
+    assert!(switches(&log).is_empty(), "the pick does not reach scope B");
+    assert_eq!(agent.desired_model, None);
+    agent.acp.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_busy_pick_reports_only_for_its_own_scope() {
+    let fixture = Fixture::new();
+    let human = Keys::generate();
+    let (root_a, scope_a) = opened_thread(&human, 69);
+    let (root_b, scope_b) = opened_thread(&human, 169);
+    let (ctx, _relay) = quiet_ctx(&scope_a).await;
+    // Scope B was left by another worker with a recorded pick.
+    departed_with_model(&fixture, &scope_b, &ctx, "model-a", true);
+    let log = fixture.dir.path().join("switches.ndjson");
+    let mut agent = fixture
+        .agent(&[
+            ("PROMPT_DELAY", "0.3"),
+            ("RESUME_CAP", "1"),
+            ("RESUME_MODELS", "1"),
+            ("MODELS", "config"),
+            ("SWITCHES", log.to_str().unwrap()),
+        ])
+        .await;
+    let obs = crate::observer::ObserverHandle::in_process();
+    agent.acp.set_observer(Some(obs.clone()), 0);
+    let result = controlled_turn(
+        &fixture,
+        agent,
+        &ctx,
+        batch(&scope_a, root_a),
+        pick("model-b"),
+    )
+    .await;
+
+    let agent = run_turn(result.agent, &ctx, batch(&scope_b, root_b)).await;
+    let applied = switches(&log);
+    assert_eq!(applied.len(), 1, "{applied:?}");
+    assert_eq!(applied[0]["sessionId"], "old-1");
+    assert_eq!(applied[0]["value"], "model-a");
+    assert!(
+        frames(&obs, "control_result").is_empty(),
+        "resuming scope B's pick does not report scope A's"
+    );
+
+    let mut agent = run_turn(agent, &ctx, follow_up(&human, &scope_a, "next")).await;
+    let results = frames(&obs, "control_result");
+    assert_eq!(results.len(), 1, "{results:?}");
+    assert_eq!(results[0]["status"], "switched");
+    assert_eq!(results[0]["modelId"], "model-b");
+    assert_eq!(results[0]["requestId"], "pick-1");
+    agent.acp.shutdown().await;
+}
+
+#[test]
+fn channel_removal_clears_pending_switches_and_catalogs() {
+    let fixture = Fixture::new();
+    let scope = scope();
+    let (mut state, _) = owned_state(&fixture, &scope, "s-1");
+    state
+        .model_catalogs
+        .insert(scope.clone(), serde_json::json!({}));
+    // A pick queued for a scope whose session is already gone.
+    let orphan = SessionScope::Thread {
+        channel_id: scope.channel_id(),
+        root_event_id: "cd".repeat(32),
+    };
+    state.pending_model_switches.insert(
+        orphan.clone(),
+        crate::pool::PendingModelSwitch {
+            desired: DesiredModel {
+                model_id: "model-b".into(),
+                request_id: None,
+                overridden: true,
+                ack: false,
+            },
+            revert: None,
+        },
+    );
+    state.invalidate_channel(&scope.channel_id());
+    assert!(state.model_catalogs.is_empty());
+    assert!(state.pending_model_switches.is_empty());
+}
+
+#[tokio::test]
+async fn a_session_dropped_during_acquisition_leaves_no_model_catalog() {
+    // With a store the acquisition itself refuses the fenced session; without
+    // one the caller drops it after acquisition.
+    for (channel, persisted) in [(70, true), (170, false)] {
+        dropped_during_acquisition(channel, persisted).await;
+    }
+}
+
+async fn dropped_during_acquisition(channel: u128, persisted: bool) {
+    let fixture = Fixture::new();
+    let human = Keys::generate();
+    let (root, scope) = opened_thread(&human, channel);
+    let (ctx, _relay) = quiet_ctx(&scope).await;
+    let mut agent = fixture
+        .agent(&[("DELAY", "0.5"), ("MODELS", "config")])
+        .await;
+    if !persisted {
+        agent.state.store = None;
+    }
+    agent.state.control_dispatch = Some(ctx.session_controls.capture(&scope));
+    let (result_tx, mut result_rx) = tokio::sync::mpsc::unbounded_channel();
+    let task = tokio::spawn(run_prompt_task(
+        agent,
+        Some(batch(&scope, root)),
+        None,
+        ctx.clone(),
+        result_tx,
+        None,
+        "dropped".into(),
+        crate::queue::PromptRouting::default(),
+    ));
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while count(&fixture, "session/new") == 0 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    ctx.session_controls.fence_dispatches(&scope);
+    let mut result = result_rx.recv().await.unwrap();
+    task.await.unwrap();
+    assert!(!result.agent.state.sessions.contains_key(&scope));
+    assert!(
+        !result.agent.state.model_catalogs.contains_key(&scope),
+        "the dropped session's catalog is not kept (persisted: {persisted})"
+    );
+    result.agent.acp.shutdown().await;
 }

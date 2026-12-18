@@ -394,7 +394,9 @@ async fn compact_never_calls_session_new_failure_matrix() {
         }
         let mut agent = fixture.agent(&env).await;
         if mode == "config" {
-            agent.desired_model = Some("changed".into());
+            // A different model is the scope's desired model, not a different
+            // configuration; a different working directory is.
+            ctx.cwd = "/changed".into();
         }
         if mode == "live_elsewhere" {
             fixture
