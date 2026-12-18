@@ -246,7 +246,7 @@ fn failed_attempt_discard_preserves_restart_until_matching_completion() {
         // Existing initial-message error/cancel cleanup discards this lease
         // before the foreground assignment has been delivered successfully.
         store
-            .discard(&scope, first_lease, DiscardCause::Unclassified)
+            .discard(&scope, first_lease, DiscardCause::UserRestart)
             .unwrap();
         let discarded = record(&store, &scope);
         assert!(discarded.live.is_none());
@@ -304,7 +304,7 @@ fn explicit_scope_and_channel_revocation_clear_intent_but_keep_receipts() {
         }
         // A late failed attempt cannot restore a deliberately revoked policy.
         assert!(matches!(
-            store.discard(&scope, lease, DiscardCause::Unclassified),
+            store.discard(&scope, lease, DiscardCause::UserRestart),
             Err(StoreError::Conflict)
         ));
         let revoked = record(&store, &scope);
@@ -406,7 +406,7 @@ fn compact_receipt_survives_restart_rotate_channel_tombstone() {
         )
         .unwrap();
     store
-        .discard(&scope, lease, DiscardCause::Unclassified)
+        .discard(&scope, lease, DiscardCause::UserRestart)
         .unwrap();
     store
         .discard_scope(&scope, DiscardCause::UserRestart)

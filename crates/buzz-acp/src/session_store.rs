@@ -81,9 +81,6 @@ pub enum DiscardCause {
     ContextOverflow,
     /// The session reached the operator's `max_turns_per_session` limit.
     TurnLimit,
-    /// Automatic transition not yet classified; removed once every caller
-    /// names its cause.
-    Unclassified,
 }
 
 /// Why a scope's session is new or resumed, as reported to the agent.

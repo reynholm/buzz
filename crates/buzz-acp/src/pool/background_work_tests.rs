@@ -433,7 +433,10 @@ async fn background_completion_uses_dispatch_queue_and_original_session_before_r
 #[tokio::test]
 async fn explicit_background_rotation_keeps_live_child_but_never_resumes_stale_session() {
     let (mut pool, mut queue, scope, dir, _) = started_background_turn(0).await;
-    assert_eq!(pool.invalidate_scope_session(&scope), 1);
+    assert_eq!(
+        pool.invalidate_scope_session(&scope, DiscardCause::UserRestart),
+        1
+    );
     assert!(
         pool.has_runtime_hold(),
         "rotation must not kill existing work"
@@ -1234,7 +1237,7 @@ fn uncertain_return(pool: &mut AgentPool, scope: &SessionScope, keep_session: bo
     let session = agent.state.sessions[scope].clone();
     agent.remember_background_context(&source, None, &session);
     if !keep_session {
-        agent.state.invalidate(&source, DiscardCause::Unclassified);
+        agent.state.invalidate(&source, DiscardCause::UserRestart);
     }
     agent.finish_background_collection();
     agent.acp.background_child_snapshots.push_back(None);

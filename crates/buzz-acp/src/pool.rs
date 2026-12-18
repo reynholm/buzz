@@ -1738,14 +1738,11 @@ impl AgentPool {
     /// scope for the channel — so this matches the channel-wide behavior.
     /// Returns the number of workers that held a session for the scope.
     #[cfg(test)]
-    pub fn invalidate_scope_session(&mut self, scope: &SessionScope) -> usize {
+    pub fn invalidate_scope_session(&mut self, scope: &SessionScope, cause: DiscardCause) -> usize {
         let mut count = 0;
         for slot in &mut self.agents {
             if let Some(agent) = slot.as_mut() {
-                if agent
-                    .state
-                    .invalidate_scope(scope, DiscardCause::Unclassified)
-                {
+                if agent.state.invalidate_scope(scope, cause) {
                     count += 1;
                 }
                 agent
@@ -9292,7 +9289,7 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
         s.sessions.insert(ta.clone(), "a".into());
         s.sessions.insert(tb.clone(), "b".into());
         s.turn_counts.insert(ta.clone(), 2);
-        assert!(s.invalidate_scope(&ta, DiscardCause::Unclassified));
+        assert!(s.invalidate_scope(&ta, DiscardCause::UserRestart));
         assert!(!s.sessions.contains_key(&ta));
         assert!(!s.turn_counts.contains_key(&ta));
         // Sibling thread's session survives.
@@ -9511,7 +9508,7 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
         pool.held_since.insert(ta.clone(), now);
         pool.held_since.insert(tb.clone(), now);
 
-        let cleared = pool.invalidate_scope_session(&ta);
+        let cleared = pool.invalidate_scope_session(&ta, DiscardCause::UserRestart);
 
         assert_eq!(cleared, 1, "exactly one worker held thread A's session");
         assert!(!pool.has_session_for(&ta), "thread A session invalidated");
@@ -9917,7 +9914,7 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
         let (mut s, ch_a, ch_b) = make_state();
         s.invalidate(
             &PromptSource::Channel(SessionScope::Conversation { channel_id: ch_a }),
-            DiscardCause::Unclassified,
+            DiscardCause::UserRestart,
         );
 
         assert!(!s.sessions.contains_key(&conv(ch_a)));
@@ -9936,7 +9933,7 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
     #[test]
     fn test_invalidate_heartbeat_clears_session_and_turn_count() {
         let (mut s, ch_a, ch_b) = make_state();
-        s.invalidate(&PromptSource::Heartbeat, DiscardCause::Unclassified);
+        s.invalidate(&PromptSource::Heartbeat, DiscardCause::UserRestart);
 
         assert!(s.heartbeat_session.is_none());
         assert_eq!(s.heartbeat_turn_count, 0);
@@ -9968,7 +9965,7 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
         let ghost = Uuid::new_v4();
         s.invalidate(
             &PromptSource::Channel(SessionScope::Conversation { channel_id: ghost }),
-            DiscardCause::Unclassified,
+            DiscardCause::UserRestart,
         );
 
         // Everything still intact.
@@ -12921,7 +12918,7 @@ done"#
         // One remaining session is an unambiguous channel control again. The
         // selected scope keeps its session, owner and hold with the pick
         // pending; the worker's configured model is unchanged.
-        pool.invalidate_scope_session(&scopes[1]);
+        pool.invalidate_scope_session(&scopes[1], DiscardCause::UserRestart);
         pool.record_scope_owner(scopes[0].clone(), 0);
         pool.held_since
             .insert(scopes[0].clone(), tokio::time::Instant::now());

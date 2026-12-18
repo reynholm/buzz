@@ -522,11 +522,11 @@ fn invalidate_scope_writes_tombstone() {
     let fixture = Fixture::new();
     let scope = scope();
     let (mut state, _) = owned_state(&fixture, &scope, "s-1");
-    assert!(state.invalidate_scope(&scope, DiscardCause::Unclassified));
+    assert!(state.invalidate_scope(&scope, DiscardCause::UserRestart));
     let record = fixture.record(&scope);
     assert_eq!(record.live, None);
     assert_eq!(record.reason, Some(SessionReason::Discarded));
-    assert_eq!(record.discarded_by, Some(DiscardCause::Unclassified));
+    assert_eq!(record.discarded_by, Some(DiscardCause::UserRestart));
 }
 
 #[test]
@@ -663,7 +663,7 @@ fn stale_owner_invalidation_keeps_newer_record() {
         .store
         .claim(&scope, &expect, live_session(&fixture.store, &ctx(), "s-b"))
         .unwrap();
-    stale.invalidate_scope(&scope, DiscardCause::Unclassified);
+    stale.invalidate_scope(&scope, DiscardCause::UserRestart);
     let live = fixture.record(&scope).live.unwrap();
     assert_eq!(live.session_id, "s-b");
     assert_eq!(live.lease, newer);

@@ -116,7 +116,7 @@ fn late_write_from_previous_lease_is_ignored() {
         Err(StoreError::Conflict)
     ));
     assert!(matches!(
-        store.discard(&scope, lease_a, DiscardCause::Unclassified),
+        store.discard(&scope, lease_a, DiscardCause::UserRestart),
         Err(StoreError::Conflict)
     ));
     let live = found(store.load(&scope)).live.unwrap();
@@ -284,7 +284,7 @@ fn failed_discard_moves_record_aside_across_restart() {
             .unwrap();
         store.fail_writes(true);
         assert!(matches!(
-            store.discard(&scope, lease, DiscardCause::Unclassified),
+            store.discard(&scope, lease, DiscardCause::UserRestart),
             Err(StoreError::Io(_))
         ));
         path = store.record_path(&scope);
@@ -303,7 +303,7 @@ fn discard_leaves_tombstone_with_reason() {
         .claim(&scope, &Expect::Missing, live(&store, "s-a"))
         .unwrap();
     store
-        .discard(&scope, lease, DiscardCause::Unclassified)
+        .discard(&scope, lease, DiscardCause::UserRestart)
         .unwrap();
     let record = found(store.load(&scope));
     assert_eq!(record.live, None);
@@ -344,16 +344,16 @@ fn discard_records_cause_and_keeps_wire_reason() {
         .claim(&scope, &Expect::Missing, live(&store, "s-a"))
         .unwrap();
     store
-        .discard(&scope, lease, DiscardCause::Unclassified)
+        .discard(&scope, lease, DiscardCause::UserRestart)
         .unwrap();
     let record = found(store.load(&scope));
     assert!(record.live.is_none());
     assert_eq!(record.reason, Some(SessionReason::Discarded));
-    assert_eq!(record.discarded_by, Some(DiscardCause::Unclassified));
+    assert_eq!(record.discarded_by, Some(DiscardCause::UserRestart));
     let raw: serde_json::Value =
         serde_json::from_slice(&fs::read(store.record_path(&scope)).unwrap()).unwrap();
     assert_eq!(raw["reason"], "discarded");
-    assert_eq!(raw["discarded_by"], "unclassified");
+    assert_eq!(raw["discarded_by"], "user_restart");
 }
 
 #[test]

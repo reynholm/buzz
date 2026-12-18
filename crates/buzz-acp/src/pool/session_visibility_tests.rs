@@ -387,7 +387,7 @@ async fn new_session_status_precedes_the_prompt_and_spans_ordinary_turns() {
     // The next acquisition changes the transition and never borrows 33%.
     agent
         .state
-        .invalidate_scope(&scope, DiscardCause::Unclassified);
+        .invalidate_scope(&scope, DiscardCause::UserRestart);
     assert!(
         h.snapshot(&scope).is_none(),
         "invalidation retires the snapshot"
@@ -711,7 +711,7 @@ async fn successor_acquisition_revokes_the_old_generation_before_its_prompt() {
     first.state.status[&scope].record_occupancy(99, 100);
     first
         .state
-        .invalidate_scope(&scope, DiscardCause::Unclassified);
+        .invalidate_scope(&scope, DiscardCause::UserRestart);
     first.acp.shutdown().await;
     assert_eq!(
         std::fs::read(h.snapshot_path(&scope)).unwrap(),
