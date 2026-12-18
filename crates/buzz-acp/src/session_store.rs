@@ -62,6 +62,20 @@ pub enum Departure {
     WorkerRecycled,
 }
 
+/// Why a durable session was discarded. Diagnostic only: stored beside the
+/// tombstone, never part of the wire reason, which stays `discarded`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DiscardCause {
+    /// Owner restart command.
+    UserRestart,
+    /// The channel was removed.
+    ChannelRemoved,
+    /// Automatic transition not yet classified; removed once every caller
+    /// names its cause.
+    Unclassified,
+}
+
 /// Why a scope's session is new or resumed, as reported to the agent.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(into = "String", from = "String")]
@@ -187,6 +201,14 @@ pub struct SessionRecord {
     /// Optional on legacy records; independent from the terminal reset result.
     #[serde(default)]
     pub(crate) restart_status: Option<RestartStatus>,
+    /// Why the record was tombstoned; absent on live records, other
+    /// tombstones and legacy records. An unknown cause reads as absent.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_discard_cause"
+    )]
+    pub discarded_by: Option<DiscardCause>,
 }
 
 /// Result of reading a scope's record.
@@ -462,6 +484,7 @@ impl SessionStore {
                 control_receipts: current
                     .map(|r| r.control_receipts.clone())
                     .unwrap_or_default(),
+                discarded_by: None,
             })
         })?;
         Ok(lease)
@@ -483,22 +506,39 @@ impl SessionStore {
         })
     }
 
+    /// Mark the owned live session departed. A failed mark leaves the
+    /// previous record in place and the scope usable: the caller reports it.
     pub fn mark_departed(
         &self,
         scope: &SessionScope,
         lease: Uuid,
         departure: Departure,
     ) -> Result<(), StoreError> {
-        self.commit(scope, lease, |live| live.departed = Some(departure))
+        self.update_with_failure(
+            &self.record_path(scope),
+            |current| {
+                let mut record = owned_record(current, lease)?;
+                if let Some(live) = record.live.as_mut() {
+                    live.departed = Some(departure);
+                }
+                Ok(record)
+            },
+            WriteFailure::Report,
+        )
     }
 
     /// Invalidate the owned provider after an attempt, retaining pending restart
     /// policy until foreground delivery completes it. Explicit scope/channel
     /// revocation uses the separate unconditional discard methods below.
-    pub fn discard(&self, scope: &SessionScope, lease: Uuid) -> Result<(), StoreError> {
+    pub fn discard(
+        &self,
+        scope: &SessionScope,
+        lease: Uuid,
+        cause: DiscardCause,
+    ) -> Result<(), StoreError> {
         self.update(&self.record_path(scope), |current| {
             let owned = owned_record(current, lease)?;
-            let mut record = self.tombstone(Some(&owned));
+            let mut record = self.tombstone(Some(&owned), Some(cause));
             record.pending_restart = owned.pending_restart;
             record.restart_status = owned.restart_status;
             Ok(record)
@@ -513,9 +553,13 @@ impl SessionStore {
             reason = "Explicit policy-revoking API retained; production restart uses one atomic request_restart instead"
         )
     )]
-    pub fn discard_scope(&self, scope: &SessionScope) -> Result<(), StoreError> {
+    pub fn discard_scope(
+        &self,
+        scope: &SessionScope,
+        cause: DiscardCause,
+    ) -> Result<(), StoreError> {
         self.update(&self.record_path(scope), |current| {
-            Ok(self.tombstone(current))
+            Ok(self.tombstone(current, Some(cause)))
         })
     }
 
@@ -561,7 +605,9 @@ impl SessionStore {
             {
                 continue;
             }
-            match self.update(&path, |current| Ok(self.tombstone(current))) {
+            match self.update(&path, |current| {
+                Ok(self.tombstone(current, Some(DiscardCause::ChannelRemoved)))
+            }) {
                 Ok(()) => changed += 1,
                 Err(err) => {
                     first_error.get_or_insert(err);
@@ -616,7 +662,13 @@ impl SessionStore {
         self.dir.join(channel_id.to_string())
     }
 
-    fn tombstone(&self, current: Option<&SessionRecord>) -> SessionRecord {
+    /// A record without a live session. `cause` is `Some` only when the
+    /// tombstone is a discard.
+    fn tombstone(
+        &self,
+        current: Option<&SessionRecord>,
+        cause: Option<DiscardCause>,
+    ) -> SessionRecord {
         SessionRecord {
             version: RECORD_VERSION,
             namespace: self.namespace.clone(),
@@ -633,6 +685,7 @@ impl SessionStore {
             control_receipts: current
                 .map(|r| r.control_receipts.clone())
                 .unwrap_or_default(),
+            discarded_by: cause,
         }
     }
 
@@ -664,16 +717,16 @@ impl SessionStore {
         path: &Path,
         decide: impl FnOnce(Option<&SessionRecord>) -> Result<SessionRecord, StoreError>,
     ) -> Result<(), StoreError> {
-        self.update_with_quarantine(path, decide, true)
+        self.update_with_failure(path, decide, WriteFailure::Quarantine)
     }
 
-    fn update_with_quarantine(
+    fn update_with_failure(
         &self,
         path: &Path,
         decide: impl FnOnce(Option<&SessionRecord>) -> Result<SessionRecord, StoreError>,
-        quarantine: bool,
+        failure: WriteFailure,
     ) -> Result<(), StoreError> {
-        let result = self.update_locked(path, decide, quarantine);
+        let result = self.update_locked(path, decide, failure == WriteFailure::Quarantine);
         match &result {
             Ok(())
             | Err(
@@ -682,7 +735,8 @@ impl SessionStore {
                 | StoreError::StaleRequest
                 | StoreError::InvalidControl,
             ) => {}
-            Err(StoreError::Busy) if !quarantine => {}
+            Err(StoreError::Busy) if failure != WriteFailure::Quarantine => {}
+            Err(StoreError::Io(_)) if failure == WriteFailure::Report => {}
             Err(err) => {
                 tracing::warn!(
                     target: "session_store",
@@ -773,6 +827,27 @@ fn store_namespace(relay: &str, agent: &str) -> io::Result<String> {
     let identity = serde_json::to_vec(&("buzz-session-store-v2", relay.as_str(), agent))
         .map_err(io::Error::other)?;
     Ok(hex::encode(Sha256::digest(identity)))
+}
+
+/// What a failed record update leaves behind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WriteFailure {
+    /// Move an accepted record aside and fence the scope.
+    Quarantine,
+    /// Keep the previous record; fence the scope unless the lock was busy.
+    KeepPrevious,
+    /// Keep the previous record and the scope usable; the caller reports.
+    Report,
+}
+
+/// Deserialize a discard cause, reading one this build does not know as
+/// absent so a newer build's tombstone stays readable after a downgrade.
+fn lenient_discard_cause<'de, D>(deserializer: D) -> Result<Option<DiscardCause>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = Option::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(value.and_then(|value| serde_json::from_value(value).ok()))
 }
 
 /// The current record, if its live session carries `lease`.

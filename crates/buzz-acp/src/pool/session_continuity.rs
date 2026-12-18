@@ -25,8 +25,8 @@ use super::{
 use crate::acp::resume_failure_code;
 use crate::scope::SessionScope;
 use crate::session_store::{
-    append_delivered, Departure, Expect, LiveSession, LoadOutcome, SessionReason, SessionStore,
-    StoreError,
+    append_delivered, Departure, DiscardCause, Expect, LiveSession, LoadOutcome, SessionReason,
+    SessionStore, StoreError,
 };
 
 /// Acquisition rounds before a turn gives up on owning the scope's record.
@@ -118,6 +118,18 @@ pub(crate) fn resume_decision(
     resume(SessionReason::WorkerCrash)
 }
 
+/// A departure mark that did not land leaves the previous record in place;
+/// a lost lease is expected and stays quiet.
+fn warn_departure_not_recorded(scope: &SessionScope, err: &StoreError) {
+    if !matches!(err, StoreError::Conflict) {
+        tracing::warn!(
+            target: "session_store",
+            scope = %scope.telemetry_label(),
+            "durable session departure not recorded: {err}"
+        );
+    }
+}
+
 /// Open the agent's session store, or `None` when resume is disabled or the
 /// directory cannot be used.
 pub(crate) fn open_session_store(
@@ -188,7 +200,7 @@ impl SessionState {
     pub(super) fn discard_durable(&mut self, scope: &SessionScope) {
         self.retire_status(scope);
         if let (Some(store), Some(lease)) = (&self.store, self.leases.remove(scope)) {
-            let _ = store.discard(scope, lease);
+            let _ = store.discard(scope, lease, DiscardCause::Unclassified);
         }
     }
 
@@ -199,7 +211,9 @@ impl SessionState {
         let leases = std::mem::take(&mut self.leases);
         if let Some(store) = &self.store {
             for (scope, lease) in leases {
-                let _ = store.mark_departed(&scope, lease, departure);
+                if let Err(err) = store.mark_departed(&scope, lease, departure) {
+                    warn_departure_not_recorded(&scope, &err);
+                }
             }
         }
     }
@@ -210,7 +224,9 @@ impl SessionState {
         self.retire_all_status();
         if let Some(store) = &self.store {
             for (scope, lease) in &self.leases {
-                let _ = store.mark_departed(scope, *lease, departure);
+                if let Err(err) = store.mark_departed(scope, *lease, departure) {
+                    warn_departure_not_recorded(scope, &err);
+                }
             }
         }
     }
@@ -293,7 +309,7 @@ impl AgentPool {
     #[cfg(all(test, unix))]
     pub(crate) fn discard_durable_scope(&mut self, scope: &SessionScope) {
         if let Some(store) = &self.store {
-            let _ = store.discard_scope(scope);
+            let _ = store.discard_scope(scope, DiscardCause::UserRestart);
         }
     }
 

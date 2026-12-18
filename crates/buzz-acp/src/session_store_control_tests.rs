@@ -145,6 +145,26 @@ fn restart_intent_is_atomic() {
 }
 
 #[test]
+fn restart_tombstone_records_user_restart_cause() {
+    let (_dir, store, scope) = fixture();
+    store.claim(&scope, &Expect::Missing, live(&store)).unwrap();
+    store.request_restart(&scope, &intent(1)).unwrap();
+    let stored = record(&store, &scope);
+    assert_eq!(
+        stored.reason,
+        Some(SessionReason::UserRestart(RestartDepth::All))
+    );
+    assert_eq!(stored.discarded_by, Some(DiscardCause::UserRestart));
+}
+
+#[test]
+fn control_receipt_on_missing_record_names_no_discard_cause() {
+    let (_dir, store, scope) = fixture();
+    store.begin_control_attempt(&scope, &id(1), now()).unwrap();
+    assert_eq!(record(&store, &scope).discarded_by, None);
+}
+
+#[test]
 fn legacy_v2_record_keeps_live_session() {
     let (_dir, store, scope) = fixture();
     store.claim(&scope, &Expect::Missing, live(&store)).unwrap();
@@ -174,7 +194,9 @@ fn legacy_v2_record_keeps_live_session() {
 #[test]
 fn tombstone_revision_rejects_aba() {
     let (_dir, store, scope) = fixture();
-    store.discard_scope(&scope).unwrap();
+    store
+        .discard_scope(&scope, DiscardCause::UserRestart)
+        .unwrap();
     let old = Expect::from_outcome(&store.load(&scope));
     store.request_restart(&scope, &intent(1)).unwrap();
     assert!(matches!(
@@ -221,7 +243,9 @@ fn failed_attempt_discard_preserves_restart_until_matching_completion() {
             .unwrap();
         // Existing initial-message error/cancel cleanup discards this lease
         // before the foreground assignment has been delivered successfully.
-        store.discard(&scope, first_lease).unwrap();
+        store
+            .discard(&scope, first_lease, DiscardCause::Unclassified)
+            .unwrap();
         let discarded = record(&store, &scope);
         assert!(discarded.live.is_none());
         assert_eq!(discarded.pending_restart, Some(restart.clone()));
@@ -272,11 +296,13 @@ fn explicit_scope_and_channel_revocation_clear_intent_but_keep_receipts() {
         if channel_wide {
             store.discard_channel(scope.channel_id()).unwrap();
         } else {
-            store.discard_scope(&scope).unwrap();
+            store
+                .discard_scope(&scope, DiscardCause::UserRestart)
+                .unwrap();
         }
         // A late failed attempt cannot restore a deliberately revoked policy.
         assert!(matches!(
-            store.discard(&scope, lease),
+            store.discard(&scope, lease, DiscardCause::Unclassified),
             Err(StoreError::Conflict)
         ));
         let revoked = record(&store, &scope);
@@ -377,8 +403,12 @@ fn compact_receipt_survives_restart_rotate_channel_tombstone() {
             live(&store),
         )
         .unwrap();
-    store.discard(&scope, lease).unwrap();
-    store.discard_scope(&scope).unwrap();
+    store
+        .discard(&scope, lease, DiscardCause::Unclassified)
+        .unwrap();
+    store
+        .discard_scope(&scope, DiscardCause::UserRestart)
+        .unwrap();
     store.discard_channel(scope.channel_id()).unwrap();
     assert_eq!(
         store.begin_control_attempt(&scope, &id(1), now()).unwrap(),

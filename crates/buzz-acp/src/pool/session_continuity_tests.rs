@@ -271,6 +271,7 @@ fn stored(live: impl FnOnce(&mut LiveSession)) -> LoadOutcome {
         restart_status: None,
         live: Some(session),
         reason: None,
+        discarded_by: None,
     }))
 }
 
@@ -331,6 +332,7 @@ fn decision_tombstone_is_discarded() {
         restart_status: None,
         live: None,
         reason: Some(SessionReason::Discarded),
+        discarded_by: Some(DiscardCause::UserRestart),
     }));
     assert_eq!(
         new_reason(decide(tombstone, me(ME), false)),
@@ -654,7 +656,9 @@ fn rotate_during_calls(
                 .filter(|line| *line == method)
                 .count();
             if calls > rotated {
-                store.discard_scope(&scope).unwrap();
+                store
+                    .discard_scope(&scope, DiscardCause::UserRestart)
+                    .unwrap();
                 rotated += 1;
             }
             std::thread::sleep(Duration::from_millis(10));

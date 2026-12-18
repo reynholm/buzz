@@ -69,7 +69,7 @@ impl SessionStore {
                 record.live = None;
                 return Ok(record);
             }
-            let mut record = self.tombstone(current);
+            let mut record = self.tombstone(current, None);
             record.reason = Some(SessionReason::WorkerRecycled);
             Ok(record)
         })
@@ -126,7 +126,7 @@ impl SessionStore {
             {
                 return Err(StoreError::AlreadyRecorded);
             }
-            let mut record = self.tombstone(current);
+            let mut record = self.tombstone(current, Some(DiscardCause::UserRestart));
             if supersede {
                 for receipt in &mut record.control_receipts {
                     if receipt.owner_instance == self.instance
@@ -231,7 +231,9 @@ impl SessionStore {
             if !control_is_fresh(created_at, admitted_at) {
                 return Err(StoreError::StaleRequest);
             }
-            let mut record = current.cloned().unwrap_or_else(|| self.tombstone(None));
+            let mut record = current
+                .cloned()
+                .unwrap_or_else(|| self.tombstone(None, None));
             make_room(&mut record.control_receipts, now)?;
             observed = Some(add_started(
                 &mut record,
@@ -380,7 +382,7 @@ impl SessionStore {
         path: &Path,
         decide: impl FnOnce(Option<&SessionRecord>) -> Result<SessionRecord, StoreError>,
     ) -> Result<(), StoreError> {
-        self.update_with_quarantine(path, decide, false)
+        self.update_with_failure(path, decide, WriteFailure::KeepPrevious)
     }
 }
 

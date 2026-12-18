@@ -114,7 +114,7 @@ fn late_write_from_previous_lease_is_ignored() {
         Err(StoreError::Conflict)
     ));
     assert!(matches!(
-        store.discard(&scope, lease_a),
+        store.discard(&scope, lease_a, DiscardCause::Unclassified),
         Err(StoreError::Conflict)
     ));
     let live = found(store.load(&scope)).live.unwrap();
@@ -173,12 +173,63 @@ fn busy_does_not_quarantine_owner_record() {
     let path = owner.record_path(&scope);
     let holder = owner.lock_record(&path).unwrap();
     other.fail_writes(true);
-    assert!(matches!(other.discard_scope(&scope), Err(StoreError::Busy)));
+    assert!(matches!(
+        other.discard_scope(&scope, DiscardCause::UserRestart),
+        Err(StoreError::Busy)
+    ));
     drop(holder);
     assert!(path.exists());
     assert!(!with_suffix(&path, "stale").exists());
     assert!(other.is_poisoned(&scope));
     assert_eq!(found(owner.load(&scope)).live.unwrap().lease, lease);
+}
+
+#[test]
+fn busy_departure_mark_leaves_scope_usable() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = open_store(dir.path().to_path_buf()).unwrap();
+    let scope = thread("x");
+    let lease = store
+        .claim(&scope, &Expect::Missing, live(&store, "s-a"))
+        .unwrap();
+    let holder = store.lock_record(&store.record_path(&scope)).unwrap();
+    assert!(matches!(
+        store.mark_departed(&scope, lease, Departure::IdleSleep),
+        Err(StoreError::Busy)
+    ));
+    drop(holder);
+    assert!(!store.is_poisoned(&scope));
+    let live = found(store.load(&scope)).live.unwrap();
+    assert_eq!(live.lease, lease);
+    assert_eq!(live.departed, None);
+}
+
+#[test]
+fn failed_departure_write_keeps_record_in_place_and_scope_usable() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = open_store(dir.path().to_path_buf()).unwrap();
+    let scope = thread("y");
+    let lease = store
+        .claim(&scope, &Expect::Missing, live(&store, "s-a"))
+        .unwrap();
+    store.fail_writes(true);
+    assert!(matches!(
+        store.mark_departed(&scope, lease, Departure::IdleSleep),
+        Err(StoreError::Io(_))
+    ));
+    store.fail_writes(false);
+    let path = store.record_path(&scope);
+    assert!(path.exists());
+    assert!(!with_suffix(&path, "stale").exists());
+    assert!(!store.is_poisoned(&scope));
+    assert_eq!(found(store.load(&scope)).live.unwrap().departed, None);
+    store
+        .mark_departed(&scope, lease, Departure::IdleSleep)
+        .unwrap();
+    assert_eq!(
+        found(store.load(&scope)).live.unwrap().departed,
+        Some(Departure::IdleSleep)
+    );
 }
 
 #[test]
@@ -231,7 +282,7 @@ fn failed_discard_moves_record_aside_across_restart() {
             .unwrap();
         store.fail_writes(true);
         assert!(matches!(
-            store.discard(&scope, lease),
+            store.discard(&scope, lease, DiscardCause::Unclassified),
             Err(StoreError::Io(_))
         ));
         path = store.record_path(&scope);
@@ -249,7 +300,9 @@ fn discard_leaves_tombstone_with_reason() {
     let lease = store
         .claim(&scope, &Expect::Missing, live(&store, "s-a"))
         .unwrap();
-    store.discard(&scope, lease).unwrap();
+    store
+        .discard(&scope, lease, DiscardCause::Unclassified)
+        .unwrap();
     let record = found(store.load(&scope));
     assert_eq!(record.live, None);
     assert_eq!(record.reason, Some(SessionReason::Discarded));
@@ -278,6 +331,74 @@ fn discard_channel_tombstones_only_that_channel() {
         assert_eq!(found(store.load(scope)).live, None);
     }
     assert!(found(store.load(&theirs)).live.is_some());
+}
+
+#[test]
+fn discard_records_cause_and_keeps_wire_reason() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = open_store(dir.path().to_path_buf()).unwrap();
+    let scope = thread("z");
+    let lease = store
+        .claim(&scope, &Expect::Missing, live(&store, "s-a"))
+        .unwrap();
+    store
+        .discard(&scope, lease, DiscardCause::Unclassified)
+        .unwrap();
+    let record = found(store.load(&scope));
+    assert!(record.live.is_none());
+    assert_eq!(record.reason, Some(SessionReason::Discarded));
+    assert_eq!(record.discarded_by, Some(DiscardCause::Unclassified));
+    let raw: serde_json::Value =
+        serde_json::from_slice(&fs::read(store.record_path(&scope)).unwrap()).unwrap();
+    assert_eq!(raw["reason"], "discarded");
+    assert_eq!(raw["discarded_by"], "unclassified");
+}
+
+#[test]
+fn discard_channel_records_channel_removed_cause() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = open_store(dir.path().to_path_buf()).unwrap();
+    let scope = thread("ab");
+    store
+        .claim(&scope, &Expect::Missing, live(&store, "s-a"))
+        .unwrap();
+    assert_eq!(store.discard_channel(scope.channel_id()).unwrap(), 1);
+    let record = found(store.load(&scope));
+    assert_eq!(record.reason, Some(SessionReason::Discarded));
+    assert_eq!(record.discarded_by, Some(DiscardCause::ChannelRemoved));
+}
+
+#[test]
+fn worker_recycled_record_names_no_discard_cause() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = open_store(dir.path().to_path_buf()).unwrap();
+    let scope = thread("ac");
+    store
+        .claim(&scope, &Expect::Missing, live(&store, "s-a"))
+        .unwrap();
+    store.record_worker_recycled(&scope).unwrap();
+    let record = found(store.load(&scope));
+    assert_eq!(record.reason, Some(SessionReason::WorkerRecycled));
+    assert_eq!(record.discarded_by, None);
+    let raw: serde_json::Value =
+        serde_json::from_slice(&fs::read(store.record_path(&scope)).unwrap()).unwrap();
+    assert!(raw.get("discarded_by").is_none());
+}
+
+#[test]
+fn record_without_discard_cause_loads() {
+    let raw = r#"{"version":2,"namespace":"n","live":null,"reason":"discarded","revision":"00000000-0000-0000-0000-000000000000"}"#;
+    let record: SessionRecord = serde_json::from_str(raw).unwrap();
+    assert_eq!(record.reason, Some(SessionReason::Discarded));
+    assert_eq!(record.discarded_by, None);
+}
+
+#[test]
+fn unknown_discard_cause_keeps_record_readable() {
+    let raw = r#"{"version":2,"namespace":"n","live":null,"reason":"discarded","discarded_by":"cause_from_a_newer_build"}"#;
+    let record: SessionRecord = serde_json::from_str(raw).unwrap();
+    assert_eq!(record.reason, Some(SessionReason::Discarded));
+    assert_eq!(record.discarded_by, None);
 }
 
 #[test]
