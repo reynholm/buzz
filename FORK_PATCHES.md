@@ -16152,3 +16152,59 @@ Keep listed-channel notifications and message-edit admission compatible with the
 New module: `false`.
 
 - Verify: `cargo test -p buzz-db -p buzz-relay -p buzz-test-client`
+
+## `Dockerfile`
+
+Ship the optional relay acceptance probe without changing the fork runtime image or client entry points
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-test-client -p buzz-ws-client`
+
+## `crates/buzz-ws-client/src/connection.rs`
+
+Ship the optional relay acceptance probe without changing the fork runtime image or client entry points
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-test-client -p buzz-ws-client`
+
+## `deploy/charts/buzz/Chart.yaml`
+
+Ship the optional relay acceptance probe without changing the fork runtime image or client entry points
+
+New module: `false`.
+
+- Verify: `helm unittest deploy/charts/buzz`
+
+## `deploy/charts/buzz/templates/_validate.tpl`
+
+Ship the optional relay acceptance probe without changing the fork runtime image or client entry points
+
+New module: `false`.
+
+- Verify: `helm unittest deploy/charts/buzz`
+
+## `deploy/charts/buzz/templates/acceptance-cronjob.yaml`
+
+Ship the optional relay acceptance probe without changing the fork runtime image or client entry points
+
+New module: `true`.
+
+- Verify: `helm unittest deploy/charts/buzz`
+
+## `deploy/charts/buzz/tests/acceptance_test.yaml`
+
+Ship the optional relay acceptance probe without changing the fork runtime image or client entry points
+
+New module: `true`.
+
+- Verify: `helm unittest deploy/charts/buzz`
+
+## `deploy/charts/buzz/values.schema.json`
+
+Ship the optional relay acceptance probe without changing the fork runtime image or client entry points
+
+New module: `false`.
+
+- Verify: `helm unittest deploy/charts/buzz`

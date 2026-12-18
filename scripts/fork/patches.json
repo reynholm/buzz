@@ -22833,6 +22833,76 @@
       "verification_commands": [
         "cargo test -p buzz-db -p buzz-relay -p buzz-test-client"
       ]
+    },
+    {
+      "path": "Dockerfile",
+      "responsibility": "Ship the optional relay acceptance probe without changing the fork runtime image or client entry points",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-test-client -p buzz-ws-client"
+      ]
+    },
+    {
+      "path": "crates/buzz-ws-client/src/connection.rs",
+      "responsibility": "Ship the optional relay acceptance probe without changing the fork runtime image or client entry points",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-test-client -p buzz-ws-client"
+      ]
+    },
+    {
+      "path": "deploy/charts/buzz/Chart.yaml",
+      "responsibility": "Ship the optional relay acceptance probe without changing the fork runtime image or client entry points",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "helm unittest deploy/charts/buzz"
+      ]
+    },
+    {
+      "path": "deploy/charts/buzz/templates/_validate.tpl",
+      "responsibility": "Ship the optional relay acceptance probe without changing the fork runtime image or client entry points",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "helm unittest deploy/charts/buzz"
+      ]
+    },
+    {
+      "path": "deploy/charts/buzz/templates/acceptance-cronjob.yaml",
+      "responsibility": "Ship the optional relay acceptance probe without changing the fork runtime image or client entry points",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "helm unittest deploy/charts/buzz"
+      ]
+    },
+    {
+      "path": "deploy/charts/buzz/tests/acceptance_test.yaml",
+      "responsibility": "Ship the optional relay acceptance probe without changing the fork runtime image or client entry points",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "helm unittest deploy/charts/buzz"
+      ]
+    },
+    {
+      "path": "deploy/charts/buzz/values.schema.json",
+      "responsibility": "Ship the optional relay acceptance probe without changing the fork runtime image or client entry points",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "helm unittest deploy/charts/buzz"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"
