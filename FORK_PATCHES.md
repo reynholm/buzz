@@ -15928,3 +15928,155 @@ Keep Android platform routing and existing iOS push authority compatible during 
 New module: `false`.
 
 - Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-auth/src/error.rs`
+
+Keep auth clock tolerance and replay retention aligned across relay and CLI versions
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-auth -p buzz-cli -p buzz-media -p buzz-pubsub`
+
+## `crates/buzz-auth/src/nip42.rs`
+
+Keep auth clock tolerance and replay retention aligned across relay and CLI versions
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-auth -p buzz-cli -p buzz-media -p buzz-pubsub`
+
+## `crates/buzz-auth/src/nip98.rs`
+
+Keep auth clock tolerance and replay retention aligned across relay and CLI versions
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-auth -p buzz-cli -p buzz-media -p buzz-pubsub`
+
+## `crates/buzz-auth/src/nip98_replay.rs`
+
+Keep auth clock tolerance and replay retention aligned across relay and CLI versions
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-auth -p buzz-cli -p buzz-media -p buzz-pubsub`
+
+## `crates/buzz-media/src/auth.rs`
+
+Keep auth clock tolerance and replay retention aligned across relay and CLI versions
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-auth -p buzz-cli -p buzz-media -p buzz-pubsub`
+
+## `crates/buzz-pubsub/src/nip98_replay.rs`
+
+Keep auth clock tolerance and replay retention aligned across relay and CLI versions
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-auth -p buzz-cli -p buzz-media -p buzz-pubsub`
+
+## `crates/buzz-test-client/tests/e2e_media_extended.rs`
+
+Keep auth clock tolerance and replay retention aligned across relay and CLI versions
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-auth -p buzz-cli -p buzz-media -p buzz-pubsub`
+
+## `docs/nips/NIP-FA.md`
+
+Keep auth clock tolerance and replay retention aligned across relay and CLI versions
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-auth -p buzz-cli -p buzz-media -p buzz-pubsub`
+
+## `crates/buzz-relay/src/access.rs`
+
+Open legacy Buzz navigation links through the public relay landing page
+
+New module: `false`.
+
+- Verify: `just web-check`
+
+## `desktop/src-tauri/src/deep_link.rs`
+
+Open legacy Buzz navigation links through the public relay landing page
+
+New module: `false`.
+
+- Verify: `just web-check`
+
+## `docs/buzz-entity-links.md`
+
+Open legacy Buzz navigation links through the public relay landing page
+
+New module: `false`.
+
+- Verify: `just web-check`
+
+## `web/src/app/routeTree.gen.ts`
+
+Open legacy Buzz navigation links through the public relay landing page
+
+New module: `false`.
+
+- Verify: `just web-check`
+
+## `web/src/app/routes.ts`
+
+Open legacy Buzz navigation links through the public relay landing page
+
+New module: `false`.
+
+- Verify: `just web-check`
+
+## `web/src/app/routes/open.$.tsx`
+
+Open legacy Buzz navigation links through the public relay landing page
+
+New module: `true`.
+
+- Verify: `just web-check`
+
+## `web/src/features/open/open-link.ts`
+
+Open legacy Buzz navigation links through the public relay landing page
+
+New module: `true`.
+
+- Verify: `just web-check`
+
+## `web/src/features/open/ui/OpenLinkPage.tsx`
+
+Open legacy Buzz navigation links through the public relay landing page
+
+New module: `true`.
+
+- Verify: `just web-check`
+
+## `crates/buzz-core/src/channel.rs`
+
+Keep channel owner precedence and persist membership changes with their signed receipts
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-relay/src/handlers/channel_authz.rs`
+
+Keep channel owner precedence and persist membership changes with their signed receipts
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-relay/src/handlers/remove_user_postgres_tests.rs`
+
+Keep channel owner precedence and persist membership changes with their signed receipts
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`

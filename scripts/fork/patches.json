@@ -22553,6 +22553,196 @@
       "verification_commands": [
         "cargo test -p buzz-push-gateway"
       ]
+    },
+    {
+      "path": "crates/buzz-auth/src/error.rs",
+      "responsibility": "Keep auth clock tolerance and replay retention aligned across relay and CLI versions",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-auth -p buzz-cli -p buzz-media -p buzz-pubsub"
+      ]
+    },
+    {
+      "path": "crates/buzz-auth/src/nip42.rs",
+      "responsibility": "Keep auth clock tolerance and replay retention aligned across relay and CLI versions",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-auth -p buzz-cli -p buzz-media -p buzz-pubsub"
+      ]
+    },
+    {
+      "path": "crates/buzz-auth/src/nip98.rs",
+      "responsibility": "Keep auth clock tolerance and replay retention aligned across relay and CLI versions",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-auth -p buzz-cli -p buzz-media -p buzz-pubsub"
+      ]
+    },
+    {
+      "path": "crates/buzz-auth/src/nip98_replay.rs",
+      "responsibility": "Keep auth clock tolerance and replay retention aligned across relay and CLI versions",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-auth -p buzz-cli -p buzz-media -p buzz-pubsub"
+      ]
+    },
+    {
+      "path": "crates/buzz-media/src/auth.rs",
+      "responsibility": "Keep auth clock tolerance and replay retention aligned across relay and CLI versions",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-auth -p buzz-cli -p buzz-media -p buzz-pubsub"
+      ]
+    },
+    {
+      "path": "crates/buzz-pubsub/src/nip98_replay.rs",
+      "responsibility": "Keep auth clock tolerance and replay retention aligned across relay and CLI versions",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-auth -p buzz-cli -p buzz-media -p buzz-pubsub"
+      ]
+    },
+    {
+      "path": "crates/buzz-test-client/tests/e2e_media_extended.rs",
+      "responsibility": "Keep auth clock tolerance and replay retention aligned across relay and CLI versions",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-auth -p buzz-cli -p buzz-media -p buzz-pubsub"
+      ]
+    },
+    {
+      "path": "docs/nips/NIP-FA.md",
+      "responsibility": "Keep auth clock tolerance and replay retention aligned across relay and CLI versions",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-auth -p buzz-cli -p buzz-media -p buzz-pubsub"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/access.rs",
+      "responsibility": "Open legacy Buzz navigation links through the public relay landing page",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just web-check"
+      ]
+    },
+    {
+      "path": "desktop/src-tauri/src/deep_link.rs",
+      "responsibility": "Open legacy Buzz navigation links through the public relay landing page",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just web-check"
+      ]
+    },
+    {
+      "path": "docs/buzz-entity-links.md",
+      "responsibility": "Open legacy Buzz navigation links through the public relay landing page",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just web-check"
+      ]
+    },
+    {
+      "path": "web/src/app/routeTree.gen.ts",
+      "responsibility": "Open legacy Buzz navigation links through the public relay landing page",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just web-check"
+      ]
+    },
+    {
+      "path": "web/src/app/routes.ts",
+      "responsibility": "Open legacy Buzz navigation links through the public relay landing page",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just web-check"
+      ]
+    },
+    {
+      "path": "web/src/app/routes/open.$.tsx",
+      "responsibility": "Open legacy Buzz navigation links through the public relay landing page",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just web-check"
+      ]
+    },
+    {
+      "path": "web/src/features/open/open-link.ts",
+      "responsibility": "Open legacy Buzz navigation links through the public relay landing page",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just web-check"
+      ]
+    },
+    {
+      "path": "web/src/features/open/ui/OpenLinkPage.tsx",
+      "responsibility": "Open legacy Buzz navigation links through the public relay landing page",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just web-check"
+      ]
+    },
+    {
+      "path": "crates/buzz-core/src/channel.rs",
+      "responsibility": "Keep channel owner precedence and persist membership changes with their signed receipts",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-db -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/handlers/channel_authz.rs",
+      "responsibility": "Keep channel owner precedence and persist membership changes with their signed receipts",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-db -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/handlers/remove_user_postgres_tests.rs",
+      "responsibility": "Keep channel owner precedence and persist membership changes with their signed receipts",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-db -p buzz-relay"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"
