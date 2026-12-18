@@ -28,6 +28,33 @@ fn instance_tracking_the_definition_receives_the_new_value() {
 }
 
 #[test]
+fn minted_instance_exports_the_new_definition_value() {
+    use crate::managed_agents::agent_snapshot::{build_snapshot, MemoryLevel};
+    // Import and team snapshots mint instances with their own copy of the
+    // definition value, which portable export reads first.
+    let mut minted = instance("persona-1", "Paul", 10);
+    minted.definition_parallelism = Some(10);
+    let mut customised = instance("persona-1", "Birch", 4);
+    customised.definition_parallelism = Some(10);
+    let mut records = vec![minted, customised];
+
+    propagate_persona_parallelism(&mut records, "persona-1", Some(10), Some(32));
+
+    assert_eq!(records[0].definition_parallelism, Some(32));
+    let exported = build_snapshot(&records[0], MemoryLevel::None, vec![], None);
+    assert_eq!(
+        exported.definition.parallelism,
+        Some(32),
+        "export matches what the instance runs"
+    );
+    assert_eq!(
+        records[1].definition_parallelism,
+        Some(10),
+        "a customised instance is not propagated"
+    );
+}
+
+#[test]
 fn missing_previous_value_means_the_default() {
     let mut records = vec![instance("persona-1", "Paul", DEFAULT_AGENT_PARALLELISM)];
 

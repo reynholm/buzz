@@ -64,7 +64,9 @@ fn propagate_persona_name_rename(
 /// the rename rule: only instances whose current value equals the previous
 /// definition value (a missing value means the default) are updated;
 /// instances the user customised keep their own value. A cleared definition
-/// value propagates the default.
+/// value propagates the default. An updated instance's own copy of the
+/// definition value (minted by import or team snapshot, read first by export)
+/// follows when it still holds the replaced value.
 /// Returns the pubkeys of the records that were updated.
 fn propagate_persona_parallelism(
     records: &mut [ManagedAgentRecord],
@@ -86,6 +88,9 @@ fn propagate_persona_parallelism(
             continue; // customised instance — keep its own value
         }
         record.parallelism = new_value;
+        if record.definition_parallelism == Some(old_value) {
+            record.definition_parallelism = Some(new_value);
+        }
         updated.push(record.pubkey.clone());
     }
     updated
