@@ -22933,6 +22933,26 @@
       "verification_commands": [
         "cargo test -p buzz-relay -p buzz-db"
       ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/nip_fi_binding.rs",
+      "responsibility": "Keep community deletion locks compatible with deployed writers",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-db -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/reaction.rs",
+      "responsibility": "Keep community deletion locks compatible with deployed writers",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-db -p buzz-relay"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

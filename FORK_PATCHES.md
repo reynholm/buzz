@@ -16232,3 +16232,19 @@ Support explicit single-community serving while keeping the fork management and 
 New module: `true`.
 
 - Verify: `cargo test -p buzz-relay -p buzz-db`
+
+## `crates/buzz-db/src/store/nip_fi_binding.rs`
+
+Keep community deletion locks compatible with deployed writers
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-db/src/store/reaction.rs`
+
+Keep community deletion locks compatible with deployed writers
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
