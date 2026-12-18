@@ -114,6 +114,7 @@ struct Relay {
     fail_history: bool,
     effective_queries: Arc<std::sync::atomic::AtomicUsize>,
     ignore_extension: Arc<std::sync::atomic::AtomicBool>,
+    fail_palette: Arc<std::sync::atomic::AtomicBool>,
 }
 async fn relay(events: Vec<Event>, fail_history: bool) -> (String, Relay) {
     let state = Relay {
@@ -122,12 +123,16 @@ async fn relay(events: Vec<Event>, fail_history: bool) -> (String, Relay) {
         fail_history,
         effective_queries: Default::default(),
         ignore_extension: Default::default(),
+        fail_palette: Default::default(),
     };
     let app = Router::new()
         .route("/query", post(|State(state): State<Relay>, Json(filters): Json<Vec<serde_json::Value>>| async move {
             let filter = &filters[0];
             if filter.get("effective_edit").is_some() {
                 state.effective_queries.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }
+            if state.fail_palette.load(std::sync::atomic::Ordering::SeqCst) && filter.get("#d").is_some() {
+                return (axum::http::StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"unavailable"})));
             }
             if state.fail_history && filter.get("kinds").is_some() {
                 return (axum::http::StatusCode::FORBIDDEN, Json(serde_json::json!({"error":"denied"})));
@@ -364,6 +369,64 @@ async fn command_attaches_emoji_tags_for_known_shortcodes() {
                 .tags
                 .iter()
                 .any(|tag| tag.as_slice() == imeta("kept")));
+        }
+    }
+}
+
+#[tokio::test]
+async fn forum_edits_keep_attachments_with_or_without_the_emoji_palette() {
+    let wave = vec![
+        "emoji".to_owned(),
+        "wave".to_owned(),
+        "https://cdn.example.com/wave.png".to_owned(),
+    ];
+    let content = ":wave: :WAVE: :unknown: :wave: done";
+    for kind in [45001, 45003] {
+        for palette_available in [true, false] {
+            let keys = Keys::generate();
+            let channel = Uuid::new_v4().to_string();
+            let original = EventBuilder::new(Kind::Custom(kind), "original")
+                .tags([
+                    Tag::parse(["h", &channel]).unwrap(),
+                    Tag::parse(imeta("kept")).unwrap(),
+                ])
+                .sign_with_keys(&keys)
+                .unwrap();
+            let palette =
+                EventBuilder::new(Kind::Custom(buzz_sdk::kind::KIND_EMOJI_SET as u16), "")
+                    .tags([
+                        Tag::parse(["d", buzz_sdk::CUSTOM_EMOJI_SET_D_TAG]).unwrap(),
+                        Tag::parse(wave.clone()).unwrap(),
+                    ])
+                    .sign_with_keys(&keys)
+                    .unwrap();
+            let (url, state) = relay(vec![original.clone(), palette], false).await;
+            state
+                .fail_palette
+                .store(!palette_available, std::sync::atomic::Ordering::SeqCst);
+            edit_message(&client(url, keys), &original.id.to_hex(), content, false)
+                .await
+                .unwrap();
+            let submitted = state.submitted.lock().unwrap();
+            assert_eq!(submitted.len(), 1);
+            let event = &submitted[0];
+            let tags: Vec<_> = event
+                .tags
+                .iter()
+                .filter(|tag| tag.as_slice()[0] == "emoji")
+                .map(|tag| tag.as_slice())
+                .collect();
+            let expected = if palette_available {
+                vec![wave.as_slice()]
+            } else {
+                vec![]
+            };
+            assert_eq!(
+                tags, expected,
+                "kind {kind}, palette available {palette_available}"
+            );
+            assert_eq!(event.content, content);
+            assert!(event.tags.iter().any(|tag| tag.as_slice() == imeta("kept")));
         }
     }
 }
