@@ -24194,6 +24194,56 @@
       "verification_commands": [
         "helm lint deploy/charts/buzz-webhook-gateway --set image.tag=local"
       ]
+    },
+    {
+      "path": "crates/buzz-db/src/runtime/connection_lifetime.rs",
+      "responsibility": "Keep authorization and serving reads responsive during PostgreSQL pool saturation",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/runtime/tests/reader_pool_postgres_tests.rs",
+      "responsibility": "Keep authorization and serving reads responsive during PostgreSQL pool saturation",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/concurrency_limits.rs",
+      "responsibility": "Keep authorization and serving reads responsive during PostgreSQL pool saturation",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db -p buzz-relay"
+      ]
+    },
+    {
+      "path": "docs/operator-concurrency-caps.md",
+      "responsibility": "Keep authorization and serving reads responsive during PostgreSQL pool saturation",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/Cargo.toml",
+      "responsibility": "Expose host-policy lease diagnostics to dependent test suites",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db -p buzz-relay"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

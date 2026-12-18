@@ -26,6 +26,10 @@ nostr       = { workspace = true }
 rand        = { workspace = true }
 metrics     = { workspace = true }
 
+[features]
+# Exposes infrastructure diagnostics to dependent test suites.
+test-support = []
+
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }
 metrics-util = { workspace = true }

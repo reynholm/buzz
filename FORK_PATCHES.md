@@ -17241,3 +17241,43 @@ Build, smoke test, and deploy the optional webhook gateway
 New module: `true`.
 
 - Verify: `helm lint deploy/charts/buzz-webhook-gateway --set image.tag=local`
+
+## `crates/buzz-db/src/runtime/connection_lifetime.rs`
+
+Keep authorization and serving reads responsive during PostgreSQL pool saturation
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db -p buzz-relay`
+
+## `crates/buzz-db/src/runtime/tests/reader_pool_postgres_tests.rs`
+
+Keep authorization and serving reads responsive during PostgreSQL pool saturation
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-db -p buzz-relay`
+
+## `crates/buzz-relay/src/concurrency_limits.rs`
+
+Keep authorization and serving reads responsive during PostgreSQL pool saturation
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-db -p buzz-relay`
+
+## `docs/operator-concurrency-caps.md`
+
+Keep authorization and serving reads responsive during PostgreSQL pool saturation
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-db -p buzz-relay`
+
+## `crates/buzz-db/Cargo.toml`
+
+Expose host-policy lease diagnostics to dependent test suites
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-db -p buzz-relay`

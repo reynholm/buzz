@@ -468,6 +468,10 @@ pub(crate) fn describe_db_pool_metrics() {
         "buzz_db_pool_configured",
         "Whether a physical Postgres pool role is configured, where 1 is configured and 0 is not configured"
     );
+    metrics::describe_counter!(
+        "buzz_db_pool_lifetime_retired_total",
+        "Postgres pool connections closed on release at their jittered lifetime retirement point, by pool role (writer, reader, audit)"
+    );
 }
 
 /// Named utilization snapshots for every physical Postgres pool role.
@@ -480,13 +484,15 @@ pub struct DbPoolMetricsInput {
     pub audit: Option<buzz_db::DbPoolStats>,
     /// Search pool utilization.
     pub search: buzz_db::DbPoolStats,
+    /// Host-policy lease pool utilization.
+    pub host_policy: buzz_db::DbPoolStats,
 }
 
 /// Record fixed-cardinality utilization for every physical Postgres pool role.
 ///
 /// Optional roles emit zero-valued utilization when absent so the unified
-/// scrape always contains four roles by two states, four maximum-capacity
-/// series, and four configured series. The original writer and reader gauges
+/// scrape always contains five roles by two states, five maximum-capacity
+/// series, and five configured series. The original writer and reader gauges
 /// are also emitted unchanged for dashboard compatibility.
 pub fn record_db_pool_metrics(input: DbPoolMetricsInput) {
     let DbPoolMetricsInput {
@@ -494,8 +500,9 @@ pub fn record_db_pool_metrics(input: DbPoolMetricsInput) {
         reader,
         audit,
         search,
+        host_policy,
     } = input;
-    let pools = [Some(writer), reader, audit, Some(search)];
+    let pools = [Some(writer), reader, audit, Some(search), Some(host_policy)];
     for (role, stats) in buzz_db::DbPoolRole::ALL.into_iter().zip(pools) {
         let role = role.as_str();
         let configured = stats.is_some();
@@ -1057,6 +1064,11 @@ mod contract_tests {
                 },
                 reader: None,
                 audit: None,
+                host_policy: buzz_db::DbPoolStats {
+                    size: 1,
+                    idle: 1,
+                    max: 4,
+                },
                 search: buzz_db::DbPoolStats {
                     size: 4,
                     idle: 1,
@@ -1078,26 +1090,26 @@ mod contract_tests {
             .lines()
             .filter(|line| line.starts_with("buzz_db_pool_configured{"))
             .collect::<Vec<_>>();
-        assert_eq!(connections.len(), 8, "unexpected scrape:\n{scrape}");
-        assert_eq!(max_connections.len(), 4, "unexpected scrape:\n{scrape}");
-        assert_eq!(configured.len(), 4, "unexpected scrape:\n{scrape}");
+        assert_eq!(connections.len(), 10, "unexpected scrape:\n{scrape}");
+        assert_eq!(max_connections.len(), 5, "unexpected scrape:\n{scrape}");
+        assert_eq!(configured.len(), 5, "unexpected scrape:\n{scrape}");
         assert_eq!(
             connections.len() + max_connections.len() + configured.len(),
-            16,
-            "physical pool contract must stay fixed at 16 raw series:\n{scrape}"
+            20,
+            "physical pool contract must stay fixed at 20 raw series:\n{scrape}"
         );
 
         let roles = connections
             .iter()
             .filter_map(|line| {
-                ["writer", "reader", "audit", "search"]
+                ["writer", "reader", "audit", "search", "host_policy"]
                     .into_iter()
                     .find(|role| line.contains(&format!(r#"pool_role="{role}""#)))
             })
             .collect::<BTreeSet<_>>();
         assert_eq!(
             roles,
-            BTreeSet::from(["writer", "reader", "audit", "search"])
+            BTreeSet::from(["writer", "reader", "audit", "search", "host_policy"])
         );
         assert!(connections
             .iter()
@@ -1177,6 +1189,11 @@ mod contract_tests {
                     max: 15,
                 }),
                 audit: None,
+                host_policy: buzz_db::DbPoolStats {
+                    size: 1,
+                    idle: 1,
+                    max: 4,
+                },
                 search: buzz_db::DbPoolStats {
                     size: 1,
                     idle: 1,
@@ -1221,6 +1238,11 @@ mod contract_tests {
                 },
                 reader: None,
                 audit: Some(buzz_db::DbPoolStats::from_pool(&audit_pool)),
+                host_policy: buzz_db::DbPoolStats {
+                    size: 1,
+                    idle: 1,
+                    max: 4,
+                },
                 search: buzz_db::DbPoolStats::from_pool(&search_pool),
             });
         });
