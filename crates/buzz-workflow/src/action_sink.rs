@@ -29,11 +29,19 @@ pub enum ActionSinkError {
     /// Message content is empty or whitespace-only.
     #[error("empty message content")]
     EmptyContent,
+    /// This action is unavailable on the current sink.
+    #[error("unsupported action: {0}")]
+    UnsupportedAction(&'static str),
 }
 
 impl From<ActionSinkError> for crate::WorkflowError {
     fn from(e: ActionSinkError) -> Self {
-        crate::WorkflowError::WebhookError(e.to_string())
+        match e {
+            ActionSinkError::UnsupportedAction(action) => {
+                crate::WorkflowError::NotImplemented(action.into())
+            }
+            error => crate::WorkflowError::WebhookError(error.to_string()),
+        }
     }
 }
 
@@ -56,6 +64,24 @@ pub struct SentMessage {
 /// Returns `Pin<Box<dyn Future>>` for dyn-compatibility — required because
 /// `WorkflowEngine` stores `Arc<dyn ActionSink>`.
 pub trait ActionSink: Send + Sync {
+    /// Send a one-to-one DM from the workflow owner to a hex-encoded pubkey.
+    ///
+    /// Creates or reuses the participants' private channel in `community_id`.
+    /// `authored_text` is the stored template, as in [`Self::send_message`].
+    /// `may_direct_agents` comes from the same per-run authority gate.
+    /// Returns the sent message, including any withheld agent mentions.
+    fn send_dm(
+        &self,
+        _community_id: CommunityId,
+        _recipient_pubkey: &str,
+        _text: &str,
+        _authored_text: &str,
+        _may_direct_agents: bool,
+        _author_pubkey: &str,
+    ) -> Pin<Box<dyn Future<Output = Result<SentMessage, ActionSinkError>> + Send + '_>> {
+        Box::pin(async { Err(ActionSinkError::UnsupportedAction("SendDm")) })
+    }
+
     /// Post a message to a channel on behalf of a workflow owner.
     ///
     /// - `community_id`: the server-resolved community that owns the workflow

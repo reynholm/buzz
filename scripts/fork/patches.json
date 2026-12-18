@@ -22073,6 +22073,36 @@
       "verification_commands": [
         "just migration-lint"
       ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/dm_postgres_tests.rs",
+      "responsibility": "Deliver workflow DMs with channel authority and retain membership and hidden state",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-workflow -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/dm.rs",
+      "responsibility": "Deliver workflow DMs with channel authority and retain membership and hidden state",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-workflow -p buzz-relay"
+      ]
+    },
+    {
+      "path": "desktop/src/features/workflows/ui/WorkflowStepCard.tsx",
+      "responsibility": "Deliver workflow DMs with channel authority and retain membership and hidden state",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-workflow -p buzz-relay"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

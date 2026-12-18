@@ -15544,3 +15544,27 @@ Enforce migration and schema policy for the fork
 New module: `true`.
 
 - Verify: `just migration-lint`
+
+## `crates/buzz-db/src/store/dm_postgres_tests.rs`
+
+Deliver workflow DMs with channel authority and retain membership and hidden state
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-workflow -p buzz-relay`
+
+## `crates/buzz-db/src/store/dm.rs`
+
+Deliver workflow DMs with channel authority and retain membership and hidden state
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-workflow -p buzz-relay`
+
+## `desktop/src/features/workflows/ui/WorkflowStepCard.tsx`
+
+Deliver workflow DMs with channel authority and retain membership and hidden state
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-workflow -p buzz-relay`
