@@ -14991,3 +14991,115 @@ New module: `false`.
 - Required symbol: `definition_hosted_elsewhere`
 - Required symbol: `name: "Mention RemoteScout", exact: true`
 - Verify: `cd desktop && pnpm test:e2e:smoke tests/e2e/remote-owned-mentions.spec.ts`
+
+## `.github/PULL_REQUEST_TEMPLATE.md`
+
+Document when changes require operator upgrade notes
+
+New module: `false`.
+
+- Verify: `python3 scripts/fork/sync.py validate`
+
+## `crates/buzz-cli/src/commands/reactions.rs`
+
+Tag a readable reaction target author while retaining relay-authorized writes if lookup is unavailable
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-cli`
+
+## `crates/buzz-db/src/store/membership_snapshot/postgres_tests.rs`
+
+Decode fractional PostgreSQL EXPLAIN row counts in membership snapshot tests
+
+New module: `false`.
+
+- Verify: `scripts/postgres-test-run.sh`
+
+## `crates/buzz-deletion/src/user/owned_community/postgres_tests.rs`
+
+Adopt the shared video configuration in community deletion test storage
+
+New module: `false`.
+
+- Verify: `scripts/postgres-test-run.sh`
+
+## `crates/buzz-media/src/config.rs`
+
+Expose a configurable maximum video duration with the existing default
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-media`
+
+## `crates/buzz-media/src/storage.rs`
+
+Use the shared duration limit configuration in the media storage tests
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-media`
+
+## `crates/buzz-media/src/upload.rs`
+
+Respect EXIF orientation in reported dimensions and use the shared video configuration in uploads
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-media`
+
+## `crates/buzz-media/tests/static_creds_minio.rs`
+
+Keep the static credential S3 integration using the shared media configuration
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-media --test static_creds_minio -- --ignored`
+
+## `crates/buzz-media/tests/versioned_minio.rs`
+
+Keep the versioned S3 integration using the shared media configuration
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-media --test versioned_minio -- --ignored`
+
+## `crates/buzz-relay/src/api/git/store.rs`
+
+Distinguish S3 conditional write races from backend errors on the pinned S3 client
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-relay`
+
+## `crates/buzz-test-client/tests/e2e_relay.rs`
+
+Verify live EVENT frames encode subscription identifiers as JSON strings
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-test-client --test e2e_relay -- --ignored`
+
+## `crates/buzz-workflow/src/executor.rs`
+
+Resolve webhook inputs for empty trigger fields while preserving server-owned identity fields
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-workflow`
+
+## `desktop/src-tauri/src/commands/media_snapshot_png.rs`
+
+Use the shared media configuration in the Desktop snapshot test
+
+New module: `false`.
+
+- Verify: `cargo test --manifest-path desktop/src-tauri/Cargo.toml`
+
+## `desktop/src-tauri/src/commands/media_transcode.rs`
+
+Use the shared media configuration in the Desktop transcode test
+
+New module: `false`.
+
+- Verify: `cargo test --manifest-path desktop/src-tauri/Cargo.toml`

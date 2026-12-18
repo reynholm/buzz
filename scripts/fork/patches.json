@@ -21378,6 +21378,146 @@
       "verification_commands": [
         "cd desktop && pnpm test:e2e:smoke tests/e2e/remote-owned-mentions.spec.ts"
       ]
+    },
+    {
+      "path": ".github/PULL_REQUEST_TEMPLATE.md",
+      "responsibility": "Document when changes require operator upgrade notes",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "python3 scripts/fork/sync.py validate"
+      ]
+    },
+    {
+      "path": "crates/buzz-cli/src/commands/reactions.rs",
+      "responsibility": "Tag a readable reaction target author while retaining relay-authorized writes if lookup is unavailable",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/membership_snapshot/postgres_tests.rs",
+      "responsibility": "Decode fractional PostgreSQL EXPLAIN row counts in membership snapshot tests",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "scripts/postgres-test-run.sh"
+      ]
+    },
+    {
+      "path": "crates/buzz-deletion/src/user/owned_community/postgres_tests.rs",
+      "responsibility": "Adopt the shared video configuration in community deletion test storage",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "scripts/postgres-test-run.sh"
+      ]
+    },
+    {
+      "path": "crates/buzz-media/src/config.rs",
+      "responsibility": "Expose a configurable maximum video duration with the existing default",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-media"
+      ]
+    },
+    {
+      "path": "crates/buzz-media/src/storage.rs",
+      "responsibility": "Use the shared duration limit configuration in the media storage tests",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-media"
+      ]
+    },
+    {
+      "path": "crates/buzz-media/src/upload.rs",
+      "responsibility": "Respect EXIF orientation in reported dimensions and use the shared video configuration in uploads",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-media"
+      ]
+    },
+    {
+      "path": "crates/buzz-media/tests/static_creds_minio.rs",
+      "responsibility": "Keep the static credential S3 integration using the shared media configuration",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-media --test static_creds_minio -- --ignored"
+      ]
+    },
+    {
+      "path": "crates/buzz-media/tests/versioned_minio.rs",
+      "responsibility": "Keep the versioned S3 integration using the shared media configuration",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-media --test versioned_minio -- --ignored"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/api/git/store.rs",
+      "responsibility": "Distinguish S3 conditional write races from backend errors on the pinned S3 client",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-test-client/tests/e2e_relay.rs",
+      "responsibility": "Verify live EVENT frames encode subscription identifiers as JSON strings",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-test-client --test e2e_relay -- --ignored"
+      ]
+    },
+    {
+      "path": "crates/buzz-workflow/src/executor.rs",
+      "responsibility": "Resolve webhook inputs for empty trigger fields while preserving server-owned identity fields",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-workflow"
+      ]
+    },
+    {
+      "path": "desktop/src-tauri/src/commands/media_snapshot_png.rs",
+      "responsibility": "Use the shared media configuration in the Desktop snapshot test",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --manifest-path desktop/src-tauri/Cargo.toml"
+      ]
+    },
+    {
+      "path": "desktop/src-tauri/src/commands/media_transcode.rs",
+      "responsibility": "Use the shared media configuration in the Desktop transcode test",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --manifest-path desktop/src-tauri/Cargo.toml"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"
