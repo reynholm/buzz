@@ -15568,3 +15568,99 @@ Deliver workflow DMs with channel authority and retain membership and hidden sta
 New module: `false`.
 
 - Verify: `cargo test -p buzz-workflow -p buzz-relay`
+
+## `crates/buzz-db/src/store/relay_invite/manage.rs`
+
+Maintain compatibility of invite and artifact API reads across client upgrades
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-db/src/store/relay_invite/manage_postgres_tests.rs`
+
+Maintain compatibility of invite and artifact API reads across client upgrades
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-relay/src/api/invites/manage.rs`
+
+Maintain compatibility of invite and artifact API reads across client upgrades
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-relay/src/api/invites/postgres_tests/manage_tests.rs`
+
+Maintain compatibility of invite and artifact API reads across client upgrades
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `desktop/src/features/community-members/ui/InviteLinkSection.tsx`
+
+Maintain compatibility of invite and artifact API reads across client upgrades
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-db/src/store/artifact_query.rs`
+
+Maintain compatibility of invite and artifact API reads across client upgrades
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-core/src/invite.rs`
+
+Maintain compatibility of invite and artifact API reads across client upgrades
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-relay/src/api/artifact.rs`
+
+Maintain compatibility of invite and artifact API reads across client upgrades
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-relay/src/api/artifact_postgres_tests.rs`
+
+Maintain compatibility of invite and artifact API reads across client upgrades
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-relay/src/api/operator/invites.rs`
+
+Maintain compatibility of invite and artifact API reads across client upgrades
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-relay/src/api/operator/postgres_tests/invite_postgres_tests.rs`
+
+Maintain compatibility of invite and artifact API reads across client upgrades
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-relay/src/invite_token.rs`
+
+Maintain compatibility of invite and artifact API reads across client upgrades
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`

@@ -22103,6 +22103,126 @@
       "verification_commands": [
         "cargo test -p buzz-workflow -p buzz-relay"
       ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/relay_invite/manage.rs",
+      "responsibility": "Maintain compatibility of invite and artifact API reads across client upgrades",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-db -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/relay_invite/manage_postgres_tests.rs",
+      "responsibility": "Maintain compatibility of invite and artifact API reads across client upgrades",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-db -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/api/invites/manage.rs",
+      "responsibility": "Maintain compatibility of invite and artifact API reads across client upgrades",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-db -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/api/invites/postgres_tests/manage_tests.rs",
+      "responsibility": "Maintain compatibility of invite and artifact API reads across client upgrades",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-db -p buzz-relay"
+      ]
+    },
+    {
+      "path": "desktop/src/features/community-members/ui/InviteLinkSection.tsx",
+      "responsibility": "Maintain compatibility of invite and artifact API reads across client upgrades",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-db -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/artifact_query.rs",
+      "responsibility": "Maintain compatibility of invite and artifact API reads across client upgrades",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-db -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-core/src/invite.rs",
+      "responsibility": "Maintain compatibility of invite and artifact API reads across client upgrades",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-db -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/api/artifact.rs",
+      "responsibility": "Maintain compatibility of invite and artifact API reads across client upgrades",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-db -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/api/artifact_postgres_tests.rs",
+      "responsibility": "Maintain compatibility of invite and artifact API reads across client upgrades",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-db -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/api/operator/invites.rs",
+      "responsibility": "Maintain compatibility of invite and artifact API reads across client upgrades",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-db -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/api/operator/postgres_tests/invite_postgres_tests.rs",
+      "responsibility": "Maintain compatibility of invite and artifact API reads across client upgrades",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-db -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/invite_token.rs",
+      "responsibility": "Maintain compatibility of invite and artifact API reads across client upgrades",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-db -p buzz-relay"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"
