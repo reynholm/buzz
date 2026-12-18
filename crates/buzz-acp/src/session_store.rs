@@ -180,6 +180,11 @@ pub struct LiveSession {
     /// Oldest first, capped at [`MAX_STORED_DELIVERED_IDS`].
     pub delivered_event_ids: Vec<String>,
     pub hydrated_thread_roots: Vec<String>,
+    /// The configured initial message has not yet completed in this
+    /// session. Absent on records written before the flag existed, whose
+    /// sessions count as briefed.
+    #[serde(default)]
+    pub initial_message_pending: bool,
 }
 
 /// One record per scope. `live: None` is a tombstone: the session was

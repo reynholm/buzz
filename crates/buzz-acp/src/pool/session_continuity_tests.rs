@@ -222,6 +222,7 @@ fn live_session(store: &SessionStore, ctx: &PromptContext, sid: &str) -> LiveSes
         standing_context_sent: false,
         delivered_event_ids: Vec::new(),
         hydrated_thread_roots: Vec::new(),
+        initial_message_pending: false,
     }
 }
 
@@ -263,6 +264,7 @@ fn stored(live: impl FnOnce(&mut LiveSession)) -> LoadOutcome {
         standing_context_sent: false,
         delivered_event_ids: Vec::new(),
         hydrated_thread_roots: Vec::new(),
+        initial_message_pending: false,
     };
     live(&mut session);
     LoadOutcome::Found(Box::new(SessionRecord {

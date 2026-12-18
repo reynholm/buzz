@@ -188,6 +188,9 @@ impl SessionState {
     /// the worker with its pipe intact, so the session stays live for the next
     /// turn; a scope that fails [`MAX_CONSECUTIVE_TURN_FAILURES`] turns in a
     /// row is discarded. A heartbeat session has no record and is forgotten.
+    /// An error the provider reports about itself (for example overload)
+    /// says nothing about the session: it keeps the session and is not
+    /// counted.
     pub(super) fn settle_failed_turn(&mut self, source: &PromptSource, outcome: &PromptOutcome) {
         if outcome.requires_retirement() {
             tracing::warn!(
@@ -197,6 +200,16 @@ impl SessionState {
                 "turn ended the worker; its sessions depart once the process has stopped"
             );
             self.release_all();
+            return;
+        }
+        if matches!(
+            outcome,
+            PromptOutcome::Error(
+                AcpError::AgentError { .. }
+                    | AcpError::KimiFailure(_)
+                    | AcpError::CodexHostUnavailable(_)
+            )
+        ) {
             return;
         }
         let PromptSource::Channel(scope) = source else {
@@ -313,6 +326,15 @@ impl SessionState {
         });
     }
 
+    /// The configured initial message completed in the scope's session: no
+    /// later turn of this session sends it again.
+    pub(super) fn complete_initial_message(&mut self, scope: &SessionScope) {
+        if let Some(delivery) = self.deliveries.get_mut(scope) {
+            delivery.initial_message_pending = false;
+        }
+        self.commit_owned(scope, |live| live.initial_message_pending = false);
+    }
+
     /// Record the scope's turn counter after it was incremented.
     pub(crate) fn persist_turns(&mut self, scope: &SessionScope) {
         let turns = self.turn_counts.get(scope).copied().unwrap_or(0);
@@ -334,6 +356,7 @@ impl SessionState {
             scope.clone(),
             ChannelDeliveryState {
                 standing_context_sent: live.standing_context_sent,
+                initial_message_pending: live.initial_message_pending,
                 delivered_event_ids: live.delivered_event_ids.into_iter().collect(),
                 hydrated_thread_roots: VecDeque::from(live.hydrated_thread_roots),
             },
@@ -474,6 +497,7 @@ pub(super) async fn acquire_session(
                 standing_context_sent: false,
                 delivered_event_ids: Vec::new(),
                 hydrated_thread_roots: Vec::new(),
+                initial_message_pending: ctx.initial_message.is_some(),
             },
         };
         let lease = match store.claim(scope, &Expect::from_outcome(&outcome), claim) {
@@ -552,6 +576,7 @@ pub(super) async fn acquire_session(
                 live.standing_context_sent = false;
                 live.delivered_event_ids.clear();
                 live.hydrated_thread_roots.clear();
+                live.initial_message_pending = ctx.initial_message.is_some();
             }
         });
         match committed {

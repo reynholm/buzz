@@ -84,12 +84,40 @@ fn replacement_config() -> crate::Config {
     config
 }
 
+/// A pipe-intact error that may come from the session itself.
 fn application_error() -> PromptOutcome {
+    PromptOutcome::Error(AcpError::Json(
+        serde_json::from_str::<serde_json::Value>("{").unwrap_err(),
+    ))
+}
+
+/// An error the provider reports about itself (for example overload).
+fn provider_error() -> PromptOutcome {
     PromptOutcome::Error(AcpError::AgentError {
         code: -32000,
-        message: "deliberate".into(),
+        message: "overloaded".into(),
     })
 }
+
+/// The text of every prompt the adapter received, in order.
+fn prompt_texts(path: &std::path::Path) -> Vec<String> {
+    std::fs::read_to_string(path)
+        .unwrap_or_default()
+        .lines()
+        .map(|line| {
+            let params: serde_json::Value = serde_json::from_str(line).unwrap();
+            params["prompt"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(|block| block["text"].as_str())
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+        .collect()
+}
+
+const SETUP: &str = "INITIAL-SETUP-MESSAGE";
 
 fn source(scope: &SessionScope) -> PromptSource {
     PromptSource::Channel(scope.clone())
@@ -100,9 +128,12 @@ async fn pipe_intact_turn_error_keeps_the_session_for_the_next_turn() {
     let fixture = Fixture::new();
     let human = Keys::generate();
     let (root, scope) = opened_thread(&human, 61);
-    let (ctx, server) = quiet_ctx(&scope, Some("hello")).await;
+    let (ctx, server) = quiet_ctx(&scope, Some(SETUP)).await;
+    let prompts = fixture.dir.path().join("prompts.ndjson");
     // The initial message is the first prompt; it fails with the pipe intact.
-    let agent = fixture.agent(&[("FAIL_PROMPT", "1")]).await;
+    let agent = fixture
+        .agent(&[("FAIL_PROMPT", "1"), ("PROMPTS", prompts.to_str().unwrap())])
+        .await;
     let result = failed_turn(agent, &ctx, batch(&scope, root)).await;
     assert!(matches!(
         result.outcome,
@@ -114,12 +145,29 @@ async fn pipe_intact_turn_error_keeps_the_session_for_the_next_turn() {
         .expect("a pipe-intact error must not tombstone the session");
     assert_eq!(live.session_id, "new-1");
     assert_eq!(live.departed, None, "the worker is still alive");
+    assert!(
+        live.initial_message_pending,
+        "the setup turn did not complete"
+    );
     assert_eq!(result.agent.state.sessions[&scope], "new-1");
 
-    let mut agent = run_turn(result.agent, &ctx, follow_up(&human, &scope, "retry")).await;
+    let mut agent = run_turn(result.agent, &ctx, follow_up(&human, &scope, "RETRY-TURN")).await;
     agent.acp.shutdown().await;
     server.abort();
     assert_eq!(agent.state.sessions[&scope], "new-1");
+    let texts = prompt_texts(&prompts);
+    assert_eq!(
+        texts.len(),
+        3,
+        "failed setup, resent setup, turn: {texts:?}"
+    );
+    assert!(
+        texts[1].contains(SETUP),
+        "the kept session gets its setup first"
+    );
+    assert!(texts[2].contains("RETRY-TURN") && !texts[2].contains(SETUP));
+    assert!(!fixture.record(&scope).live.unwrap().initial_message_pending);
+    assert!(!agent.state.deliveries[&scope].initial_message_pending);
     assert_eq!(
         fixture
             .methods()
@@ -377,4 +425,99 @@ async fn verified_retirement_departs_released_scopes_too() {
             Some(Departure::WorkerRecycled)
         );
     }
+}
+
+#[test]
+fn provider_errors_do_not_count_as_session_failures() {
+    let fixture = Fixture::new();
+    let scope = scope();
+    let (mut state, _) = owned_state(&fixture, &scope, "s-1");
+    for _ in 0..=MAX_CONSECUTIVE_TURN_FAILURES {
+        state.settle_failed_turn(&source(&scope), &provider_error());
+    }
+    assert_eq!(state.sessions[&scope], "s-1");
+    assert!(fixture.record(&scope).live.is_some());
+    // They also leave the count of real failures unchanged.
+    for _ in 1..MAX_CONSECUTIVE_TURN_FAILURES {
+        state.settle_failed_turn(&source(&scope), &application_error());
+    }
+    assert!(fixture.record(&scope).live.is_some());
+}
+
+/// A departed record of `scope` whose setup turn is `pending` or complete.
+fn departed_with_setup(fixture: &Fixture, scope: &SessionScope, pending: bool) {
+    fixture.departed_record(scope, &ctx(), &[]);
+    let lease = fixture.record(scope).live.unwrap().lease;
+    fixture
+        .store
+        .commit(scope, lease, |live| live.initial_message_pending = pending)
+        .unwrap();
+}
+
+async fn resumed_turn_prompts(pending: bool) -> (Fixture, SessionScope, Vec<String>) {
+    let fixture = Fixture::new();
+    let human = Keys::generate();
+    let (_, scope) = opened_thread(&human, 65);
+    departed_with_setup(&fixture, &scope, pending);
+    let (ctx, server) = quiet_ctx(&scope, Some(SETUP)).await;
+    let prompts = fixture.dir.path().join("prompts.ndjson");
+    let agent = fixture
+        .agent(&[("RESUME_CAP", "1"), ("PROMPTS", prompts.to_str().unwrap())])
+        .await;
+    let mut agent = run_turn(agent, &ctx, follow_up(&human, &scope, "RESUMED-TURN")).await;
+    agent.acp.shutdown().await;
+    server.abort();
+    assert!(fixture.methods().contains(&"session/resume".to_owned()));
+    assert_eq!(agent.state.sessions[&scope], "old-1");
+    (fixture, scope, prompt_texts(&prompts))
+}
+
+#[tokio::test]
+async fn resumed_session_with_pending_setup_gets_it_first() {
+    let (fixture, scope, texts) = resumed_turn_prompts(true).await;
+    assert_eq!(texts.len(), 2, "setup, then the turn: {texts:?}");
+    assert!(texts[0].contains(SETUP));
+    assert!(texts[1].contains("RESUMED-TURN"));
+    assert!(!fixture.record(&scope).live.unwrap().initial_message_pending);
+}
+
+#[tokio::test]
+async fn resumed_briefed_session_does_not_resend_setup() {
+    let (_, _, texts) = resumed_turn_prompts(false).await;
+    assert_eq!(texts.len(), 1, "{texts:?}");
+    assert!(texts[0].contains("RESUMED-TURN") && !texts[0].contains(SETUP));
+}
+
+#[test]
+fn record_without_pending_flag_reads_as_briefed() {
+    let fixture = Fixture::new();
+    let mut value = serde_json::to_value(live_session(&fixture.store, &ctx(), "s-1")).unwrap();
+    value
+        .as_object_mut()
+        .unwrap()
+        .remove("initial_message_pending")
+        .expect("the flag is written");
+    let live: LiveSession = serde_json::from_value(value).unwrap();
+    assert!(!live.initial_message_pending);
+}
+
+#[tokio::test]
+async fn completed_setup_is_not_pending() {
+    let fixture = Fixture::new();
+    let human = Keys::generate();
+    let (root, scope) = opened_thread(&human, 66);
+    let (ctx, server) = quiet_ctx(&scope, Some(SETUP)).await;
+    let prompts = fixture.dir.path().join("prompts.ndjson");
+    let agent = fixture
+        .agent(&[("PROMPTS", prompts.to_str().unwrap())])
+        .await;
+    let agent = run_turn(agent, &ctx, batch(&scope, root)).await;
+    let mut agent = run_turn(agent, &ctx, follow_up(&human, &scope, "SECOND-TURN")).await;
+    agent.acp.shutdown().await;
+    server.abort();
+    let texts = prompt_texts(&prompts);
+    assert_eq!(texts.len(), 3, "setup once, then two turns: {texts:?}");
+    assert!(texts[0].contains(SETUP));
+    assert!(!texts[2].contains(SETUP));
+    assert!(!fixture.record(&scope).live.unwrap().initial_message_pending);
 }

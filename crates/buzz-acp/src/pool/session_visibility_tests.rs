@@ -234,6 +234,7 @@ impl Harness {
             standing_context_sent: false,
             delivered_event_ids: Vec::new(),
             hydrated_thread_roots: Vec::new(),
+            initial_message_pending: false,
         };
         let lease = self.store.claim(scope, &Expect::Missing, live).unwrap();
         self.store

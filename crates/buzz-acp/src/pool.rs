@@ -123,6 +123,10 @@ pub struct AgentModelCapabilities {
 pub struct ChannelDeliveryState {
     /// Whether a legacy user message has successfully carried standing context.
     pub standing_context_sent: bool,
+    /// Whether the configured initial message has yet to complete in this
+    /// session. A failed setup turn leaves it set, so the next turn of the
+    /// kept or resumed session sends it before its own prompt.
+    pub initial_message_pending: bool,
     /// Buzz event IDs already delivered to this ACP session, either as trigger
     /// events or conversation context.
     pub delivered_event_ids: HashSet<String>,
@@ -2984,7 +2988,9 @@ async fn run_prompt_execution(
         agent.acp.configure_kimi_work(None, None);
     }
     let initial_message_pending = ctx.initial_message.is_some()
-        && matches!(&source, PromptSource::Channel(scope) if !agent.state.sessions.contains_key(scope));
+        && matches!(&source, PromptSource::Channel(scope)
+            if !agent.state.sessions.contains_key(scope)
+                || agent.state.deliveries.get(scope).is_some_and(|delivery| delivery.initial_message_pending));
     if !initial_message_pending {
         prompt_routing.record_dm(prompt_is_dm);
     }
@@ -3193,10 +3199,13 @@ async fn run_prompt_execution(
                         }
                         session_start = Some(start);
                         if !resumed {
-                            agent
-                                .state
-                                .deliveries
-                                .insert(scope.clone(), ChannelDeliveryState::default());
+                            agent.state.deliveries.insert(
+                                scope.clone(),
+                                ChannelDeliveryState {
+                                    initial_message_pending: ctx.initial_message.is_some(),
+                                    ..ChannelDeliveryState::default()
+                                },
+                            );
                             // Seed a zero usage baseline: buzz-acp spawned this session
                             // so prior usage is zero by definition — first turn is reliable.
                             agent.acp.notify_session_spawned(&sid);
@@ -3205,7 +3214,8 @@ async fn run_prompt_execution(
                         if let Some((pending_scope, section)) = pending_canvas.take() {
                             agent.state.canvas_sections.insert(pending_scope, section);
                         }
-                        // A resumed session already received its initial message.
+                        // A resumed session restored whether its initial
+                        // message is still pending.
                         (sid, !resumed)
                     }
                     Err(AcpError::AgentExited) => {
@@ -3308,7 +3318,17 @@ async fn run_prompt_execution(
         PromptSource::Heartbeat => agent.state.heartbeat_standing_context_sent,
     };
 
-    if is_new_session {
+    // A new session gets the configured initial message; so does a kept or
+    // resumed session whose earlier setup turn did not complete.
+    let send_initial_message = match &source {
+        PromptSource::Channel(scope) => agent
+            .state
+            .deliveries
+            .get(scope)
+            .is_some_and(|delivery| delivery.initial_message_pending),
+        PromptSource::Heartbeat => false,
+    };
+    if send_initial_message {
         if let (PromptSource::Channel(scope), Some(ref initial_msg)) =
             (&source, &ctx.initial_message)
         {
@@ -3345,6 +3365,7 @@ async fn run_prompt_execution(
                     // The legacy agent has its standing context now; the turn
                     // prompt below must not repeat it. Every other arm returns.
                     standing_context_sent = true;
+                    agent.state.complete_initial_message(scope);
                     if !agent.has_system_prompt_support() {
                         agent
                             .state
@@ -4218,20 +4239,13 @@ async fn run_prompt_execution(
         }
         Err(e) => {
             tracing::error!(target: "pool::prompt", "session_prompt error: {e}");
-            // AgentError means the agent caught a problem before mutating
-            // session state (e.g. bad LLM response). The session is healthy —
-            // it does not count as a failure. Other errors may have corrupted
-            // state.
-            let session_healthy = matches!(
-                e,
-                AcpError::AgentError { .. }
-                    | AcpError::KimiFailure(_)
-                    | AcpError::CodexHostUnavailable(_)
-            );
+            // A transport-class error ends the worker and releases its
+            // sessions. With the pipe intact the session is kept for the
+            // retried batch; repeated failures discard it, except provider
+            // errors (AgentError, Kimi, Codex host) that say nothing about
+            // the session.
             let outcome = PromptOutcome::Error(e);
-            if !session_healthy {
-                agent.state.settle_failed_turn(&source, &outcome);
-            }
+            agent.state.settle_failed_turn(&source, &outcome);
             let codex_host_unavailable = agent.acp.codex_host_warning().is_some();
             if codex_host_unavailable {
                 // A background child can exit while metrics are delivered.
@@ -9009,6 +9023,7 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
                 standing_context_sent: true,
                 delivered_event_ids: HashSet::from(["event-a".into()]),
                 hydrated_thread_roots: VecDeque::from(["root-a".into()]),
+                initial_message_pending: false,
             },
         );
         s.deliveries.insert(
@@ -9017,6 +9032,7 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
                 standing_context_sent: true,
                 delivered_event_ids: HashSet::from(["event-b".into()]),
                 hydrated_thread_roots: VecDeque::from(["root-b".into()]),
+                initial_message_pending: false,
             },
         );
         s.heartbeat_session = Some("sess-hb".into());

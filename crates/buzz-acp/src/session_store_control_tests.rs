@@ -119,6 +119,7 @@ fn live(store: &SessionStore) -> LiveSession {
         standing_context_sent: false,
         delivered_event_ids: vec![],
         hydrated_thread_roots: vec![],
+        initial_message_pending: false,
     }
 }
 fn now() -> u64 {
