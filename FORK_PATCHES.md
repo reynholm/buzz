@@ -16248,3 +16248,19 @@ Keep community deletion locks compatible with deployed writers
 New module: `false`.
 
 - Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-db/src/store/media_plan_fixture.sql`
+
+Keep private media authorization and deployment lifecycle handling consistent
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-media -p buzz-relay`
+
+## `crates/buzz-relay/src/api/media_access.rs`
+
+Keep private media authorization and deployment lifecycle handling consistent
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-media -p buzz-relay`

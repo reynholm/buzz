@@ -22953,6 +22953,26 @@
       "verification_commands": [
         "cargo test -p buzz-db -p buzz-relay"
       ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/media_plan_fixture.sql",
+      "responsibility": "Keep private media authorization and deployment lifecycle handling consistent",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-db -p buzz-media -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/api/media_access.rs",
+      "responsibility": "Keep private media authorization and deployment lifecycle handling consistent",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-db -p buzz-media -p buzz-relay"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"
