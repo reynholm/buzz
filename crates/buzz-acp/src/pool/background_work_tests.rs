@@ -1202,7 +1202,7 @@ fn uncertain_return(pool: &mut AgentPool, scope: &SessionScope, keep_session: bo
     let session = agent.state.sessions[scope].clone();
     agent.remember_background_context(&source, None, &session);
     if !keep_session {
-        agent.state.invalidate(&source);
+        agent.state.invalidate(&source, DiscardCause::Unclassified);
     }
     agent.finish_background_collection();
     agent.acp.background_child_snapshots.push_back(None);

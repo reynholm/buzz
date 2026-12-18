@@ -104,7 +104,10 @@ pub(crate) fn finish(
     ctx.session_controls.finish_status(&result.job);
     if let Some(dispatch) = result.agent.state.control_dispatch.take() {
         if !dispatch.current() {
-            result.agent.state.invalidate_scope(&result.job.saved.scope);
+            result.agent.state.invalidate_scope(
+                &result.job.saved.scope,
+                crate::session_store::DiscardCause::Unclassified,
+            );
         }
         dispatch.finish();
     }

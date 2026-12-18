@@ -184,7 +184,7 @@ impl SessionState {
         ) {
             self.invalidate_all();
         } else {
-            self.invalidate(source);
+            self.invalidate(source, DiscardCause::Unclassified);
         }
     }
 
@@ -196,11 +196,17 @@ impl SessionState {
     }
 
     /// Tombstone the record this state owns for `scope`, if any, and retire
-    /// its status generation.
-    pub(super) fn discard_durable(&mut self, scope: &SessionScope) {
+    /// its status generation. `cause` is recorded on the tombstone.
+    pub(super) fn discard_durable(&mut self, scope: &SessionScope, cause: DiscardCause) {
         self.retire_status(scope);
         if let (Some(store), Some(lease)) = (&self.store, self.leases.remove(scope)) {
-            let _ = store.discard(scope, lease, DiscardCause::Unclassified);
+            tracing::warn!(
+                target: "pool::session",
+                scope = %scope.telemetry_label(),
+                ?cause,
+                "durable session discarded"
+            );
+            let _ = store.discard(scope, lease, cause);
         }
     }
 

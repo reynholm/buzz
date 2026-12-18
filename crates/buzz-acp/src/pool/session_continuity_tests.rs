@@ -1,4 +1,7 @@
-use super::super::{run_prompt_task, ChannelInfoResolver, FlushBatch, PromptOutcome, RestClient};
+use super::super::{
+    apply_completed_before_control_signal, control_discard_cause, run_prompt_task,
+    ChannelInfoResolver, ControlSignal, FlushBatch, PromptOutcome, PromptSource, RestClient,
+};
 use super::*;
 use crate::acp::{AcpClient, StopReason};
 use crate::session_store::SessionRecord;
@@ -469,10 +472,76 @@ fn invalidate_scope_writes_tombstone() {
     let fixture = Fixture::new();
     let scope = scope();
     let (mut state, _) = owned_state(&fixture, &scope, "s-1");
-    assert!(state.invalidate_scope(&scope));
+    assert!(state.invalidate_scope(&scope, DiscardCause::Unclassified));
     let record = fixture.record(&scope);
     assert_eq!(record.live, None);
     assert_eq!(record.reason, Some(SessionReason::Discarded));
+    assert_eq!(record.discarded_by, Some(DiscardCause::Unclassified));
+}
+
+#[test]
+fn channel_removal_invalidation_records_channel_removed() {
+    let fixture = Fixture::new();
+    let scope = scope();
+    let (mut state, _) = owned_state(&fixture, &scope, "s-1");
+    assert_eq!(state.invalidate_channel(&scope.channel_id()), 1);
+    let record = fixture.record(&scope);
+    assert_eq!(record.live, None);
+    assert_eq!(record.reason, Some(SessionReason::Discarded));
+    assert_eq!(record.discarded_by, Some(DiscardCause::ChannelRemoved));
+}
+
+#[test]
+fn rotate_after_natural_completion_records_user_restart() {
+    let fixture = Fixture::new();
+    let scope = scope();
+    let (mut state, _) = owned_state(&fixture, &scope, "s-1");
+    apply_completed_before_control_signal(
+        &mut state,
+        &PromptSource::Channel(scope.clone()),
+        &ControlSignal::Rotate,
+    );
+    let record = fixture.record(&scope);
+    assert_eq!(record.live, None);
+    assert_eq!(record.discarded_by, Some(DiscardCause::UserRestart));
+}
+
+#[test]
+fn switch_model_after_natural_completion_stays_unclassified() {
+    let fixture = Fixture::new();
+    let scope = scope();
+    let (mut state, _) = owned_state(&fixture, &scope, "s-1");
+    apply_completed_before_control_signal(
+        &mut state,
+        &PromptSource::Channel(scope.clone()),
+        &ControlSignal::SwitchModel {
+            model_id: "m".into(),
+            request_id: None,
+        },
+    );
+    assert_eq!(
+        fixture.record(&scope).discarded_by,
+        Some(DiscardCause::Unclassified)
+    );
+}
+
+#[test]
+fn only_rotate_is_a_user_restart_cause() {
+    assert_eq!(
+        control_discard_cause(&ControlSignal::Rotate),
+        DiscardCause::UserRestart
+    );
+    for signal in [
+        ControlSignal::Cancel,
+        ControlSignal::Steer,
+        ControlSignal::Interrupt,
+        ControlSignal::SwitchModel {
+            model_id: "m".into(),
+            request_id: None,
+        },
+    ] {
+        assert_eq!(control_discard_cause(&signal), DiscardCause::Unclassified);
+    }
 }
 
 #[test]
@@ -485,7 +554,7 @@ fn stale_owner_invalidation_keeps_newer_record() {
         .store
         .claim(&scope, &expect, live_session(&fixture.store, &ctx(), "s-b"))
         .unwrap();
-    stale.invalidate_scope(&scope);
+    stale.invalidate_scope(&scope, DiscardCause::Unclassified);
     let live = fixture.record(&scope).live.unwrap();
     assert_eq!(live.session_id, "s-b");
     assert_eq!(live.lease, newer);

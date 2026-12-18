@@ -43,6 +43,7 @@ use crate::queue::{
 };
 use crate::relay::{ChannelInfo, RestClient};
 use crate::scope::SessionScope;
+use crate::session_store::DiscardCause;
 
 #[cfg(all(test, unix))]
 pub(crate) mod background_work_tests;
@@ -182,10 +183,12 @@ impl SessionState {
     }
 
     /// Invalidate the session (and turn counter) for a specific prompt source.
-    pub fn invalidate(&mut self, source: &PromptSource) {
+    /// `cause` names why a durable record is discarded; a heartbeat source is
+    /// memory-only and has none.
+    pub fn invalidate(&mut self, source: &PromptSource, cause: DiscardCause) {
         match source {
             PromptSource::Channel(scope) => {
-                self.invalidate_scope(scope);
+                self.invalidate_scope(scope, cause);
             }
             PromptSource::Heartbeat => {
                 self.heartbeat_session = None;
@@ -197,8 +200,8 @@ impl SessionState {
 
     /// Invalidate a single session scope's session and turn counter.
     /// Returns `true` if the scope had an active session.
-    pub fn invalidate_scope(&mut self, scope: &SessionScope) -> bool {
-        self.discard_durable(scope);
+    pub fn invalidate_scope(&mut self, scope: &SessionScope, cause: DiscardCause) -> bool {
+        self.discard_durable(scope, cause);
         self.background_rotation_pending.remove(scope);
         self.turn_counts.remove(scope);
         self.core_sections.remove(scope);
@@ -209,8 +212,9 @@ impl SessionState {
     }
 
     /// Invalidate every session scope belonging to `channel_id` (channel-wide
-    /// cleanup, e.g. when the agent is removed from a channel). Returns the
-    /// number of scopes that had an active session.
+    /// cleanup when the agent is removed from a channel, so every discard is
+    /// recorded as [`DiscardCause::ChannelRemoved`]). Returns the number of
+    /// scopes that had an active session.
     pub fn invalidate_channel(&mut self, channel_id: &Uuid) -> usize {
         let scopes: Vec<SessionScope> = self
             .sessions
@@ -228,7 +232,7 @@ impl SessionState {
             .collect();
         let mut count = 0;
         for scope in scopes {
-            if self.invalidate_scope(&scope) {
+            if self.invalidate_scope(&scope, DiscardCause::ChannelRemoved) {
                 count += 1;
             }
         }
@@ -514,7 +518,17 @@ fn apply_completed_before_control_signal(
         control_signal,
         ControlSignal::Rotate | ControlSignal::SwitchModel { .. }
     ) {
-        state.invalidate(source);
+        state.invalidate(source, control_discard_cause(control_signal));
+    }
+}
+
+/// Why a control signal discards the session it interrupts. Only an explicit
+/// restart (`Rotate`) is a user decision; every other signal is still
+/// unclassified until its own transition is reworked.
+fn control_discard_cause(control_signal: &ControlSignal) -> DiscardCause {
+    match control_signal {
+        ControlSignal::Rotate => DiscardCause::UserRestart,
+        _ => DiscardCause::Unclassified,
     }
 }
 
@@ -1265,7 +1279,9 @@ impl AgentPool {
                 scope = %scope.telemetry_label(),
                 "discarding stale session after ownership changed"
             );
-            agent.state.invalidate_scope(&scope);
+            agent
+                .state
+                .invalidate_scope(&scope, DiscardCause::Unclassified);
             if let Some(workers) = self.scope_workers.get_mut(&scope) {
                 workers.remove(&agent.index);
             }
@@ -1555,7 +1571,10 @@ impl AgentPool {
         let mut count = 0;
         for slot in &mut self.agents {
             if let Some(agent) = slot.as_mut() {
-                if agent.state.invalidate_scope(scope) {
+                if agent
+                    .state
+                    .invalidate_scope(scope, DiscardCause::Unclassified)
+                {
                     count += 1;
                 }
                 agent
@@ -1652,7 +1671,9 @@ impl AgentPool {
         // Carry the pick's correlator so a deferred-validation miss on the next
         // turn's session creation emits a late frame the Desktop can match.
         agent.desired_model_request_id = request_id;
-        agent.state.invalidate_scope(&scope);
+        agent
+            .state
+            .invalidate_scope(&scope, DiscardCause::Unclassified);
         self.session_owners.remove(&scope);
         self.held_since.remove(&scope);
         IdleSwitchResult::Switched
@@ -2627,7 +2648,7 @@ fn send_prompt_result(
         .as_ref()
         .is_some_and(|dispatch| !dispatch.current());
     let (outcome, batch) = if stale {
-        agent.state.invalidate(&source);
+        agent.state.invalidate(&source, DiscardCause::Unclassified);
         agent.background_context = None;
         (outcome.discard_retired_output(), None)
     } else {
@@ -3334,7 +3355,7 @@ async fn run_prompt_execution(
                                 Some(acp_stop_to_core(&stop_reason)),
                             )
                             .await;
-                            agent.state.invalidate(&source);
+                            agent.state.invalidate(&source, DiscardCause::Unclassified);
                         }
                         Err(AcpError::AgentExited) => {
                             agent.state.invalidate_all();
@@ -3802,7 +3823,9 @@ async fn run_prompt_execution(
                                 if !matches!(control_signal, ControlSignal::Steer | ControlSignal::Interrupt)
                                     || !agent.has_background_collection()
                                 {
-                                    agent.state.invalidate(&source);
+                                    agent
+                                        .state
+                                        .invalidate(&source, control_discard_cause(&control_signal));
                                     agent.finish_background_collection();
                                 }
                                 let retry_batch =
@@ -3834,7 +3857,7 @@ async fn run_prompt_execution(
                                 if failure.invalidate_all {
                                     agent.state.invalidate_all();
                                 } else {
-                                    agent.state.invalidate(&source);
+                                    agent.state.invalidate(&source, DiscardCause::Unclassified);
                                 }
 
                                 let usage = agent.acp.take_turn_usage();
@@ -4008,7 +4031,7 @@ async fn run_prompt_execution(
                     target: "pool::session",
                     "rotating session for {source:?} after {stop_reason:?}",
                 );
-                agent.state.invalidate(&source);
+                agent.state.invalidate(&source, DiscardCause::Unclassified);
             }
 
             let core_stop = acp_stop_to_core(&stop_reason);
@@ -8993,7 +9016,7 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
         s.sessions.insert(ta.clone(), "a".into());
         s.sessions.insert(tb.clone(), "b".into());
         s.turn_counts.insert(ta.clone(), 2);
-        assert!(s.invalidate_scope(&ta));
+        assert!(s.invalidate_scope(&ta, DiscardCause::Unclassified));
         assert!(!s.sessions.contains_key(&ta));
         assert!(!s.turn_counts.contains_key(&ta));
         // Sibling thread's session survives.
@@ -9620,9 +9643,10 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
     #[test]
     fn test_invalidate_channel_clears_session_and_turn_count() {
         let (mut s, ch_a, ch_b) = make_state();
-        s.invalidate(&PromptSource::Channel(SessionScope::Conversation {
-            channel_id: ch_a,
-        }));
+        s.invalidate(
+            &PromptSource::Channel(SessionScope::Conversation { channel_id: ch_a }),
+            DiscardCause::Unclassified,
+        );
 
         assert!(!s.sessions.contains_key(&conv(ch_a)));
         assert!(!s.turn_counts.contains_key(&conv(ch_a)));
@@ -9640,7 +9664,7 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
     #[test]
     fn test_invalidate_heartbeat_clears_session_and_turn_count() {
         let (mut s, ch_a, ch_b) = make_state();
-        s.invalidate(&PromptSource::Heartbeat);
+        s.invalidate(&PromptSource::Heartbeat, DiscardCause::Unclassified);
 
         assert!(s.heartbeat_session.is_none());
         assert_eq!(s.heartbeat_turn_count, 0);
@@ -9670,9 +9694,10 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
     fn test_invalidate_nonexistent_channel_is_noop() {
         let (mut s, ch_a, ch_b) = make_state();
         let ghost = Uuid::new_v4();
-        s.invalidate(&PromptSource::Channel(SessionScope::Conversation {
-            channel_id: ghost,
-        }));
+        s.invalidate(
+            &PromptSource::Channel(SessionScope::Conversation { channel_id: ghost }),
+            DiscardCause::Unclassified,
+        );
 
         // Everything still intact.
         assert_eq!(s.sessions.len(), 2);

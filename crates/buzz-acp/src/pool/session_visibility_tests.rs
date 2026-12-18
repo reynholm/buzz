@@ -8,7 +8,9 @@ use super::super::{
 use super::*;
 use crate::acp::{AcpClient, StopReason};
 use crate::queue::ContextMessage;
-use crate::session_store::{Departure, Expect, LiveSession, LoadOutcome, SessionStore};
+use crate::session_store::{
+    Departure, DiscardCause, Expect, LiveSession, LoadOutcome, SessionStore,
+};
 use buzz_core::session_status::{
     canonical_identity, generation_lock_path, parse_snapshot, scope_file_name,
     SessionState as StatusState, StatusEnvelope, StatusReason, StatusScope,
@@ -384,7 +386,9 @@ async fn new_session_status_precedes_the_prompt_and_spans_ordinary_turns() {
     assert_eq!(current.status.transition_id, first.status.transition_id);
 
     // The next acquisition changes the transition and never borrows 33%.
-    agent.state.invalidate_scope(&scope);
+    agent
+        .state
+        .invalidate_scope(&scope, DiscardCause::Unclassified);
     assert!(
         h.snapshot(&scope).is_none(),
         "invalidation retires the snapshot"
@@ -706,7 +710,9 @@ async fn successor_acquisition_revokes_the_old_generation_before_its_prompt() {
 
     // Late callbacks and the stale owner's invalidation leave the successor alone.
     first.state.status[&scope].record_occupancy(99, 100);
-    first.state.invalidate_scope(&scope);
+    first
+        .state
+        .invalidate_scope(&scope, DiscardCause::Unclassified);
     first.acp.shutdown().await;
     assert_eq!(
         std::fs::read(h.snapshot_path(&scope)).unwrap(),

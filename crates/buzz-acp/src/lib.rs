@@ -5962,7 +5962,10 @@ fn handle_prompt_result(
         .as_ref()
         .is_some_and(|dispatch| !dispatch.current())
     {
-        result.agent.state.invalidate(&result.source);
+        result
+            .agent
+            .state
+            .invalidate(&result.source, session_store::DiscardCause::Unclassified);
         result.agent.background_context = None;
         result.batch = None;
         result.outcome = result.outcome.discard_retired_output();
@@ -5976,7 +5979,10 @@ fn handle_prompt_result(
         .and_then(|batch| batch.work.as_ref())
         .is_some_and(queue::LogicalWork::cancelled)
     {
-        result.agent.state.invalidate(&result.source);
+        result
+            .agent
+            .state
+            .invalidate(&result.source, session_store::DiscardCause::Unclassified);
         result.agent.finish_background_collection();
         result.batch = None;
         result.outcome = result.outcome.discard_retired_output();
