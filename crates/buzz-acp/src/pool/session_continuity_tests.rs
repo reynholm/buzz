@@ -929,8 +929,16 @@ async fn idle_worker_transport_death_keeps_session_resumable() {
         .live
         .expect("transport death must not tombstone the provider session");
     assert_eq!(live.session_id, sid);
-    assert_eq!(live.departed, Some(Departure::WorkerCrash));
-    drop(result.agent);
+    // The result handler respawns the worker; its sessions depart once the
+    // old process has stopped.
+    result
+        .agent
+        .shut_down_and_depart(Departure::WorkerCrash)
+        .await;
+    assert_eq!(
+        fixture.record(&scope).live.unwrap().departed,
+        Some(Departure::WorkerCrash)
+    );
     let replacement = fixture.agent(&[("RESUME_CAP", "1")]).await;
     let mut replacement = run_turn(replacement, &ctx, batch(&scope, follow)).await;
     assert_eq!(replacement.state.sessions[&scope], sid);
@@ -1489,3 +1497,6 @@ mod restart_status_tests;
 
 #[path = "session_keep_tests.rs"]
 mod keep_tests;
+
+#[path = "session_error_tests.rs"]
+mod error_tests;

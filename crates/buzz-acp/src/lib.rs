@@ -6454,6 +6454,7 @@ fn handle_prompt_result(
                 respawn_tx,
                 respawn_tasks,
                 observer.clone(),
+                session_store::Departure::WorkerCrash,
             ) {
                 // Circuit open — slot stays empty until maintenance refill.
                 if pool.live_count() == 0 && !any_respawn_in_flight(crash_history) {
@@ -6495,6 +6496,7 @@ fn handle_prompt_result(
                 respawn_tx,
                 respawn_tasks,
                 observer.clone(),
+                session_store::Departure::WorkerCrash,
             ) {
                 // Circuit open — slot stays empty until maintenance refill.
                 if pool.live_count() == 0 && !any_respawn_in_flight(crash_history) {
@@ -6587,6 +6589,7 @@ fn handle_prompt_result(
                     respawn_tx,
                     respawn_tasks,
                     observer,
+                    session_store::Departure::WorkerCrash,
                 ) && pool.live_count() == 0
                     && !any_respawn_in_flight(crash_history)
                 {
@@ -6966,16 +6969,22 @@ fn default_heartbeat_prompt() -> String {
 /// the actual shutdown + backoff + spawn_and_init work into a background task.
 /// The result comes back through `respawn_tx` so the main loop stays responsive.
 ///
+/// The old worker's sessions are released from memory at once and marked
+/// `departure` only after its process has stopped, so no other worker resumes
+/// a provider session the old adapter may still hold.
+///
 /// Returns `true` if a respawn task was spawned, `false` if the circuit is open.
 fn spawn_respawn_task(
-    old_agent: OwnedAgent,
+    mut old_agent: OwnedAgent,
     config: &Config,
     slot: &mut SlotCircuit,
     respawn_tx: &mpsc::Sender<RespawnResult>,
     respawn_tasks: &mut tokio::task::JoinSet<()>,
     observer: Option<observer::ObserverHandle>,
+    departure: session_store::Departure,
 ) -> bool {
     let index = old_agent.index;
+    old_agent.state.release_all();
 
     if old_agent.acp.requires_checked_retirement() {
         let delay = match slot.record_crash() {
@@ -6991,6 +7000,7 @@ fn spawn_respawn_task(
             respawn_tx,
             respawn_tasks,
             observer,
+            departure,
         );
         return true;
     }
@@ -6999,6 +7009,7 @@ fn spawn_respawn_task(
     let delay = match slot.record_crash() {
         CrashVerdict::CircuitOpen => {
             tracing::error!(agent = index, "circuit open — not respawning");
+            respawn_tasks.spawn(old_agent.shut_down_and_depart(departure));
             return false;
         }
         CrashVerdict::HalfOpenProbe => {
@@ -7020,10 +7031,9 @@ fn spawn_respawn_task(
     let has_codex = config.has_generated_codex_config;
     let guard = RespawnGuard::new(index, respawn_tx.clone());
     respawn_tasks.spawn(async move {
-        // Shutdown old agent (reap child, prevent zombie).
-        let mut agent = old_agent;
-        agent.acp.shutdown().await;
-        drop(agent);
+        // Shutdown old agent (reap child, prevent zombie); only then may its
+        // sessions be resumed elsewhere.
+        old_agent.shut_down_and_depart(departure).await;
 
         if !delay.is_zero() {
             tokio::time::sleep(delay).await;
@@ -13593,7 +13603,8 @@ mod error_outcome_emission_tests {
             &mut circuit,
             &tx,
             &mut tasks,
-            None
+            None,
+            session_store::Departure::WorkerCrash,
         ));
         let mut result = tokio::time::timeout(Duration::from_secs(10), rx.recv())
             .await

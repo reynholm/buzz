@@ -113,10 +113,6 @@ pub(crate) fn finish(
     if pool.needs_retirement(&result.agent) {
         pool.return_for_retirement(result.agent);
     } else if result.transport_failed {
-        result
-            .agent
-            .state
-            .depart_all(session_store::Departure::WorkerCrash);
         pool.clear_runtime_hold(index);
         spawn_respawn_task(
             result.agent,
@@ -125,6 +121,7 @@ pub(crate) fn finish(
             respawn_tx,
             tasks,
             observer,
+            session_store::Departure::WorkerCrash,
         );
     } else {
         pool.return_agent(result.agent);

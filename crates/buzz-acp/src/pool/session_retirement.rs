@@ -93,19 +93,45 @@ impl AgentPool {
 }
 
 impl OwnedAgent {
+    /// Mark every session this worker still owns departed, including scopes
+    /// whose memory was already released. Call only once its adapter process
+    /// has stopped: a departed record may be resumed by any worker.
+    pub(crate) fn depart_after_stop(&mut self, departure: crate::session_store::Departure) {
+        if !self.state.leases.is_empty() {
+            tracing::warn!(
+                target: "pool::session",
+                agent = self.index,
+                sessions = self.state.leases.len(),
+                ?departure,
+                "worker process stopped; marking its sessions departed"
+            );
+        }
+        self.state.depart_durable_all(departure);
+    }
+
+    /// Stop the process of a worker that is being replaced, then mark its
+    /// sessions departed.
+    pub(crate) async fn shut_down_and_depart(mut self, departure: crate::session_store::Departure) {
+        self.acp.shutdown().await;
+        self.depart_after_stop(departure);
+    }
+
     /// Publish neighbor departure only after the old process was verified stopped.
+    /// Scopes released from memory still have their lease and depart too.
     /// A newer owner is deliberately left untouched by the lease CAS.
     pub(crate) fn prepare_retired_neighbors(
         &mut self,
         scopes: &HashSet<SessionScope>,
         controls: &crate::session_controls::SessionControlRuntime,
     ) -> Result<(), crate::session_store::StoreError> {
-        for scope in self
+        let neighbors: HashSet<&SessionScope> = self
             .state
             .sessions
             .keys()
+            .chain(self.state.leases.keys())
             .filter(|scope| !scopes.contains(*scope))
-        {
+            .collect();
+        for scope in neighbors {
             if let Some(store) = &self.state.store {
                 if let Some(lease) = self.state.leases.get(scope) {
                     match store.mark_departed(

@@ -169,6 +169,9 @@ pub struct SessionState {
     /// worker becomes claimable again.
     scope_owner_generations: HashMap<SessionScope, u64>,
     background_rotation_pending: HashSet<SessionScope>,
+    /// Failed turns in a row per kept session. Reset by a successful turn and
+    /// whenever the scope's memory is cleared.
+    consecutive_turn_failures: HashMap<SessionScope, u32>,
     /// Durable session records; `None` disables resume.
     pub(crate) store: Option<Arc<crate::session_store::SessionStore>>,
     /// Lease of every durable record this state owns, by scope.
@@ -190,12 +193,15 @@ impl SessionState {
             PromptSource::Channel(scope) => {
                 self.invalidate_scope(scope, cause);
             }
-            PromptSource::Heartbeat => {
-                self.heartbeat_session = None;
-                self.heartbeat_turn_count = 0;
-                self.heartbeat_standing_context_sent = false;
-            }
+            PromptSource::Heartbeat => self.release_heartbeat(),
         }
+    }
+
+    /// Forget the heartbeat session; it has no durable record.
+    fn release_heartbeat(&mut self) {
+        self.heartbeat_session = None;
+        self.heartbeat_turn_count = 0;
+        self.heartbeat_standing_context_sent = false;
     }
 
     /// Invalidate a single session scope's session and turn counter.
@@ -219,6 +225,7 @@ impl SessionState {
         self.canvas_sections.remove(scope);
         self.deliveries.remove(scope);
         self.scope_owner_generations.remove(scope);
+        self.consecutive_turn_failures.remove(scope);
         self.sessions.remove(scope).is_some()
     }
 
@@ -250,23 +257,33 @@ impl SessionState {
         count
     }
 
-    /// Invalidate all sessions and turn counters (e.g. after agent exit).
+    /// Invalidate all sessions and turn counters after the agent exited.
     ///
-    /// Every caller handles a dead or unrecoverable worker process, so the
-    /// provider sessions themselves stay resumable: their durable records are
-    /// marked departed rather than discarded.
+    /// The worker process is already gone, so the provider sessions stay
+    /// resumable by any worker: their durable records are marked departed
+    /// rather than discarded. A process that may still run releases its
+    /// sessions with [`Self::release_all`] instead.
     pub fn invalidate_all(&mut self) {
         self.depart_durable_all(crate::session_store::Departure::WorkerCrash);
+        self.release_all();
+    }
+
+    /// Forget every session in memory only, before the worker's process is
+    /// stopped. The durable records and this state's leases are kept: the
+    /// old adapter process may still hold the provider sessions, so they are
+    /// marked departed only once it has stopped (see
+    /// `OwnedAgent::depart_after_stop`).
+    pub(crate) fn release_all(&mut self) {
+        self.retire_all_status();
         self.sessions.clear();
         self.background_rotation_pending.clear();
         self.turn_counts.clear();
-        self.heartbeat_session = None;
-        self.heartbeat_turn_count = 0;
-        self.heartbeat_standing_context_sent = false;
+        self.release_heartbeat();
         self.core_sections.clear();
         self.canvas_sections.clear();
         self.deliveries.clear();
         self.scope_owner_generations.clear();
+        self.consecutive_turn_failures.clear();
     }
 
     pub(crate) fn mark_scope_delivery_success(
@@ -2772,11 +2789,9 @@ pub async fn run_prompt_task(
         } else {
             AcpError::WorkDeadlinePoisoned
         };
-        agent.state.invalidate_after_error(&source, &error);
-        (
-            PromptOutcome::Error(error),
-            if cancelled { None } else { saved_batch },
-        )
+        let outcome = PromptOutcome::Error(error);
+        agent.state.settle_failed_turn(&source, &outcome);
+        (outcome, if cancelled { None } else { saved_batch })
     });
     send_prompt_result(&result_tx, &turn_id, agent, source, outcome, batch);
 }
@@ -3359,7 +3374,7 @@ async fn run_prompt_execution(
                         "initial_message idle timeout ({}s) for channel {cid} — cancelling",
                         ctx.idle_timeout.as_secs()
                     );
-                    match agent
+                    let outcome = match agent
                         .acp
                         .cancel_with_cleanup(&session_id, ctx.idle_timeout)
                         .await
@@ -3375,7 +3390,7 @@ async fn run_prompt_execution(
                                 Some(acp_stop_to_core(&stop_reason)),
                             )
                             .await;
-                            agent.state.invalidate(&source, DiscardCause::Unclassified);
+                            PromptOutcome::Timeout(TimeoutKind::Idle)
                         }
                         Err(AcpError::AgentExited) => {
                             agent.state.invalidate_all();
@@ -3389,19 +3404,15 @@ async fn run_prompt_execution(
                                 target: "pool::session",
                                 "cancel_with_cleanup failed during initial_message timeout: {e}"
                             );
-                            agent.state.invalidate_after_error(&source, &e);
                             if e.is_resource_failure() {
-                                return (
-                                    PromptOutcome::Error(e),
-                                    requeue_batch_if_queue(&ctx, batch),
-                                );
+                                PromptOutcome::Error(e)
+                            } else {
+                                PromptOutcome::Timeout(TimeoutKind::Idle)
                             }
                         }
-                    }
-                    return (
-                        PromptOutcome::Timeout(TimeoutKind::Idle),
-                        requeue_batch_if_queue(&ctx, batch),
-                    );
+                    };
+                    agent.state.settle_failed_turn(&source, &outcome);
+                    return (outcome, requeue_batch_if_queue(&ctx, batch));
                 }
                 Err(AcpError::HardTimeout { silence }) => {
                     let recently_active = silence < RECENT_ACTIVITY_WINDOW;
@@ -3410,11 +3421,9 @@ async fn run_prompt_execution(
                         "hard timeout ({}s cap, silence {silence:?}, recently_active={recently_active}) during initial_message for channel {cid} — agent process is unrecoverable",
                         ctx.max_turn_duration.as_secs()
                     );
-                    agent.state.invalidate_all();
-                    return (
-                        PromptOutcome::Timeout(TimeoutKind::Hard { recently_active }),
-                        requeue_batch_if_queue(&ctx, batch),
-                    );
+                    let outcome = PromptOutcome::Timeout(TimeoutKind::Hard { recently_active });
+                    agent.state.settle_failed_turn(&source, &outcome);
+                    return (outcome, requeue_batch_if_queue(&ctx, batch));
                 }
                 Err(e @ AcpError::CodexHostUnavailable(_)) => {
                     return (PromptOutcome::Error(e), batch);
@@ -3422,10 +3431,11 @@ async fn run_prompt_execution(
                 Err(e) => {
                     tracing::error!(
                         target: "pool::session",
-                        "initial_message failed for channel {cid}: {e} — invalidating session"
+                        "initial_message failed for channel {cid}: {e}"
                     );
-                    agent.state.invalidate_after_error(&source, &e);
-                    return (PromptOutcome::Error(e), requeue_batch_if_queue(&ctx, batch));
+                    let outcome = PromptOutcome::Error(e);
+                    agent.state.settle_failed_turn(&source, &outcome);
+                    return (outcome, requeue_batch_if_queue(&ctx, batch));
                 }
             }
         }
@@ -3875,6 +3885,14 @@ async fn run_prompt_execution(
                                 // Single production arm: classify the error→outcome
                                 // and outcome→batch-fate boundary once via the seam
                                 // shared with tests, then invalidate/publish/send once.
+                                // A restart or model switch still ends the session
+                                // when the worker stays alive; name its cause before
+                                // the signal moves into the classification.
+                                let explicit_discard = matches!(
+                                    control_signal,
+                                    ControlSignal::Rotate | ControlSignal::SwitchModel { .. }
+                                )
+                                .then(|| control_discard_cause(&control_signal));
                                 let failure = classify_control_cancel_failure(
                                     &ctx,
                                     error,
@@ -3883,8 +3901,12 @@ async fn run_prompt_execution(
                                 );
                                 if failure.invalidate_all {
                                     agent.state.invalidate_all();
+                                } else if let (Some(cause), false) =
+                                    (explicit_discard, failure.outcome.requires_retirement())
+                                {
+                                    agent.state.invalidate(&source, cause);
                                 } else {
-                                    agent.state.invalidate(&source, DiscardCause::Unclassified);
+                                    agent.state.settle_failed_turn(&source, &failure.outcome);
                                 }
 
                                 let usage = agent.acp.take_turn_usage();
@@ -3931,6 +3953,7 @@ async fn run_prompt_execution(
                             );
                         }
                         log_stop_reason(&source, &StopReason::EndTurn);
+                        agent.state.note_turn_success(&source);
                         if let PromptSource::Channel(scope) = &source {
                             let standing_sent = !agent.has_system_prompt_support();
                             if batch.as_ref().is_some_and(|batch| batch.continuation.is_none()) {
@@ -3983,6 +4006,7 @@ async fn run_prompt_execution(
     match prompt_result {
         Ok(stop_reason) => {
             log_stop_reason(&source, &stop_reason);
+            agent.state.note_turn_success(&source);
 
             if let PromptSource::Channel(scope) = &source {
                 let standing_sent = !agent.has_system_prompt_support();
@@ -4116,8 +4140,9 @@ async fn run_prompt_execution(
                         Some(buzz_core::agent_turn_metric::StopReason::Cancelled),
                     )
                     .await;
-                    // Timeout triggers respawn in handle_prompt_result —
-                    // session state will be discarded with the old agent.
+                    // Timeout triggers respawn in handle_prompt_result,
+                    // which marks the sessions departed once the old
+                    // process has stopped.
                     (
                         PromptOutcome::Timeout(TimeoutKind::Idle),
                         requeue_batch_if_queue(&ctx, batch),
@@ -4148,9 +4173,14 @@ async fn run_prompt_execution(
                 Err(e) => {
                     tracing::error!(
                         target: "pool::prompt",
-                        "cancel_with_cleanup error: {e} — invalidating session"
+                        "cancel_with_cleanup error: {e}"
                     );
-                    agent.state.invalidate_after_error(&source, &e);
+                    let outcome = if e.is_resource_failure() {
+                        PromptOutcome::Error(e)
+                    } else {
+                        PromptOutcome::Timeout(TimeoutKind::Idle)
+                    };
+                    agent.state.settle_failed_turn(&source, &outcome);
                     let usage = agent.acp.take_turn_usage();
                     publish_agent_turn_metric(
                         &ctx,
@@ -4161,14 +4191,7 @@ async fn run_prompt_execution(
                         Some(buzz_core::agent_turn_metric::StopReason::Error),
                     )
                     .await;
-                    (
-                        if e.is_resource_failure() {
-                            PromptOutcome::Error(e)
-                        } else {
-                            PromptOutcome::Timeout(TimeoutKind::Idle)
-                        },
-                        requeue_batch_if_queue(&ctx, batch),
-                    )
+                    (outcome, requeue_batch_if_queue(&ctx, batch))
                 }
             }
         }
@@ -4176,10 +4199,11 @@ async fn run_prompt_execution(
             let recently_active = silence < RECENT_ACTIVITY_WINDOW;
             tracing::error!(
                 target: "pool::prompt",
-                "hard timeout ({}s cap, silence {silence:?}, recently_active={recently_active}) — agent process is unrecoverable, invalidating all sessions",
+                "hard timeout ({}s cap, silence {silence:?}, recently_active={recently_active}) — agent process is unrecoverable, releasing all sessions",
                 ctx.max_turn_duration.as_secs()
             );
-            agent.state.invalidate_all();
+            let outcome = PromptOutcome::Timeout(TimeoutKind::Hard { recently_active });
+            agent.state.settle_failed_turn(&source, &outcome);
             let usage = agent.acp.take_turn_usage();
             publish_agent_turn_metric(
                 &ctx,
@@ -4190,23 +4214,23 @@ async fn run_prompt_execution(
                 Some(buzz_core::agent_turn_metric::StopReason::Error),
             )
             .await;
-            (
-                PromptOutcome::Timeout(TimeoutKind::Hard { recently_active }),
-                requeue_batch_if_queue(&ctx, batch),
-            )
+            (outcome, requeue_batch_if_queue(&ctx, batch))
         }
         Err(e) => {
             tracing::error!(target: "pool::prompt", "session_prompt error: {e}");
             // AgentError means the agent caught a problem before mutating
             // session state (e.g. bad LLM response). The session is healthy —
-            // don't invalidate it. Other errors may have corrupted state.
-            if !matches!(
+            // it does not count as a failure. Other errors may have corrupted
+            // state.
+            let session_healthy = matches!(
                 e,
                 AcpError::AgentError { .. }
                     | AcpError::KimiFailure(_)
                     | AcpError::CodexHostUnavailable(_)
-            ) {
-                agent.state.invalidate_after_error(&source, &e);
+            );
+            let outcome = PromptOutcome::Error(e);
+            if !session_healthy {
+                agent.state.settle_failed_turn(&source, &outcome);
             }
             let codex_host_unavailable = agent.acp.codex_host_warning().is_some();
             if codex_host_unavailable {
@@ -4228,7 +4252,7 @@ async fn run_prompt_execution(
             } else {
                 requeue_batch_if_queue(&ctx, batch)
             };
-            (PromptOutcome::Error(e), batch)
+            (outcome, batch)
         }
     }
     // _reaction_guard drops here → spawns clear_reactions for all exit paths.

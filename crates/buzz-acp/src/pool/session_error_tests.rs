@@ -1,0 +1,380 @@
+//! Failed turns: a session is marked departed only after the adapter process
+//! that held it has stopped, and a pipe-intact error keeps the session live
+//! until it fails several turns in a row.
+use super::*;
+use crate::acp::TerminationReport;
+use crate::pool::TimeoutKind;
+use crate::session_controls::SessionControlRuntime;
+use std::collections::HashSet;
+
+/// A context whose relay answers locally, so no turn waits on network retries.
+async fn quiet_ctx(
+    scope: &SessionScope,
+    initial_message: Option<&str>,
+) -> (Arc<PromptContext>, tokio::task::JoinHandle<()>) {
+    let (mut ctx, server) = relay_context(scope.channel_id(), vec![]).await;
+    ctx.context_message_limit = 0;
+    ctx.initial_message = initial_message.map(str::to_owned);
+    (Arc::new(ctx), server)
+}
+
+/// A thread opened by `root`, so the first turn needs no relay history.
+fn opened_thread(human: &Keys, channel: u128) -> (nostr::Event, SessionScope) {
+    let channel_id = Uuid::from_u128(channel);
+    let root = mention(human, channel_id, None, "first");
+    let scope = SessionScope::Thread {
+        channel_id,
+        root_event_id: root.id.to_hex(),
+    };
+    (root, scope)
+}
+
+fn follow_up(human: &Keys, scope: &SessionScope, text: &str) -> FlushBatch {
+    batch(
+        scope,
+        mention(human, scope.channel_id(), scope.root_event_id(), text),
+    )
+}
+
+async fn failed_turn(
+    agent: OwnedAgent,
+    ctx: &Arc<PromptContext>,
+    batch: FlushBatch,
+) -> crate::pool::PromptResult {
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    run_prompt_task(
+        agent,
+        Some(batch),
+        None,
+        ctx.clone(),
+        tx,
+        None,
+        "failed-turn".into(),
+        crate::queue::PromptRouting::default(),
+    )
+    .await;
+    rx.recv().await.expect("prompt result")
+}
+
+/// A worker whose state owns a live record of `scope`.
+async fn owning_agent(fixture: &Fixture, scope: &SessionScope, env: &[(&str, &str)]) -> OwnedAgent {
+    let mut agent = fixture.agent(env).await;
+    let (state, _) = owned_state(fixture, scope, "s-1");
+    agent.state = state;
+    agent
+}
+
+fn process_alive(pid: u32) -> bool {
+    nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid as i32), None).is_ok()
+}
+
+fn slot() -> crate::SlotCircuit {
+    crate::SlotCircuit {
+        crash_times: vec![],
+        open_until: None,
+        respawn_in_flight: false,
+    }
+}
+
+fn replacement_config() -> crate::Config {
+    let mut config = crate::build_mcp_servers_tests::test_config();
+    // The replacement fails fast; only the old worker's fate is under test.
+    config.agent_command = "true".into();
+    config.agent_args = vec![];
+    config
+}
+
+fn application_error() -> PromptOutcome {
+    PromptOutcome::Error(AcpError::AgentError {
+        code: -32000,
+        message: "deliberate".into(),
+    })
+}
+
+fn source(scope: &SessionScope) -> PromptSource {
+    PromptSource::Channel(scope.clone())
+}
+
+#[tokio::test]
+async fn pipe_intact_turn_error_keeps_the_session_for_the_next_turn() {
+    let fixture = Fixture::new();
+    let human = Keys::generate();
+    let (root, scope) = opened_thread(&human, 61);
+    let (ctx, server) = quiet_ctx(&scope, Some("hello")).await;
+    // The initial message is the first prompt; it fails with the pipe intact.
+    let agent = fixture.agent(&[("FAIL_PROMPT", "1")]).await;
+    let result = failed_turn(agent, &ctx, batch(&scope, root)).await;
+    assert!(matches!(
+        result.outcome,
+        PromptOutcome::Error(AcpError::AgentError { .. })
+    ));
+    let live = fixture
+        .record(&scope)
+        .live
+        .expect("a pipe-intact error must not tombstone the session");
+    assert_eq!(live.session_id, "new-1");
+    assert_eq!(live.departed, None, "the worker is still alive");
+    assert_eq!(result.agent.state.sessions[&scope], "new-1");
+
+    let mut agent = run_turn(result.agent, &ctx, follow_up(&human, &scope, "retry")).await;
+    agent.acp.shutdown().await;
+    server.abort();
+    assert_eq!(agent.state.sessions[&scope], "new-1");
+    assert_eq!(
+        fixture
+            .methods()
+            .iter()
+            .filter(|method| *method == "session/new")
+            .count(),
+        1,
+        "the next turn continues the same session"
+    );
+}
+
+#[tokio::test]
+async fn consecutive_pipe_intact_failures_discard_with_repeated_failure() {
+    let fixture = Fixture::new();
+    let scope = scope();
+    let (mut state, _) = owned_state(&fixture, &scope, "s-1");
+    for failure in 1..MAX_CONSECUTIVE_TURN_FAILURES {
+        state.settle_failed_turn(&source(&scope), &application_error());
+        let live = fixture.record(&scope).live;
+        assert_eq!(
+            live.map(|live| live.session_id),
+            Some("s-1".into()),
+            "failure {failure} keeps the session"
+        );
+        assert_eq!(state.sessions[&scope], "s-1");
+    }
+    state.settle_failed_turn(&source(&scope), &application_error());
+    let record = fixture.record(&scope);
+    assert_eq!(record.live, None);
+    assert_eq!(record.discarded_by, Some(DiscardCause::RepeatedFailure));
+    assert!(!state.sessions.contains_key(&scope));
+}
+
+#[tokio::test]
+async fn successful_turn_resets_the_failure_count() {
+    let fixture = Fixture::new();
+    let human = Keys::generate();
+    let (_, scope) = opened_thread(&human, 62);
+    let (ctx, server) = quiet_ctx(&scope, None).await;
+    let mut agent = owning_agent(&fixture, &scope, &[]).await;
+    for _ in 1..MAX_CONSECUTIVE_TURN_FAILURES {
+        agent
+            .state
+            .settle_failed_turn(&source(&scope), &application_error());
+    }
+    let mut agent = run_turn(agent, &ctx, follow_up(&human, &scope, "works")).await;
+    for _ in 1..MAX_CONSECUTIVE_TURN_FAILURES {
+        agent
+            .state
+            .settle_failed_turn(&source(&scope), &application_error());
+    }
+    assert_eq!(
+        fixture.record(&scope).live.map(|live| live.session_id),
+        Some("s-1".into()),
+        "failures before the successful turn no longer count"
+    );
+    // Forgetting the scope's memory resets the count as well.
+    agent.state.release_scope(&scope);
+    agent.state.sessions.insert(scope.clone(), "s-1".into());
+    agent
+        .state
+        .settle_failed_turn(&source(&scope), &application_error());
+    assert!(fixture.record(&scope).live.is_some());
+    agent.acp.shutdown().await;
+    server.abort();
+}
+
+#[tokio::test]
+async fn heartbeat_failure_stays_memory_only() {
+    let fixture = Fixture::new();
+    let scope = scope();
+    let (mut state, _) = owned_state(&fixture, &scope, "s-1");
+    state.heartbeat_session = Some("hb".into());
+    state.settle_failed_turn(&PromptSource::Heartbeat, &application_error());
+    assert_eq!(state.heartbeat_session, None);
+    assert_eq!(state.sessions[&scope], "s-1");
+    assert!(fixture.record(&scope).live.is_some());
+}
+
+#[tokio::test]
+async fn respawn_departs_only_after_the_old_process_stopped() {
+    let fixture = Fixture::new();
+    let scope = scope();
+    let mut agent = owning_agent(&fixture, &scope, &[]).await;
+    let pid = agent.acp.process_id().unwrap();
+    // A hard timeout ends the turn; the result handler respawns the worker.
+    agent.state.settle_failed_turn(
+        &source(&scope),
+        &PromptOutcome::Timeout(TimeoutKind::Hard {
+            recently_active: false,
+        }),
+    );
+    assert!(agent.state.sessions.is_empty(), "memory is released");
+    let (tx, mut rx) = tokio::sync::mpsc::channel(2);
+    let mut tasks = tokio::task::JoinSet::new();
+    assert!(crate::spawn_respawn_task(
+        agent,
+        &replacement_config(),
+        &mut slot(),
+        &tx,
+        &mut tasks,
+        None,
+        Departure::WorkerCrash,
+    ));
+    assert!(process_alive(pid), "the old process has not stopped yet");
+    let live = fixture.record(&scope).live.unwrap();
+    assert_eq!(
+        live.departed, None,
+        "a departure while the old process runs lets another worker resume it"
+    );
+    tokio::time::timeout(Duration::from_secs(10), rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!process_alive(pid));
+    assert_eq!(
+        fixture.record(&scope).live.unwrap().departed,
+        Some(Departure::WorkerCrash)
+    );
+    tasks.shutdown().await;
+}
+
+#[cfg(target_os = "linux")]
+async fn checked_retirement(clean: bool) -> (Fixture, SessionScope, crate::RespawnResult) {
+    let fixture = Fixture::new();
+    let scope = scope();
+    let mut agent = owning_agent(&fixture, &scope, &[]).await;
+    let group = agent.acp.inject_unverified_resource_scope();
+    if clean {
+        std::fs::remove_dir(group.join("cgroup.kill")).unwrap();
+        std::fs::write(group.join("cgroup.kill"), "").unwrap();
+        std::fs::write(group.join("cgroup.events"), "populated 0\n").unwrap();
+    }
+    agent.state.settle_failed_turn(
+        &source(&scope),
+        &PromptOutcome::Error(AcpError::WriteTimeout(Duration::from_secs(1))),
+    );
+    let (tx, mut rx) = tokio::sync::mpsc::channel(2);
+    let mut tasks = tokio::task::JoinSet::new();
+    assert!(crate::spawn_respawn_task(
+        agent,
+        &replacement_config(),
+        &mut slot(),
+        &tx,
+        &mut tasks,
+        None,
+        Departure::WorkerCrash,
+    ));
+    assert_eq!(
+        fixture.record(&scope).live.unwrap().departed,
+        None,
+        "nothing is departed before checked termination"
+    );
+    let result = tokio::time::timeout(Duration::from_secs(10), rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    tasks.shutdown().await;
+    (fixture, scope, result)
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn clean_checked_retirement_departs_the_sessions() {
+    let (fixture, scope, result) = checked_retirement(true).await;
+    assert_eq!(
+        result.retirement.as_ref().unwrap().report,
+        TerminationReport::Clean
+    );
+    assert_eq!(
+        fixture.record(&scope).live.unwrap().departed,
+        Some(Departure::WorkerCrash)
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn unverified_checked_retirement_keeps_the_session_pinned() {
+    let (fixture, scope, mut result) = checked_retirement(false).await;
+    let retirement = result.retirement.as_mut().unwrap();
+    assert_eq!(retirement.report, TerminationReport::Unverified);
+    let live = fixture.record(&scope).live.unwrap();
+    assert_eq!(live.departed, None, "the old process may still hold it");
+    assert_eq!(live.worker_index, 0);
+    let other = ResumeContext {
+        adapter: "fake-acp".into(),
+        cwd: "/tmp".into(),
+        model: None,
+        instance: fixture.store.instance(),
+        worker_index: 1,
+        resume_supported: true,
+        poisoned: false,
+    };
+    assert_eq!(
+        new_reason(resume_decision(&fixture.store.load(&scope), &other, |_| {
+            true
+        })),
+        SessionReason::LiveElsewhere,
+        "no other worker resumes a session the old process may hold"
+    );
+    let mut retained = retirement.retained.take().unwrap();
+    assert!(
+        retained.state.leases.contains_key(&scope),
+        "the retained worker still owns the record"
+    );
+    retained.acp.shutdown().await;
+}
+
+#[tokio::test]
+async fn agent_exit_departs_immediately() {
+    let fixture = Fixture::new();
+    let human = Keys::generate();
+    let (root, scope) = opened_thread(&human, 63);
+    let (ctx, server) = quiet_ctx(&scope, None).await;
+    let die = fixture.dir.path().join("die");
+    std::fs::write(&die, "").unwrap();
+    let agent = fixture
+        .agent(&[("DIE_PROMPT", die.to_str().unwrap())])
+        .await;
+    let result = failed_turn(agent, &ctx, batch(&scope, root)).await;
+    server.abort();
+    assert!(matches!(result.outcome, PromptOutcome::AgentExited));
+    assert_eq!(
+        fixture.record(&scope).live.unwrap().departed,
+        Some(Departure::WorkerCrash),
+        "an exited process holds nothing"
+    );
+}
+
+#[tokio::test]
+async fn verified_retirement_departs_released_scopes_too() {
+    let fixture = Fixture::new();
+    let (kept, released) = (thread_scope(64, "a"), thread_scope(64, "b"));
+    let (mut state, _) = owned_state(&fixture, &kept, "s-kept");
+    let lease = fixture
+        .store
+        .claim(
+            &released,
+            &Expect::Missing,
+            live_session(&fixture.store, &ctx(), "s-released"),
+        )
+        .unwrap();
+    state.leases.insert(released.clone(), lease);
+    // Checked termination of the old process was verified clean.
+    let mut agent = fixture.agent(&[]).await;
+    agent.acp.shutdown().await;
+    agent.state = state;
+    let controls = SessionControlRuntime::new(Some(fixture.store.clone()));
+    agent
+        .prepare_retired_neighbors(&HashSet::new(), &controls)
+        .unwrap();
+    for scope in [&kept, &released] {
+        assert_eq!(
+            fixture.record(scope).live.unwrap().departed,
+            Some(Departure::WorkerRecycled)
+        );
+    }
+}

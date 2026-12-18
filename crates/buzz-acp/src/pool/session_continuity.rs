@@ -20,7 +20,8 @@ use uuid::Uuid;
 
 use super::{
     create_or_resume_session_and_apply_model, AcpError, AgentPool, ChannelDeliveryState,
-    NewSessionChannelContext, OwnedAgent, PromptContext, SessionState,
+    NewSessionChannelContext, OwnedAgent, PromptContext, PromptOutcome, PromptSource, SessionState,
+    TimeoutKind,
 };
 use crate::acp::resume_failure_code;
 use crate::scope::SessionScope;
@@ -158,33 +159,84 @@ pub(crate) fn open_session_store(
     }
 }
 
+/// Failed turns in a row after which a kept session is discarded, so a
+/// session that keeps failing is replaced instead of resumed forever.
+pub(crate) const MAX_CONSECUTIVE_TURN_FAILURES: u32 = 3;
+
+/// What a failed turn ended with, for the session log.
+fn failure_label(outcome: &PromptOutcome) -> String {
+    match outcome {
+        PromptOutcome::Error(error) => error.to_string(),
+        PromptOutcome::AgentExited => "agent exited".into(),
+        PromptOutcome::Timeout(TimeoutKind::Idle) => "idle timeout".into(),
+        PromptOutcome::Timeout(TimeoutKind::Hard { .. }) => "hard timeout".into(),
+        PromptOutcome::CancelDrainTimeout(grace) => format!("cancel not drained in {grace:?}"),
+        PromptOutcome::Cancelled => "cancelled".into(),
+        PromptOutcome::ProjectContextIndeterminate(reason) => reason.clone(),
+        PromptOutcome::Ok(stop_reason) => format!("{stop_reason:?}"),
+    }
+}
+
 impl SessionState {
-    /// The result handler replaces workers after transport failures. Preserve
-    /// their provider sessions just as on an observed process exit.
-    pub(super) fn invalidate_after_error(
-        &mut self,
-        source: &super::PromptSource,
-        error: &AcpError,
-    ) {
-        if matches!(
-            error,
-            AcpError::Io(_)
-                | AcpError::ResourceLimit { .. }
-                | AcpError::ResourceGuard(_)
-                | AcpError::WorkDeadlinePoisoned
-                | AcpError::WorkCancelledPoisoned
-                | AcpError::PermissionProgressTimeout
-                | AcpError::PermissionConflict
-                | AcpError::PermissionRequired
-                | AcpError::PermissionViewUnavailable
-                | AcpError::PermissionDecisionTimeout
-                | AcpError::WriteTimeout(_)
-                | AcpError::Timeout(_)
-                | AcpError::Protocol(_)
-        ) {
-            self.invalidate_all();
-        } else {
-            self.invalidate(source, DiscardCause::Unclassified);
+    /// Settle the sessions after a failed turn, by what the result handler
+    /// does with its `outcome`.
+    ///
+    /// An outcome that ends the worker process (respawn or checked
+    /// retirement) forgets every session in memory but keeps the leases: the
+    /// old adapter process may still hold the provider sessions, so they are
+    /// marked departed only after it has stopped. Any other failure returns
+    /// the worker with its pipe intact, so the session stays live for the next
+    /// turn; a scope that fails [`MAX_CONSECUTIVE_TURN_FAILURES`] turns in a
+    /// row is discarded. A heartbeat session has no record and is forgotten.
+    pub(super) fn settle_failed_turn(&mut self, source: &PromptSource, outcome: &PromptOutcome) {
+        if outcome.requires_retirement() {
+            tracing::warn!(
+                target: "pool::session",
+                scope = %source.scope().map_or_else(|| "heartbeat".into(), SessionScope::telemetry_label),
+                failure = %failure_label(outcome),
+                "turn ended the worker; its sessions depart once the process has stopped"
+            );
+            self.release_all();
+            return;
+        }
+        let PromptSource::Channel(scope) = source else {
+            self.release_heartbeat();
+            return;
+        };
+        if !self.sessions.contains_key(scope) {
+            return;
+        }
+        let failures = self
+            .consecutive_turn_failures
+            .entry(scope.clone())
+            .or_insert(0);
+        *failures += 1;
+        let failures = *failures;
+        if failures < MAX_CONSECUTIVE_TURN_FAILURES {
+            tracing::warn!(
+                target: "pool::session",
+                scope = %scope.telemetry_label(),
+                failure = %failure_label(outcome),
+                failures,
+                "turn failed; session kept for the next turn"
+            );
+            return;
+        }
+        tracing::warn!(
+            target: "pool::session",
+            scope = %scope.telemetry_label(),
+            failure = %failure_label(outcome),
+            failures,
+            "turn failed repeatedly; discarding the session"
+        );
+        self.invalidate_scope(scope, DiscardCause::RepeatedFailure);
+    }
+
+    /// A turn ended successfully: earlier failures of its scope are no longer
+    /// consecutive.
+    pub(super) fn note_turn_success(&mut self, source: &PromptSource) {
+        if let PromptSource::Channel(scope) = source {
+            self.consecutive_turn_failures.remove(scope);
         }
     }
 

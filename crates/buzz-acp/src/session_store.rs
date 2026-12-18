@@ -71,6 +71,8 @@ pub enum DiscardCause {
     UserRestart,
     /// The channel was removed.
     ChannelRemoved,
+    /// The kept session failed several turns in a row.
+    RepeatedFailure,
     /// Automatic transition not yet classified; removed once every caller
     /// names its cause.
     Unclassified,
