@@ -107,9 +107,34 @@ pub(crate) async fn acquire_channel_membership_lock(
     community_id: CommunityId,
     channel_id: Uuid,
 ) -> Result<()> {
+    take_channel_membership_lock(tx, community_id, channel_id, false).await
+}
+
+/// Take the per-channel membership lock in shared mode: a DM message holds it
+/// while it reads and clears hides, so it never overlaps a hide (which takes
+/// it exclusively) yet never waits on another message.
+pub(crate) async fn acquire_channel_membership_lock_shared(
+    tx: &mut PgConnection,
+    community_id: CommunityId,
+    channel_id: Uuid,
+) -> Result<()> {
+    take_channel_membership_lock(tx, community_id, channel_id, true).await
+}
+
+async fn take_channel_membership_lock(
+    tx: &mut PgConnection,
+    community_id: CommunityId,
+    channel_id: Uuid,
+    shared: bool,
+) -> Result<()> {
+    let sql = if shared {
+        "SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 0))"
+    } else {
+        "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))"
+    };
     crate::observability::observe_advisory_lock(
         crate::observability::LockType::Membership,
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        sqlx::query(sql)
             .bind(format!(
                 "{CHANNEL_MEMBERSHIP_LOCK_NAMESPACE}{}:{}",
                 community_id.as_uuid(),
@@ -920,7 +945,10 @@ pub(crate) async fn put_members_with_event(
 /// tag, the TTL reaper's single UPDATE), and none of them takes the
 /// membership lock. So an archive either commits before [`put_members_on`]
 /// reads `archived_at`, or waits until this write commits.
-async fn lock_channel_for_member_put(tx: &mut AdmittedTx, channel_id: Uuid) -> Result<()> {
+pub(crate) async fn lock_channel_for_member_put(
+    tx: &mut AdmittedTx,
+    channel_id: Uuid,
+) -> Result<()> {
     let community_id = tx.community();
     acquire_channel_membership_lock(tx.conn(), community_id, channel_id).await?;
     lock_channel_ttl_shared_in_transaction(tx, channel_id).await?;
@@ -1250,6 +1278,7 @@ async fn remove_member_on(
     if result.rows_affected() == 0 {
         return Err(DbError::MemberNotFound(channel_id));
     }
+    crate::dm::release_dm_identity(tx.conn(), community_id, channel_id, pubkey).await?;
 
     Ok(())
 }

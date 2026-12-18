@@ -16080,3 +16080,35 @@ Keep channel owner precedence and persist membership changes with their signed r
 New module: `true`.
 
 - Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-cli/src/commands/dms.rs`
+
+Grow direct chats under membership locks while retaining the legacy add and visibility rules
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-sdk -p buzz-relay`
+
+## `crates/buzz-relay/src/handlers/dm_growth_postgres_tests.rs`
+
+Grow direct chats under membership locks while retaining the legacy add and visibility rules
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-db -p buzz-sdk -p buzz-relay`
+
+## `crates/buzz-relay/src/handlers/moderation_notices.rs`
+
+Grow direct chats under membership locks while retaining the legacy add and visibility rules
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-sdk -p buzz-relay`
+
+## `docs/nips/NIP-DV.md`
+
+Grow direct chats under membership locks while retaining the legacy add and visibility rules
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-sdk -p buzz-relay`

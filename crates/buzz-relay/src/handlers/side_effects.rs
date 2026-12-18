@@ -629,6 +629,10 @@ async fn actor_owns_any_owner_agent(
     Ok(false)
 }
 
+/// Why kind:9000, and kind:9001 for anyone but yourself or your own agent,
+/// are refused on a DM.
+const DM_MEMBERSHIP_REFUSAL: &str = "DM members change only through kind:41011";
+
 /// Validate an admin kind event BEFORE storage.
 pub async fn validate_admin_event(
     tenant: &TenantContext,
@@ -682,6 +686,21 @@ pub async fn validate_admin_event(
         .map_err(|_| anyhow::anyhow!("channel not found"))?;
     if kind != 9002 && channel.archived_at.is_some() && !is_self_departure(event) {
         return Err(anyhow::anyhow!("channel is archived"));
+    }
+    // A DM is identified by its people, so people join it only through
+    // kind:41011, which keeps that identity in step. Anyone may leave, and
+    // an owner may remove their own agent: every removal releases the DM's
+    // identity when its people change (`release_dm_identity`).
+    if channel.channel_type == "dm" && kind == 9001 {
+        let target = extract_p_tag(event).ok_or_else(|| anyhow::anyhow!("missing p tag"))?;
+        if target != actor_bytes
+            && !state
+                .db
+                .is_agent_owner(tenant.community(), &target, &actor_bytes)
+                .await?
+        {
+            return Err(anyhow::anyhow!(DM_MEMBERSHIP_REFUSAL));
+        }
     }
 
     match kind {
@@ -1265,7 +1284,9 @@ async fn publish_live_thread_summary(
 /// Test-only barrier at the point a membership notice is sent: a test parks
 /// the producer there, reads what a client would read on receipt, then lets
 /// it continue. It can also pin the notices' clock. Keyed by recipient so
-/// parallel tests do not interfere.
+/// parallel tests do not interfere. A DM message parks at its fan-out the
+/// same way, keyed by its signer, and after its hidden-member read, keyed by
+/// its event id.
 #[cfg(test)]
 pub(crate) mod notice_barrier {
     use std::collections::HashMap;
@@ -1332,7 +1353,7 @@ pub(crate) mod notice_barrier {
         pins().lock().unwrap().get(recipient).copied()
     }
 
-    pub(super) async fn reached(channel_id: Uuid, recipient: &[u8]) {
+    pub(crate) async fn reached(channel_id: Uuid, recipient: &[u8]) {
         let waiter = waiters().lock().unwrap().get(recipient).cloned();
         if let Some(waiter) = waiter {
             let (release, released) = oneshot::channel();
@@ -1991,6 +2012,9 @@ pub(crate) async fn validate_put_user(
         .map_err(|_| anyhow::anyhow!("channel not found"))?;
     if channel.archived_at.is_some() {
         anyhow::bail!("channel is archived");
+    }
+    if channel.channel_type == "dm" {
+        anyhow::bail!(DM_MEMBERSHIP_REFUSAL);
     }
     let targets = put_user_targets(event)?;
 
@@ -4773,21 +4797,87 @@ pub async fn publish_nipia_archival_list(
     )
 }
 
+/// Store message `event` in DM `channel_id` and, when it is new and not
+/// addressed only to agents, resurface the DM for every member who hid it
+/// except its author, as a re-open does. The
+/// message, the cleared hides and each viewer's replaced NIP-DV snapshot
+/// commit together, so a reader who sees the message also sees the DM, and a
+/// hide made after the message is left alone. Returns the stored message,
+/// whether it was new, and the snapshots to dispatch before the message.
+pub async fn persist_dm_message(
+    tenant: &TenantContext,
+    state: &Arc<AppState>,
+    event: &Event,
+    channel_id: Uuid,
+    thread_meta: Option<buzz_db::event::ThreadMetadataParams<'_>>,
+) -> anyhow::Result<(StoredEvent, bool, Vec<StoredEvent>)> {
+    let author = effective_message_author(event, &state.relay_keypair.public_key());
+    let mut tx = state
+        .db
+        .begin_event_write_transaction(tenant.community())
+        .await?;
+    // Agent-only coordination (`audience: agents`) does not resurface a DM.
+    let agents_only = event.tags.iter().any(|tag| {
+        let tag = tag.as_slice();
+        tag.first().map(String::as_str) == Some("audience")
+            && tag.get(1).map(String::as_str) == Some("agents")
+    });
+    let hidden =
+        !agents_only && buzz_db::dm::lock_dm_for_unhide(&mut tx, channel_id, &author).await?;
+    #[cfg(test)]
+    notice_barrier::reached(channel_id, event.id.as_bytes()).await;
+    let (stored, inserted) = buzz_db::event::insert_event_with_thread_metadata_in_transaction(
+        &mut tx,
+        event,
+        Some(channel_id),
+        thread_meta,
+    )
+    .await?;
+    let mut snapshots = Vec::new();
+    if hidden && inserted {
+        for viewer in buzz_db::dm::unhide_dm_for_recipients(&mut tx, channel_id, &author).await? {
+            snapshots.push(write_dm_visibility_snapshot(&mut tx, state, &viewer).await?);
+        }
+    }
+    tx.commit().await?;
+    Ok((stored, inserted, snapshots))
+}
+
 /// NIP-DV: publish the relay-signed, per-viewer DM visibility snapshot for
-/// `viewer`. The event is parameterized-replaceable (`d` = viewer pubkey) and
-/// carries one `h` tag per DM the viewer currently has hidden. Called after any
-/// hide (41012) or unhide (41010 that clears `hidden_at`); the latest event is
-/// always the authoritative hidden set, so no client-side delta merge is needed.
+/// `viewer`. Called after any hide (41012) or unhide (41010 that clears
+/// `hidden_at`); the latest event is always the authoritative hidden set, so
+/// no client-side delta merge is needed.
 pub async fn publish_dm_visibility_snapshot(
     tenant: &TenantContext,
     state: &Arc<AppState>,
     viewer: &[u8],
 ) -> anyhow::Result<()> {
-    let viewer_hex = hex::encode(viewer);
-    let hidden = state.db.list_hidden_dms(tenant.community(), viewer).await?;
-    let relay_pubkey_hex = state.relay_keypair.public_key().to_hex();
+    let mut tx = state
+        .db
+        .begin_event_write_transaction(tenant.community())
+        .await?;
+    let stored = write_dm_visibility_snapshot(&mut tx, state, viewer).await?;
+    tx.commit().await?;
+    dispatch_dm_visibility_snapshot(tenant, state, &stored).await;
+    Ok(())
+}
 
-    let mut tags: Vec<Tag> = Vec::with_capacity(hidden.len() + 2);
+/// In `tx`, replace `viewer`'s snapshot (`d` = viewer pubkey, one `h` tag per
+/// hidden DM) with one built from the state read under its replacement lock.
+/// Returns the stored snapshot, for dispatch once `tx` commits. The snapshot
+/// is dated past the last one under its lock, so it always replaces it.
+async fn write_dm_visibility_snapshot(
+    tx: &mut buzz_db::AdmittedTx,
+    state: &Arc<AppState>,
+    viewer: &[u8],
+) -> anyhow::Result<StoredEvent> {
+    use buzz_db::replaceable::{ParameterizedReplacePrecondition, ParameterizedReplaceStatus};
+
+    let viewer_hex = hex::encode(viewer);
+    let relay_pubkey = state.relay_keypair.public_key();
+    let visibility = buzz_db::dm::lock_dm_visibility(tx, &relay_pubkey.to_bytes(), viewer).await?;
+
+    let mut tags: Vec<Tag> = Vec::with_capacity(visibility.hidden.len() + 2);
     tags.push(
         Tag::parse(["d", &viewer_hex])
             .map_err(|e| anyhow::anyhow!("failed to build d tag: {e}"))?,
@@ -4798,7 +4888,7 @@ pub async fn publish_dm_visibility_snapshot(
         Tag::parse(["p", &viewer_hex])
             .map_err(|e| anyhow::anyhow!("failed to build p tag: {e}"))?,
     );
-    for channel_id in &hidden {
+    for channel_id in &visibility.hidden {
         tags.push(
             Tag::parse(["h", &channel_id.to_string()])
                 .map_err(|e| anyhow::anyhow!("failed to build h tag: {e}"))?,
@@ -4813,23 +4903,10 @@ pub async fn publish_dm_visibility_snapshot(
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs();
-    let ts = {
-        let existing = state
-            .db
-            .query_events_for_event_write(&buzz_db::event::EventQuery {
-                kinds: Some(vec![KIND_DM_VISIBILITY as i32]),
-                pubkey: Some(state.relay_keypair.public_key().to_bytes().to_vec()),
-                d_tag: Some(viewer_hex.clone()),
-                limit: Some(1),
-                ..buzz_db::event::EventQuery::for_community(tenant.community())
-            })
-            .await
-            .unwrap_or_default();
-        existing
-            .first()
-            .map(|e| (e.event.created_at.as_secs() + 1).max(now))
-            .unwrap_or(now)
-    };
+    let ts = visibility
+        .latest_snapshot_at
+        .map(|at| (u64::try_from(at).unwrap_or_default() + 1).max(now))
+        .unwrap_or(now);
 
     let event = EventBuilder::new(Kind::Custom(KIND_DM_VISIBILITY as u16), "")
         .tags(tags)
@@ -4837,29 +4914,46 @@ pub async fn publish_dm_visibility_snapshot(
         .sign_with_keys(&state.relay_keypair)
         .map_err(|e| anyhow::anyhow!("failed to sign kind:{KIND_DM_VISIBILITY}: {e}"))?;
 
-    let (stored, was_inserted) = state
+    let result = state
         .db
-        .replace_parameterized_event(tenant.community(), &event, &viewer_hex, None)
+        .replace_parameterized_event_in_transaction(
+            tx,
+            &event,
+            &viewer_hex,
+            None,
+            ParameterizedReplacePrecondition::Unconditional,
+        )
         .await
         .map_err(|e| anyhow::anyhow!("DM visibility write failed: {}", e.kind()))?;
-    if was_inserted {
-        dispatch_persistent_event(
-            tenant,
-            state,
-            &stored,
-            KIND_DM_VISIBILITY,
-            &relay_pubkey_hex,
-            None,
-        )
-        .await;
+    // Anything else left the previous snapshot in place, which would still
+    // hide what this transaction unhid, so the caller must roll back.
+    if result.status != ParameterizedReplaceStatus::Inserted {
+        anyhow::bail!("DM visibility snapshot for {viewer_hex} was not inserted");
     }
-
     info!(
         viewer = %viewer_hex,
-        hidden_count = hidden.len(),
-        "NIP-DV DM visibility snapshot published"
+        hidden_count = visibility.hidden.len(),
+        "NIP-DV DM visibility snapshot written"
     );
-    Ok(())
+    Ok(result.event)
+}
+
+/// Fan out a snapshot from [`persist_dm_message`] once its transaction commits.
+pub async fn dispatch_dm_visibility_snapshot(
+    tenant: &TenantContext,
+    state: &Arc<AppState>,
+    stored: &StoredEvent,
+) {
+    let relay_pubkey_hex = state.relay_keypair.public_key().to_hex();
+    dispatch_persistent_event(
+        tenant,
+        state,
+        stored,
+        KIND_DM_VISIBILITY,
+        &relay_pubkey_hex,
+        None,
+    )
+    .await;
 }
 
 #[allow(clippy::too_many_arguments)]
