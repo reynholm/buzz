@@ -1079,7 +1079,13 @@ mod postgres_tests {
         let mut migrations: Vec<_> = MIGRATOR.iter().collect();
         migrations.sort_by_key(|migration| migration.version);
 
-        assert_eq!(migrations.len(), 89);
+        assert_eq!(migrations.len(), 91);
+        assert_eq!(migrations[90].version, 91);
+        assert!(strip_sql_comments(migrations[90].sql.as_str())
+            .contains("DROP CONSTRAINT IF EXISTS push_gateway_delegations_installation_id_fkey"));
+        assert_eq!(migrations[89].version, 90);
+        assert!(strip_sql_comments(migrations[89].sql.as_str())
+            .contains("ADD COLUMN finished BOOLEAN NOT NULL DEFAULT true;"));
         assert!(migrations[84]
             .sql
             .as_str()
@@ -3164,7 +3170,7 @@ mod postgres_tests {
                 after, checksums,
                 "upgrade preserves every applied checksum through {through}"
             );
-            assert_eq!(applied_versions(&pool).await, (1..=89).collect::<Vec<_>>());
+            assert_eq!(applied_versions(&pool).await, (1..=91).collect::<Vec<_>>());
             assert_managed_ledger_survives(&pool, community, channel, &event).await;
             run_migrations(&pool).await.unwrap();
             assert_managed_ledger_survives(&pool, community, channel, &event).await;
@@ -3398,6 +3404,9 @@ mod postgres_tests {
             "user_deletion_fences",
             "entity_deletion_approvals",
             "workflow_runs",
+            "push_gateway_installations",
+            "push_gateway_delegations",
+            "push_gateway_delivery_request_replays",
         ] {
             assert_eq!(
                 constraints(&desired, table).await,

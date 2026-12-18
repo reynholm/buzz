@@ -15240,3 +15240,171 @@ New module: `true`.
 
 - Required symbol: `export function sidebarFlagTimeMillis(`
 - Verify: `pnpm --dir desktop test`
+
+## `crates/buzz-push-gateway/migrations/0007_delivery_request_in_flight.sql`
+
+Version gateway delivery admission without rewriting published SQL
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/migrations/0008_drop_delegation_installation_fk.sql`
+
+Version gateway delivery admission without rewriting published SQL
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/schema/schema.sql`
+
+Declare the gateway authority schema for migration parity
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/schema/tables/public/push_gateway_challenges.sql`
+
+Declare the gateway authority schema for migration parity
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/schema/tables/public/push_gateway_delegations.sql`
+
+Declare the gateway authority schema for migration parity
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/schema/tables/public/push_gateway_delivery_auth_replays.sql`
+
+Declare the gateway authority schema for migration parity
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/schema/tables/public/push_gateway_delivery_request_replays.sql`
+
+Declare the gateway authority schema for migration parity
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/schema/tables/public/push_gateway_endpoint_quotas.sql`
+
+Declare the gateway authority schema for migration parity
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/schema/tables/public/push_gateway_installations.sql`
+
+Declare the gateway authority schema for migration parity
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/src/app_attest.rs`
+
+Preserve push delivery and committed enrollment across retries
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/src/app_attest/compatibility_tests.rs`
+
+Preserve push delivery and committed enrollment across retries
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/src/app_attest/proof.rs`
+
+Preserve push delivery and committed enrollment across retries
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/src/app_attest/testing.rs`
+
+Preserve push delivery and committed enrollment across retries
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/src/authority.rs`
+
+Preserve push delivery and committed enrollment across retries
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/src/http_ios_tests.rs`
+
+Preserve push delivery and committed enrollment across retries
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/src/postgres/desired_schema_postgres_tests.rs`
+
+Preserve push delivery and committed enrollment across retries
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/tests/app_attest_rejection_logs.rs`
+
+Preserve push delivery and committed enrollment across retries
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `migrations/0090_push_gateway_delivery_request_in_flight.sql`
+
+Version gateway delivery admission without rewriting published SQL
+
+New module: `true`.
+
+- Verify: `python3 scripts/fork/sync.py validate`
+
+## `migrations/0091_drop_push_gateway_delegation_fk.sql`
+
+Version gateway delivery admission without rewriting published SQL
+
+New module: `true`.
+
+- Verify: `python3 scripts/fork/sync.py validate`
+
+## `schema/tables/public/push_gateway_delegations.sql`
+
+Keep the relay mirror of gateway authority consistent
+
+New module: `false`.
+
+- Verify: `python3 scripts/fork/sync.py validate`
+
+## `schema/tables/public/push_gateway_delivery_request_replays.sql`
+
+Keep the relay mirror of gateway authority consistent
+
+New module: `false`.
+
+- Verify: `python3 scripts/fork/sync.py validate`

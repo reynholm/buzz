@@ -21693,6 +21693,216 @@
       "verification_commands": [
         "pnpm --dir desktop test"
       ]
+    },
+    {
+      "path": "crates/buzz-push-gateway/migrations/0007_delivery_request_in_flight.sql",
+      "responsibility": "Version gateway delivery admission without rewriting published SQL",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-push-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-push-gateway/migrations/0008_drop_delegation_installation_fk.sql",
+      "responsibility": "Version gateway delivery admission without rewriting published SQL",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-push-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-push-gateway/schema/schema.sql",
+      "responsibility": "Declare the gateway authority schema for migration parity",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-push-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-push-gateway/schema/tables/public/push_gateway_challenges.sql",
+      "responsibility": "Declare the gateway authority schema for migration parity",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-push-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-push-gateway/schema/tables/public/push_gateway_delegations.sql",
+      "responsibility": "Declare the gateway authority schema for migration parity",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-push-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-push-gateway/schema/tables/public/push_gateway_delivery_auth_replays.sql",
+      "responsibility": "Declare the gateway authority schema for migration parity",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-push-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-push-gateway/schema/tables/public/push_gateway_delivery_request_replays.sql",
+      "responsibility": "Declare the gateway authority schema for migration parity",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-push-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-push-gateway/schema/tables/public/push_gateway_endpoint_quotas.sql",
+      "responsibility": "Declare the gateway authority schema for migration parity",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-push-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-push-gateway/schema/tables/public/push_gateway_installations.sql",
+      "responsibility": "Declare the gateway authority schema for migration parity",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-push-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-push-gateway/src/app_attest.rs",
+      "responsibility": "Preserve push delivery and committed enrollment across retries",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-push-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-push-gateway/src/app_attest/compatibility_tests.rs",
+      "responsibility": "Preserve push delivery and committed enrollment across retries",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-push-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-push-gateway/src/app_attest/proof.rs",
+      "responsibility": "Preserve push delivery and committed enrollment across retries",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-push-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-push-gateway/src/app_attest/testing.rs",
+      "responsibility": "Preserve push delivery and committed enrollment across retries",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-push-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-push-gateway/src/authority.rs",
+      "responsibility": "Preserve push delivery and committed enrollment across retries",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-push-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-push-gateway/src/http_ios_tests.rs",
+      "responsibility": "Preserve push delivery and committed enrollment across retries",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-push-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-push-gateway/src/postgres/desired_schema_postgres_tests.rs",
+      "responsibility": "Preserve push delivery and committed enrollment across retries",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-push-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-push-gateway/tests/app_attest_rejection_logs.rs",
+      "responsibility": "Preserve push delivery and committed enrollment across retries",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-push-gateway"
+      ]
+    },
+    {
+      "path": "migrations/0090_push_gateway_delivery_request_in_flight.sql",
+      "responsibility": "Version gateway delivery admission without rewriting published SQL",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "python3 scripts/fork/sync.py validate"
+      ]
+    },
+    {
+      "path": "migrations/0091_drop_push_gateway_delegation_fk.sql",
+      "responsibility": "Version gateway delivery admission without rewriting published SQL",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "python3 scripts/fork/sync.py validate"
+      ]
+    },
+    {
+      "path": "schema/tables/public/push_gateway_delegations.sql",
+      "responsibility": "Keep the relay mirror of gateway authority consistent",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "python3 scripts/fork/sync.py validate"
+      ]
+    },
+    {
+      "path": "schema/tables/public/push_gateway_delivery_request_replays.sql",
+      "responsibility": "Keep the relay mirror of gateway authority consistent",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "python3 scripts/fork/sync.py validate"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

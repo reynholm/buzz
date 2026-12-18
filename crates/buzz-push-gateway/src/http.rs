@@ -134,7 +134,7 @@ fn authority_error(e: AuthorityError) -> Response {
         AuthorityError::Rejected => error(StatusCode::NOT_FOUND, "not_authorized"),
         AuthorityError::Conflict => installation_conflict(),
         AuthorityError::RateLimited => error(StatusCode::TOO_MANY_REQUESTS, "rate_limited"),
-        AuthorityError::Unavailable => {
+        AuthorityError::Unavailable | AuthorityError::InFlight => {
             error(StatusCode::SERVICE_UNAVAILABLE, "temporarily_unavailable")
         }
     }
@@ -206,6 +206,11 @@ struct EnrollTranscript<'a> {
     endpoint_epoch: i64,
     expires_at: i64,
 }
+
+/// Wait before retrying a stable request id whose previous send is still running.
+/// The relay backs off from this value.
+const IN_FLIGHT_RETRY_AFTER_SECONDS: i64 = 5;
+
 async fn enroll(State(s): State<AppState>, body: Bytes) -> Response {
     let r: InstallationEnrollRequest = match crate::strict_json::from_slice(&body) {
         Ok(r) => r,
@@ -246,12 +251,13 @@ async fn enroll(State(s): State<AppState>, body: Bytes) -> Response {
         &r.attestation,
         &r.key_id,
         signed.as_bytes(),
+        now,
     ) {
         Ok(value) => value,
         Err(_) => return error(StatusCode::UNAUTHORIZED, "invalid_attestation"),
     };
     let fingerprint = endpoint_fingerprint(&token);
-    match s
+    let existing = match s
         .authority
         .matching_installation(
             &verified.key_id,
@@ -262,7 +268,22 @@ async fn enroll(State(s): State<AppState>, body: Bytes) -> Response {
         )
         .await
     {
-        Ok(Some(existing)) if existing.app_attest_public_key == verified.public_key => {
+        Ok(existing) => existing,
+        Err(e) => return authority_error(e),
+    };
+    // A client replays its exact committed request until it learns the
+    // outcome, possibly after the attestation certificate has expired. An
+    // expired proof still holds as of its expiry, so it may recover the
+    // installation that request committed, and nothing else.
+    match (existing, verified.expired_at) {
+        (Some(existing), expired_at) if existing.app_attest_public_key == verified.public_key => {
+            if let Some(expired_at) = expired_at {
+                tracing::info!(
+                    expired_at,
+                    now,
+                    "Enrollment replay recovered its installation after the App Attest certificate expired"
+                );
+            }
             return (
                 StatusCode::CREATED,
                 Json(InstallationEnrollResponse {
@@ -273,9 +294,19 @@ async fn enroll(State(s): State<AppState>, body: Bytes) -> Response {
             )
                 .into_response();
         }
-        Ok(Some(_)) => return installation_conflict(),
-        Ok(None) => {}
-        Err(e) => return authority_error(e),
+        (_, Some(expired_at)) => {
+            tracing::warn!(
+                operation = "attestation",
+                reason = "certificate",
+                detail = %format_args!(
+                    "certificate expired at {expired_at} (now {now}) and no committed installation matches"
+                ),
+                "App Attest verification rejected"
+            );
+            return error(StatusCode::UNAUTHORIZED, "invalid_attestation");
+        }
+        (Some(_), None) => return installation_conflict(),
+        (None, None) => {}
     }
     if let Err(e) = s
         .authority
@@ -723,6 +754,19 @@ async fn deliver(
             crate::metrics::record_delivery_error("temporarily_unavailable");
             return error(StatusCode::SERVICE_UNAVAILABLE, "temporarily_unavailable");
         }
+        // The relay gave up waiting on an earlier attempt of this request and
+        // retried while that attempt is still sending. A 404 here would tell
+        // the relay the wake was delivered; ask it to retry instead, after the
+        // first attempt has had time to finish.
+        Err(AuthorityError::InFlight) => {
+            crate::metrics::record_admission(crate::metrics::Admission::InFlight);
+            return delivery_outcome_response(
+                DeliveryOutcome::Retry {
+                    retry_after_seconds: Some(IN_FLIGHT_RETRY_AFTER_SECONDS),
+                },
+                grant.generation,
+            );
+        }
     };
     let transport = Arc::clone(&s.application.transport);
     let endpoint = match s.token_keyring.open(&permit.authority.token_ciphertext) {
@@ -755,13 +799,19 @@ async fn deliver(
             | DeliveryOutcome::InvalidEndpoint { .. }
             | DeliveryOutcome::PermanentRequestFault => DeliveryDisposition::Terminal,
         };
-        authority_store
-            .finish_delivery(permit, disposition)
-            .await
-            .map(|()| outcome)
+        let finished = authority_store.finish_delivery(permit, disposition).await;
+        (outcome, disposition, finished)
     });
     let outcome = match delivery.await {
-        Ok(Ok(outcome)) => outcome,
+        Ok((outcome, _, Ok(()))) => outcome,
+        // The provider has answered for good, so report that answer. The id
+        // stays in flight until its request expires, which only makes a
+        // replay retry later; it can never cause a second send.
+        Ok((outcome, DeliveryDisposition::Terminal, Err(err))) => {
+            crate::metrics::record_delivery_error("finish_failed");
+            tracing::warn!(error = %err, "failed to mark a terminal delivery finished");
+            outcome
+        }
         _ => {
             crate::metrics::record_delivery_error("finish_failed");
             return error(StatusCode::SERVICE_UNAVAILABLE, "temporarily_unavailable");
@@ -1139,3 +1189,6 @@ mod transcript_vector_tests {
         );
     }
 }
+#[cfg(test)]
+#[path = "http_ios_tests.rs"]
+mod ios_tests;
