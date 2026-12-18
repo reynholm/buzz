@@ -430,3 +430,286 @@ async fn stop_of_idle_background_collection_keeps_the_provider_session() {
         "nothing is left to revoke"
     );
 }
+
+// ---- model switch: the session is kept and switched in place ----
+
+/// The model switch requests the adapter received, in order.
+fn switches(path: &std::path::Path) -> Vec<serde_json::Value> {
+    std::fs::read_to_string(path)
+        .unwrap_or_default()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+fn frames(obs: &crate::observer::ObserverHandle, kind: &str) -> Vec<serde_json::Value> {
+    obs.snapshot()
+        .into_iter()
+        .filter(|event| event.kind == kind)
+        .map(|event| event.payload)
+        .collect()
+}
+
+fn pick(model: &str) -> ControlSignal {
+    ControlSignal::SwitchModel {
+        model_id: model.into(),
+        request_id: Some("pick-1".into()),
+    }
+}
+
+/// The switch request reached the kept session after the cancelled turn and
+/// before the next prompt.
+fn assert_switched_before_next_prompt(fixture: &Fixture, method: &str) {
+    let methods = fixture.methods();
+    let switch_at = methods
+        .iter()
+        .position(|m| m == method)
+        .unwrap_or_else(|| panic!("no {method}: {methods:?}"));
+    let prompts: Vec<usize> = methods
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| *m == "session/prompt")
+        .map(|(at, _)| at)
+        .collect();
+    assert_eq!(prompts.len(), 2, "{methods:?}");
+    assert!(
+        prompts[0] < switch_at && switch_at < prompts[1],
+        "the switch must precede the next prompt: {methods:?}"
+    );
+}
+
+#[tokio::test]
+async fn busy_model_switch_applies_to_the_same_session_before_the_next_prompt() {
+    for (kind, method, value_key) in [
+        ("config", "session/set_config_option", "value"),
+        ("available", "session/set_model", "modelId"),
+    ] {
+        let fixture = Fixture::new();
+        let human = Keys::generate();
+        let (root, scope) = opened_thread(&human, 60);
+        let (ctx, _relay) = quiet_ctx(&scope).await;
+        let log = fixture.dir.path().join("switches.ndjson");
+        let mut agent = fixture
+            .agent(&[
+                ("PROMPT_DELAY", "0.5"),
+                ("MODELS", kind),
+                ("SWITCHES", log.to_str().unwrap()),
+            ])
+            .await;
+        let obs = crate::observer::ObserverHandle::in_process();
+        agent.acp.set_observer(Some(obs.clone()), 0);
+        let result =
+            controlled_turn(&fixture, agent, &ctx, batch(&scope, root), pick("model-b")).await;
+        assert!(matches!(result.outcome, PromptOutcome::Cancelled), "{kind}");
+        let sid = result
+            .agent
+            .state
+            .sessions
+            .get(&scope)
+            .cloned()
+            .unwrap_or_else(|| panic!("{kind}: a model switch dropped the session"));
+        assert_live(&fixture, &scope, &sid, "a model switch keeps the session");
+        let live = fixture.record(&scope).live.unwrap();
+        assert_eq!(live.model.as_deref(), Some("model-b"), "{kind}");
+        assert!(live.model_overridden, "{kind}");
+        assert!(
+            switches(&log).is_empty(),
+            "{kind}: applied only before a prompt"
+        );
+
+        let agent = run_turn(result.agent, &ctx, follow_up(&human, &scope, "next")).await;
+        assert_eq!(agent.state.sessions.get(&scope), Some(&sid), "{kind}");
+        assert_eq!(count(&fixture, "session/new"), 1, "{kind}");
+        assert_switched_before_next_prompt(&fixture, method);
+        let applied = switches(&log);
+        assert_eq!(applied.len(), 1, "{kind}: {applied:?}");
+        assert_eq!(applied[0]["sessionId"], sid.as_str());
+        assert_eq!(applied[0][value_key], "model-b");
+        let results = frames(&obs, "control_result");
+        assert_eq!(results.len(), 1, "{kind}: {results:?}");
+        assert_eq!(results[0]["status"], "switched");
+        assert_eq!(results[0]["requestId"], "pick-1");
+        let captured = frames(&obs, "session_config_captured");
+        assert_eq!(
+            captured.last().unwrap()["modelOverridden"],
+            true,
+            "{kind}: the panel learns the switched model"
+        );
+
+        // The switch answer carried no catalog, so the worker's cached one is
+        // gone; the session's own catalog still allows switching it again.
+        assert!(agent.model_capabilities.is_none(), "{kind}");
+        let result = controlled_turn(
+            &fixture,
+            agent,
+            &ctx,
+            follow_up(&human, &scope, "again"),
+            pick("model-a"),
+        )
+        .await;
+        let mut agent = result.agent;
+        assert_eq!(agent.state.sessions.get(&scope), Some(&sid), "{kind}");
+        assert_eq!(
+            fixture.record(&scope).live.unwrap().model.as_deref(),
+            Some("model-a"),
+            "{kind}"
+        );
+        agent.acp.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn idle_model_switch_keeps_the_session_and_applies_before_the_next_prompt() {
+    let fixture = Fixture::new();
+    let human = Keys::generate();
+    let (root, scope) = opened_thread(&human, 61);
+    let (ctx, _relay) = quiet_ctx(&scope).await;
+    let log = fixture.dir.path().join("switches.ndjson");
+    let agent = fixture
+        .agent(&[("MODELS", "config"), ("SWITCHES", log.to_str().unwrap())])
+        .await;
+    let mut agent = run_turn(agent, &ctx, batch(&scope, root)).await;
+    let sid = agent.state.sessions[&scope].clone();
+    let mut pool = AgentPool::from_slots(vec![None]);
+    let generation = pool.record_scope_owner(scope.clone(), 0);
+    agent
+        .state
+        .set_scope_owner_generation(scope.clone(), generation);
+    pool.return_agent(agent);
+    pool.set_session_store(Some(fixture.store.clone()));
+    assert!(pool.has_session_for(&scope));
+
+    assert_eq!(
+        pool.switch_idle_agent_model(scope.channel_id(), "model-b", Some("pick-1".into())),
+        crate::pool::IdleSwitchResult::Switched
+    );
+    assert!(
+        pool.has_session_for(&scope),
+        "the idle session stays claimable"
+    );
+    let live = fixture
+        .record(&scope)
+        .live
+        .expect("an idle switch keeps the record");
+    assert_eq!(live.session_id, sid);
+    assert_eq!(live.model.as_deref(), Some("model-b"));
+
+    let agent = pool.agents[0].take().unwrap();
+    let mut agent = run_turn(agent, &ctx, follow_up(&human, &scope, "next")).await;
+    assert_eq!(agent.state.sessions.get(&scope), Some(&sid));
+    assert_eq!(count(&fixture, "session/new"), 1);
+    assert_switched_before_next_prompt(&fixture, "session/set_config_option");
+    assert_eq!(switches(&log)[0]["value"], "model-b");
+    agent.acp.shutdown().await;
+}
+
+/// A departed record for `scope` whose desired model is `model`, picked live
+/// or taken from the configuration of the worker that created it.
+fn departed_with_model(
+    fixture: &Fixture,
+    scope: &SessionScope,
+    ctx: &PromptContext,
+    model: &str,
+    picked: bool,
+) {
+    let mut live = live_session(&fixture.store, ctx, "old-1");
+    live.model = Some(model.into());
+    live.model_overridden = picked;
+    live.departed = Some(Departure::IdleSleep);
+    fixture.store.claim(scope, &Expect::Missing, live).unwrap();
+}
+
+#[tokio::test]
+async fn resume_applies_the_recorded_pick_over_the_worker_model() {
+    // A cached catalog covers a resume answer that carries none.
+    for resume_models in ["1", "0"] {
+        let fixture = Fixture::new();
+        let human = Keys::generate();
+        let (root, scope) = opened_thread(&human, 62);
+        let (ctx, _relay) = quiet_ctx(&scope).await;
+        departed_with_model(&fixture, &scope, &ctx, "model-b", true);
+        let log = fixture.dir.path().join("switches.ndjson");
+        let mut agent = fixture
+            .agent(&[
+                ("RESUME_CAP", "1"),
+                ("MODELS", "config"),
+                ("RESUME_MODELS", resume_models),
+                ("SWITCHES", log.to_str().unwrap()),
+            ])
+            .await;
+        agent.desired_model = Some("model-a".into());
+        if resume_models == "0" {
+            agent.model_capabilities = Some(model_catalog("config"));
+        }
+        let mut agent = run_turn(agent, &ctx, batch(&scope, root)).await;
+        assert_eq!(agent.state.sessions[&scope], "old-1");
+        let applied = switches(&log);
+        assert_eq!(
+            applied.len(),
+            1,
+            "resume models {resume_models}: {applied:?}"
+        );
+        assert_eq!(applied[0]["sessionId"], "old-1");
+        assert_eq!(
+            applied[0]["value"], "model-b",
+            "a resume on another worker keeps the user's pick"
+        );
+        let live = fixture.record(&scope).live.unwrap();
+        assert_eq!(live.model.as_deref(), Some("model-b"));
+        assert!(live.model_overridden);
+        agent.acp.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn resume_applies_the_worker_model_over_a_configured_one() {
+    let fixture = Fixture::new();
+    let human = Keys::generate();
+    let (root, scope) = opened_thread(&human, 63);
+    let (ctx, _relay) = quiet_ctx(&scope).await;
+    departed_with_model(&fixture, &scope, &ctx, "model-b", false);
+    let log = fixture.dir.path().join("switches.ndjson");
+    let mut agent = fixture
+        .agent(&[
+            ("RESUME_CAP", "1"),
+            ("MODELS", "config"),
+            ("RESUME_MODELS", "1"),
+            ("SWITCHES", log.to_str().unwrap()),
+        ])
+        .await;
+    agent.desired_model = Some("model-a".into());
+    let mut agent = run_turn(agent, &ctx, batch(&scope, root)).await;
+    assert_eq!(agent.state.sessions[&scope], "old-1", "no ConfigChanged");
+    let applied = switches(&log);
+    assert_eq!(applied.len(), 1, "{applied:?}");
+    assert_eq!(applied[0]["value"], "model-a");
+    let live = fixture.record(&scope).live.unwrap();
+    assert_eq!(live.model.as_deref(), Some("model-a"));
+    assert!(!live.model_overridden);
+    agent.acp.shutdown().await;
+}
+
+#[tokio::test]
+async fn model_switch_on_an_adapter_without_models_discards_as_model_unsupported() {
+    let fixture = Fixture::new();
+    let human = Keys::generate();
+    let (root, scope) = opened_thread(&human, 64);
+    let (ctx, _relay) = quiet_ctx(&scope).await;
+    let mut agent = fixture.agent(SLOW_PROMPT).await;
+    let obs = crate::observer::ObserverHandle::in_process();
+    agent.acp.set_observer(Some(obs.clone()), 0);
+    let result = controlled_turn(&fixture, agent, &ctx, batch(&scope, root), pick("model-b")).await;
+    assert!(matches!(result.outcome, PromptOutcome::Cancelled));
+    assert!(!result.agent.state.sessions.contains_key(&scope));
+    let record = fixture.record(&scope);
+    assert_eq!(record.live, None);
+    assert_eq!(record.discarded_by, Some(DiscardCause::ModelUnsupported));
+
+    let mut agent = run_turn(result.agent, &ctx, follow_up(&human, &scope, "next")).await;
+    assert_eq!(count(&fixture, "session/new"), 2);
+    let results = frames(&obs, "control_result");
+    assert_eq!(results.len(), 1, "{results:?}");
+    assert_eq!(results[0]["status"], "unsupported_model");
+    assert_eq!(results[0]["requestId"], "pick-1");
+    agent.acp.shutdown().await;
+}

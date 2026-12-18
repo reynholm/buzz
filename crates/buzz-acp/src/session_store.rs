@@ -73,6 +73,9 @@ pub enum DiscardCause {
     ChannelRemoved,
     /// The kept session failed several turns in a row.
     RepeatedFailure,
+    /// The owner switched the model on an adapter that cannot switch the
+    /// model of a live session.
+    ModelUnsupported,
     /// Automatic transition not yet classified; removed once every caller
     /// names its cause.
     Unclassified,
@@ -170,7 +173,15 @@ pub struct LiveSession {
     pub adapter: String,
     pub session_id: String,
     pub cwd: String,
+    /// The model the scope's session should run: applied to the session
+    /// whenever it is resumed, and kept across model switches.
     pub model: Option<String>,
+    /// `model` was picked live by the owner rather than taken from the
+    /// configuration of the worker that wrote it, so a resume keeps it over
+    /// the resuming worker's configured model. Absent on records written
+    /// before the flag existed.
+    #[serde(default)]
+    pub model_overridden: bool,
     /// Harness process that owns the session.
     pub instance: Uuid,
     pub worker_index: usize,

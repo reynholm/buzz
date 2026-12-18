@@ -29,6 +29,7 @@ fn live(store: &SessionStore, session_id: &str) -> LiveSession {
         standing_context_sent: false,
         delivered_event_ids: Vec::new(),
         hydrated_thread_roots: Vec::new(),
+        model_overridden: false,
         initial_message_pending: false,
     }
 }

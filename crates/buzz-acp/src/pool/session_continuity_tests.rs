@@ -1,5 +1,5 @@
 use super::super::{
-    apply_completed_before_control_signal, control_discard_cause, run_prompt_task,
+    apply_completed_before_control_signal, run_prompt_task, AgentModelCapabilities,
     ChannelInfoResolver, ControlSignal, FlushBatch, PromptOutcome, PromptSource, RestClient,
 };
 use super::*;
@@ -11,11 +11,21 @@ use std::time::Duration;
 
 /// Fake ACP adapter. Logs every method to `$LOG`; `RESUME_CAP=1` advertises
 /// resume, `RESUME_ERROR=1` answers resume with -32002, `DELAY=<secs>` delays
-/// every session/new and session/resume answer.
+/// every session/new and session/resume answer. `MODELS=config|available`
+/// advertises models `model-a` and `model-b` in session/new (as a model
+/// configOption or as availableModels), `RESUME_MODELS=1` in session/resume
+/// too; `SWITCHES=<path>` logs the params of every model switch request.
 const ADAPTER: &str = r#"
 import json, os, subprocess, sys, time
 log = open(os.environ['LOG'], 'a', buffering=1)
 delay = float(os.environ.get('DELAY', '0'))
+def catalog():
+    kind = os.environ.get('MODELS')
+    if kind == 'config':
+        return {'configOptions': [{'configId': 'model', 'category': 'model', 'currentValue': 'model-a', 'options': [{'value': 'model-a'}, {'value': 'model-b'}]}]}
+    if kind == 'available':
+        return {'models': {'currentModelId': 'model-a', 'availableModels': [{'modelId': 'model-a'}, {'modelId': 'model-b'}]}}
+    return {}
 created = 0
 prompt_count = 0
 for line in sys.stdin:
@@ -46,7 +56,7 @@ for line in sys.stdin:
         created += 1
         if os.environ.get('NEW_ADVERTISE') == '1':
             print(json.dumps({'jsonrpc':'2.0','method':'session/update','params':{'sessionId':f'new-{created}','update':{'sessionUpdate':'available_commands_update','availableCommands':[{'name':'compact','description':'Compact'}]}}}),flush=True)
-        reply['result'] = {'sessionId': f'new-{created}'}
+        reply['result'] = {'sessionId': f'new-{created}', **catalog()}
     elif method == 'session/resume':
         if os.environ.get('COMPACT_STATUS'):
             print(json.dumps({'jsonrpc':'2.0','method':'session/update','params':{'sessionId':req['params']['sessionId'],'update':{'sessionUpdate':'available_commands_update','availableCommands':[{'name':'compact','description':'Compact'}]}}}),flush=True)
@@ -57,7 +67,7 @@ for line in sys.stdin:
         if os.environ.get('RESUME_ERROR') == '1':
             reply['error'] = {'code': -32002, 'message': 'Resource not found'}
         else:
-            reply['result'] = {}
+            reply['result'] = catalog() if os.environ.get('RESUME_MODELS') == '1' else {}
     elif method == 'session/prompt':
         time.sleep(float(os.environ.get('PROMPT_DELAY', '0')))
         if os.environ.get('CHECK_STARTED_ROOT'):
@@ -109,6 +119,9 @@ for line in sys.stdin:
         else:
             reply['result'] = {'stopReason': os.environ.get('STATUS_STOP','end_turn')}
     else:
+        if method in ('session/set_config_option', 'session/set_model') and os.environ.get('SWITCHES'):
+            with open(os.environ['SWITCHES'], 'a') as out:
+                out.write(json.dumps({'method': method, **req['params']}) + '\n')
         reply['result'] = {}
     print(json.dumps(reply), flush=True)
 "#;
@@ -222,6 +235,7 @@ fn live_session(store: &SessionStore, ctx: &PromptContext, sid: &str) -> LiveSes
         standing_context_sent: false,
         delivered_event_ids: Vec::new(),
         hydrated_thread_roots: Vec::new(),
+        model_overridden: false,
         initial_message_pending: false,
     }
 }
@@ -264,6 +278,7 @@ fn stored(live: impl FnOnce(&mut LiveSession)) -> LoadOutcome {
         standing_context_sent: false,
         delivered_event_ids: Vec::new(),
         hydrated_thread_roots: Vec::new(),
+        model_overridden: false,
         initial_message_pending: false,
     };
     live(&mut session);
@@ -354,15 +369,44 @@ fn decision_unfinished_claim_is_first_in_thread() {
 }
 
 #[test]
-fn decision_model_change_is_config_changed() {
-    assert_eq!(
-        new_reason(decide(
-            stored(|l| l.model = Some("other".into())),
-            me(ME),
-            false
-        )),
-        SessionReason::ConfigChanged
-    );
+fn decision_model_change_resumes_the_session() {
+    // The record's model is the desired model of the scope: a different one
+    // is applied to the resumed session instead of replacing the session.
+    for (stored_model, my_model) in [
+        (Some("model-a"), Some("model-b")),
+        (None, Some("model-b")),
+        (Some("model-a"), None),
+    ] {
+        let mut ctx = me(ME);
+        ctx.model = my_model.map(str::to_owned);
+        assert_eq!(
+            resume_reason(decide(
+                stored(|l| l.model = stored_model.map(str::to_owned)),
+                ctx,
+                false
+            )),
+            SessionReason::WorkerCrash,
+            "stored {stored_model:?}, mine {my_model:?}"
+        );
+    }
+}
+
+#[test]
+fn decision_adapter_or_cwd_change_is_config_changed() {
+    let changes: [fn(&mut LiveSession); 3] = [
+        |l| l.adapter = "other-acp".into(),
+        |l| l.cwd = "/other".into(),
+        |l| {
+            l.cwd = "/other".into();
+            l.model = Some("model-b".into());
+        },
+    ];
+    for change in changes {
+        assert_eq!(
+            new_reason(decide(stored(change), me(ME), false)),
+            SessionReason::ConfigChanged
+        );
+    }
 }
 
 #[test]
@@ -500,6 +544,7 @@ fn rotate_after_natural_completion_records_user_restart() {
     let (mut state, _) = owned_state(&fixture, &scope, "s-1");
     apply_completed_before_control_signal(
         &mut state,
+        None,
         &PromptSource::Channel(scope.clone()),
         &ControlSignal::Rotate,
     );
@@ -508,41 +553,87 @@ fn rotate_after_natural_completion_records_user_restart() {
     assert_eq!(record.discarded_by, Some(DiscardCause::UserRestart));
 }
 
-#[test]
-fn switch_model_after_natural_completion_stays_unclassified() {
-    let fixture = Fixture::new();
-    let scope = scope();
-    let (mut state, _) = owned_state(&fixture, &scope, "s-1");
-    apply_completed_before_control_signal(
-        &mut state,
-        &PromptSource::Channel(scope.clone()),
-        &ControlSignal::SwitchModel {
-            model_id: "m".into(),
-            request_id: None,
-        },
-    );
-    assert_eq!(
-        fixture.record(&scope).discarded_by,
-        Some(DiscardCause::Unclassified)
-    );
+/// A cached catalog offering `model-a` and `model-b`, either as a model
+/// configOption or as availableModels.
+fn model_catalog(kind: &str) -> AgentModelCapabilities {
+    let (config_options_raw, available_models_raw) = match kind {
+        "config" => (
+            vec![serde_json::json!({
+                "configId": "model",
+                "category": "model",
+                "currentValue": "model-a",
+                "options": [{"value": "model-a"}, {"value": "model-b"}],
+            })],
+            None,
+        ),
+        "available" => (
+            Vec::new(),
+            Some(serde_json::json!({
+                "currentModelId": "model-a",
+                "availableModels": [{"modelId": "model-a"}, {"modelId": "model-b"}],
+            })),
+        ),
+        _ => (Vec::new(), None),
+    };
+    AgentModelCapabilities {
+        config_options_raw,
+        available_models_raw,
+        thought_level_config_id: None,
+    }
+}
+
+fn switch_to(model: &str) -> ControlSignal {
+    ControlSignal::SwitchModel {
+        model_id: model.into(),
+        request_id: Some("pick-1".into()),
+    }
 }
 
 #[test]
-fn only_rotate_is_a_user_restart_cause() {
-    assert_eq!(
-        control_discard_cause(&ControlSignal::Rotate),
-        DiscardCause::UserRestart
-    );
-    for signal in [
-        ControlSignal::Cancel,
-        ControlSignal::Steer,
-        ControlSignal::Interrupt,
-        ControlSignal::SwitchModel {
-            model_id: "m".into(),
-            request_id: None,
-        },
-    ] {
-        assert_eq!(control_discard_cause(&signal), DiscardCause::Unclassified);
+fn switch_model_after_natural_completion_keeps_the_session() {
+    for kind in ["config", "available"] {
+        let fixture = Fixture::new();
+        let scope = scope();
+        let (mut state, lease) = owned_state(&fixture, &scope, "s-1");
+        apply_completed_before_control_signal(
+            &mut state,
+            Some(&model_catalog(kind)),
+            &PromptSource::Channel(scope.clone()),
+            &switch_to("model-b"),
+        );
+        assert_eq!(
+            state.sessions.get(&scope).map(String::as_str),
+            Some("s-1"),
+            "{kind}"
+        );
+        let live = fixture.record(&scope).live.expect("the session is kept");
+        assert_eq!(live.session_id, "s-1");
+        assert_eq!(live.lease, lease);
+        assert_eq!(live.model.as_deref(), Some("model-b"), "{kind}");
+        assert!(live.model_overridden, "{kind}");
+        let pending = &state.pending_model_switches[&scope];
+        assert_eq!(pending.model_id, "model-b");
+        assert_eq!(pending.request_id.as_deref(), Some("pick-1"));
+    }
+}
+
+#[test]
+fn switch_model_without_a_model_catalog_discards_as_model_unsupported() {
+    for caps in [None, Some(model_catalog("none"))] {
+        let fixture = Fixture::new();
+        let scope = scope();
+        let (mut state, _) = owned_state(&fixture, &scope, "s-1");
+        apply_completed_before_control_signal(
+            &mut state,
+            caps.as_ref(),
+            &PromptSource::Channel(scope.clone()),
+            &switch_to("model-b"),
+        );
+        assert!(!state.sessions.contains_key(&scope));
+        assert!(!state.pending_model_switches.contains_key(&scope));
+        let record = fixture.record(&scope);
+        assert_eq!(record.live, None);
+        assert_eq!(record.discarded_by, Some(DiscardCause::ModelUnsupported));
     }
 }
 
