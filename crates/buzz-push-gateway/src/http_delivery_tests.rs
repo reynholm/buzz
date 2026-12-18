@@ -10,7 +10,7 @@ use crate::{
     app_attest::AppAttestVerifier,
     authority::{
         AuthorityError, AuthorityStore, Challenge, Delegation, DeliveryDisposition, DeliveryPermit,
-        Installation, MemoryAuthorityStore, NewInstallation,
+        Installation, MemoryAuthorityStore, NewInstallation, Platform,
     },
     grant::{GrantKey, GrantKeyring},
     http::ApplicationRuntime,
@@ -72,6 +72,7 @@ async fn fixture_with_store(
     authority
         .create_installation(
             NewInstallation {
+                platform: Platform::Ios,
                 id: installation_id,
                 app_attest_key_id: vec![3; 32],
                 app_attest_public_key: vec![4; 65],
@@ -124,11 +125,15 @@ async fn fixture_with_store(
                 .unwrap(),
             ),
             transport,
+            android: None,
         }),
         max_grant_lifetime_seconds: 600,
         max_installation_lifetime_seconds: 600,
         endpoint_quota_window_seconds: 60,
         endpoint_quota_max_deliveries: 10,
+        signed_calls: Arc::new(crate::signed_call_limiter::SignedCallLimiter::new(
+            60, 1_000,
+        )),
         now,
         accepting: Arc::new(AtomicBool::new(true)),
     });
@@ -633,6 +638,17 @@ impl AuthorityStore for FailingFinishStore {
         now: i64,
     ) -> Result<(), AuthorityError> {
         self.0.create_installation(installation, now).await
+    }
+    async fn enroll_installation(
+        &self,
+        challenge_id: Uuid,
+        challenge: [u8; 32],
+        installation: NewInstallation,
+        now: i64,
+    ) -> Result<Installation, AuthorityError> {
+        self.0
+            .enroll_installation(challenge_id, challenge, installation, now)
+            .await
     }
     async fn matching_installation(
         &self,

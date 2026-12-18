@@ -1106,6 +1106,14 @@ mod postgres_tests {
             .sql
             .as_str()
             .contains("VALIDATE CONSTRAINT workflow_runs_cause_pubkey_check"));
+        let platform_migration = migrations
+            .iter()
+            .find(|migration| migration.version == 20261218202545)
+            .expect("Android installation platform migration");
+        assert!(platform_migration
+            .sql
+            .as_str()
+            .contains("ADD COLUMN platform TEXT NOT NULL DEFAULT 'ios'"));
         for (index, migration) in migrations.iter().take(91).enumerate() {
             assert_eq!(migration.version, (index + 1) as i64);
         }
@@ -3345,6 +3353,7 @@ mod postgres_tests {
             "entity_deletion_stage_history",
             "user_deletion_fences",
             "workflow_runs",
+            "push_gateway_installations",
         ] {
             assert_eq!(
                 columns(&desired, table).await,

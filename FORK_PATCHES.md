@@ -15720,3 +15720,211 @@ Keep deletion custody and concurrency guards compatible with the fork SQL histor
 New module: `false`.
 
 - Verify: `cargo test -p buzz-db`
+
+## `crates/buzz-push-gateway/migrations/20261218202545_push_gateway_installation_platform.sql`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/src/android_attestation.rs`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/src/android_attestation/google_roots.pem`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/src/android_attestation/key_attestation.rs`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/src/android_attestation/key_attestation_tests.rs`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/src/android_attestation/key_description.rs`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/src/android_attestation/revocation.rs`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/src/aws_credentials.rs`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/src/aws_sigv4.rs`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/src/config.rs`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/src/fcm.rs`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/src/fcm_federation.rs`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/src/fcm_federation_tests.rs`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/src/http_android_tests.rs`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/src/lib.rs`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/src/main.rs`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/src/model.rs`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/src/postgres/bootstrap_tests.rs`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/src/signed_call_limiter.rs`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/tests/vectors/app_attest_transcripts.json`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `deploy/charts/buzz-push-gateway/templates/deployment.yaml`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `deploy/charts/buzz-push-gateway/tests/runtime-options.sh`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `deploy/charts/buzz-push-gateway/values.schema.json`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `deploy/charts/buzz-push-gateway/values.yaml`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `migrations/20261218202545_push_gateway_installation_platform.sql`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `schema/tables/public/push_gateway_installations.sql`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-push-gateway`

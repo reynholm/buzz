@@ -47,11 +47,15 @@ fn gateway(authority: Arc<dyn AuthorityStore>, now: fn() -> i64) -> Router {
         application: Arc::new(ApplicationRuntime {
             app_attest: Arc::new(AppAttestVerifier::with_test_root(APP_ID)),
             transport: Arc::new(NoTransport),
+            android: None,
         }),
         max_grant_lifetime_seconds: 600,
         max_installation_lifetime_seconds: 400 * DAY,
         endpoint_quota_window_seconds: 60,
         endpoint_quota_max_deliveries: 10,
+        signed_calls: Arc::new(crate::signed_call_limiter::SignedCallLimiter::new(
+            60, 1_000,
+        )),
         now,
         accepting: Arc::new(AtomicBool::new(true)),
     });

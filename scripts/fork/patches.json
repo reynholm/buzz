@@ -22293,6 +22293,266 @@
       "verification_commands": [
         "cargo test -p buzz-db"
       ]
+    },
+    {
+      "path": "crates/buzz-push-gateway/migrations/20261218202545_push_gateway_installation_platform.sql",
+      "responsibility": "Keep Android platform routing and existing iOS push authority compatible during rollout",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-push-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-push-gateway/src/android_attestation.rs",
+      "responsibility": "Keep Android platform routing and existing iOS push authority compatible during rollout",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-push-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-push-gateway/src/android_attestation/google_roots.pem",
+      "responsibility": "Keep Android platform routing and existing iOS push authority compatible during rollout",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-push-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-push-gateway/src/android_attestation/key_attestation.rs",
+      "responsibility": "Keep Android platform routing and existing iOS push authority compatible during rollout",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-push-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-push-gateway/src/android_attestation/key_attestation_tests.rs",
+      "responsibility": "Keep Android platform routing and existing iOS push authority compatible during rollout",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-push-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-push-gateway/src/android_attestation/key_description.rs",
+      "responsibility": "Keep Android platform routing and existing iOS push authority compatible during rollout",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-push-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-push-gateway/src/android_attestation/revocation.rs",
+      "responsibility": "Keep Android platform routing and existing iOS push authority compatible during rollout",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-push-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-push-gateway/src/aws_credentials.rs",
+      "responsibility": "Keep Android platform routing and existing iOS push authority compatible during rollout",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-push-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-push-gateway/src/aws_sigv4.rs",
+      "responsibility": "Keep Android platform routing and existing iOS push authority compatible during rollout",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-push-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-push-gateway/src/config.rs",
+      "responsibility": "Keep Android platform routing and existing iOS push authority compatible during rollout",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-push-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-push-gateway/src/fcm.rs",
+      "responsibility": "Keep Android platform routing and existing iOS push authority compatible during rollout",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-push-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-push-gateway/src/fcm_federation.rs",
+      "responsibility": "Keep Android platform routing and existing iOS push authority compatible during rollout",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-push-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-push-gateway/src/fcm_federation_tests.rs",
+      "responsibility": "Keep Android platform routing and existing iOS push authority compatible during rollout",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-push-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-push-gateway/src/http_android_tests.rs",
+      "responsibility": "Keep Android platform routing and existing iOS push authority compatible during rollout",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-push-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-push-gateway/src/lib.rs",
+      "responsibility": "Keep Android platform routing and existing iOS push authority compatible during rollout",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-push-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-push-gateway/src/main.rs",
+      "responsibility": "Keep Android platform routing and existing iOS push authority compatible during rollout",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-push-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-push-gateway/src/model.rs",
+      "responsibility": "Keep Android platform routing and existing iOS push authority compatible during rollout",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-push-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-push-gateway/src/postgres/bootstrap_tests.rs",
+      "responsibility": "Keep Android platform routing and existing iOS push authority compatible during rollout",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-push-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-push-gateway/src/signed_call_limiter.rs",
+      "responsibility": "Keep Android platform routing and existing iOS push authority compatible during rollout",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-push-gateway"
+      ]
+    },
+    {
+      "path": "crates/buzz-push-gateway/tests/vectors/app_attest_transcripts.json",
+      "responsibility": "Keep Android platform routing and existing iOS push authority compatible during rollout",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-push-gateway"
+      ]
+    },
+    {
+      "path": "deploy/charts/buzz-push-gateway/templates/deployment.yaml",
+      "responsibility": "Keep Android platform routing and existing iOS push authority compatible during rollout",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-push-gateway"
+      ]
+    },
+    {
+      "path": "deploy/charts/buzz-push-gateway/tests/runtime-options.sh",
+      "responsibility": "Keep Android platform routing and existing iOS push authority compatible during rollout",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-push-gateway"
+      ]
+    },
+    {
+      "path": "deploy/charts/buzz-push-gateway/values.schema.json",
+      "responsibility": "Keep Android platform routing and existing iOS push authority compatible during rollout",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-push-gateway"
+      ]
+    },
+    {
+      "path": "deploy/charts/buzz-push-gateway/values.yaml",
+      "responsibility": "Keep Android platform routing and existing iOS push authority compatible during rollout",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-push-gateway"
+      ]
+    },
+    {
+      "path": "migrations/20261218202545_push_gateway_installation_platform.sql",
+      "responsibility": "Keep Android platform routing and existing iOS push authority compatible during rollout",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-push-gateway"
+      ]
+    },
+    {
+      "path": "schema/tables/public/push_gateway_installations.sql",
+      "responsibility": "Keep Android platform routing and existing iOS push authority compatible during rollout",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-push-gateway"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"
