@@ -16264,3 +16264,12 @@ Keep private media authorization and deployment lifecycle handling consistent
 New module: `false`.
 
 - Verify: `cargo test -p buzz-db -p buzz-media -p buzz-relay`
+
+## `crates/buzz-media/Cargo.toml`
+
+Preserve S3 credential and streaming compatibility in both Rust workspaces
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-media`
+- Verify: `cargo deny check`

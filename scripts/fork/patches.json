@@ -22973,6 +22973,17 @@
       "verification_commands": [
         "cargo test -p buzz-db -p buzz-media -p buzz-relay"
       ]
+    },
+    {
+      "path": "crates/buzz-media/Cargo.toml",
+      "responsibility": "Preserve S3 credential and streaming compatibility in both Rust workspaces",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-media",
+        "cargo deny check"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

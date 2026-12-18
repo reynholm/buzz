@@ -209,11 +209,7 @@ async fn shadow_read_evaluates_in_background_within_its_bound() {
     });
     let state = fixture(&endpoint, super::media_access::MediaReadMode::Shadow).await;
     let host = format!("shadow-media-{}.example", Uuid::new_v4());
-    state
-        .db
-        .ensure_configured_community(&host)
-        .await
-        .unwrap();
+    state.db.ensure_configured_community(&host).await.unwrap();
     let tenant = crate::tenant::bind_community(&state.db, &host)
         .await
         .unwrap();

@@ -71,6 +71,12 @@ media access through the ordinary media endpoint.
 
 ## Rollout and recovery
 
+The S3 client returns ordinary missing-object responses without retrying
+them. Streaming keeps the response-header deadline while allowing the
+client to download the body at its own pace. The released AWS credential
+provider supports EKS Pod Identity, including credentials supplied through
+the projected token file.
+
 1. Before any pod enters shadow, [build and verify the edit-target index](private-media-index-deployment.md).
    Small databases may auto-migrate through 0087: a missing index builds
    within a one-second lock and five-second statement budget, even with data.
