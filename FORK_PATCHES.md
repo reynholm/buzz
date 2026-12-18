@@ -16433,3 +16433,43 @@ Describe owner-authorized cancellation of a single agent thread and its outcomes
 New module: `false`.
 
 - Verify: `cargo test -p buzz-acp`
+
+## `crates/buzz-db/src/store/pins.rs`
+
+Apply pins, replies to duplicate commands, and message removals in the owning transaction
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-core -p buzz-db -p buzz-relay -p buzz-test-client`
+
+## `crates/buzz-db/src/store/pins/postgres_tests.rs`
+
+Verify concurrent pin changes, event removal, and the latest live pin list
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-core -p buzz-db -p buzz-relay -p buzz-test-client`
+
+## `crates/buzz-relay/src/handlers/pins.rs`
+
+Process pin commands through the normal relay authorization and visibility rules
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-core -p buzz-db -p buzz-relay -p buzz-test-client`
+
+## `crates/buzz-relay/src/handlers/pins_postgres_tests.rs`
+
+Verify pin authorization and publication with PostgreSQL
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-core -p buzz-db -p buzz-relay -p buzz-test-client`
+
+## `crates/buzz-test-client/tests/e2e_channel_pins.rs`
+
+Exercise the pin protocol end to end on a running relay
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-core -p buzz-db -p buzz-relay -p buzz-test-client`

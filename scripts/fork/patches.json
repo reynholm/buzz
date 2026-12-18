@@ -23184,6 +23184,56 @@
       "verification_commands": [
         "cargo test -p buzz-acp"
       ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/pins.rs",
+      "responsibility": "Apply pins, replies to duplicate commands, and message removals in the owning transaction",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-core -p buzz-db -p buzz-relay -p buzz-test-client"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/pins/postgres_tests.rs",
+      "responsibility": "Verify concurrent pin changes, event removal, and the latest live pin list",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-core -p buzz-db -p buzz-relay -p buzz-test-client"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/handlers/pins.rs",
+      "responsibility": "Process pin commands through the normal relay authorization and visibility rules",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-core -p buzz-db -p buzz-relay -p buzz-test-client"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/handlers/pins_postgres_tests.rs",
+      "responsibility": "Verify pin authorization and publication with PostgreSQL",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-core -p buzz-db -p buzz-relay -p buzz-test-client"
+      ]
+    },
+    {
+      "path": "crates/buzz-test-client/tests/e2e_channel_pins.rs",
+      "responsibility": "Exercise the pin protocol end to end on a running relay",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-core -p buzz-db -p buzz-relay -p buzz-test-client"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"
