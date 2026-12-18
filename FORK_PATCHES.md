@@ -16112,3 +16112,43 @@ Grow direct chats under membership locks while retaining the legacy add and visi
 New module: `false`.
 
 - Verify: `cargo test -p buzz-db -p buzz-sdk -p buzz-relay`
+
+## `crates/buzz-db/src/store/push/delivery_postgres_tests.rs`
+
+Keep listed-channel notifications and message-edit admission compatible with the fork
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay -p buzz-test-client`
+
+## `crates/buzz-relay/src/api/bridge/thread_window/postgres_tests/review_postgres_tests.rs`
+
+Keep listed-channel notifications and message-edit admission compatible with the fork
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay -p buzz-test-client`
+
+## `crates/buzz-relay/src/push_runtime/delivery_postgres_tests.rs`
+
+Keep listed-channel notifications and message-edit admission compatible with the fork
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay -p buzz-test-client`
+
+## `crates/buzz-test-client/tests/e2e_human_edit_agent_content.rs`
+
+Keep listed-channel notifications and message-edit admission compatible with the fork
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay -p buzz-test-client`
+
+## `docs/buzz-push.md`
+
+Keep listed-channel notifications and message-edit admission compatible with the fork
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay -p buzz-test-client`

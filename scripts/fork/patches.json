@@ -22783,6 +22783,56 @@
       "verification_commands": [
         "cargo test -p buzz-db -p buzz-sdk -p buzz-relay"
       ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/push/delivery_postgres_tests.rs",
+      "responsibility": "Keep listed-channel notifications and message-edit admission compatible with the fork",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-db -p buzz-relay -p buzz-test-client"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/api/bridge/thread_window/postgres_tests/review_postgres_tests.rs",
+      "responsibility": "Keep listed-channel notifications and message-edit admission compatible with the fork",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-db -p buzz-relay -p buzz-test-client"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/push_runtime/delivery_postgres_tests.rs",
+      "responsibility": "Keep listed-channel notifications and message-edit admission compatible with the fork",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-db -p buzz-relay -p buzz-test-client"
+      ]
+    },
+    {
+      "path": "crates/buzz-test-client/tests/e2e_human_edit_agent_content.rs",
+      "responsibility": "Keep listed-channel notifications and message-edit admission compatible with the fork",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-db -p buzz-relay -p buzz-test-client"
+      ]
+    },
+    {
+      "path": "docs/buzz-push.md",
+      "responsibility": "Keep listed-channel notifications and message-edit admission compatible with the fork",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-db -p buzz-relay -p buzz-test-client"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"
