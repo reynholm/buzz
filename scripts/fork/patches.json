@@ -22223,6 +22223,66 @@
       "verification_commands": [
         "cargo test -p buzz-db -p buzz-relay"
       ]
+    },
+    {
+      "path": ".github/workflows/desktop-release-cache-proof.yml",
+      "responsibility": "Keep the fork release and canary workflows on the checked-in Hermit environment",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "actionlint"
+      ]
+    },
+    {
+      "path": ".github/workflows/linux-canary.yml",
+      "responsibility": "Keep the fork release and canary workflows on the checked-in Hermit environment",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "actionlint"
+      ]
+    },
+    {
+      "path": ".github/workflows/macos-intel-canary.yml",
+      "responsibility": "Keep the fork release and canary workflows on the checked-in Hermit environment",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "actionlint"
+      ]
+    },
+    {
+      "path": ".github/workflows/push-gateway-helm-chart.yml",
+      "responsibility": "Keep the fork release and canary workflows on the checked-in Hermit environment",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "actionlint"
+      ]
+    },
+    {
+      "path": ".github/workflows/release.yml",
+      "responsibility": "Keep the fork release and canary workflows on the checked-in Hermit environment",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "actionlint"
+      ]
+    },
+    {
+      "path": ".github/workflows/signed-macos-canary.yml",
+      "responsibility": "Keep the fork release and canary workflows on the checked-in Hermit environment",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "actionlint"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

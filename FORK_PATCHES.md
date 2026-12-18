@@ -15664,3 +15664,51 @@ Maintain compatibility of invite and artifact API reads across client upgrades
 New module: `false`.
 
 - Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `.github/workflows/desktop-release-cache-proof.yml`
+
+Keep the fork release and canary workflows on the checked-in Hermit environment
+
+New module: `false`.
+
+- Verify: `actionlint`
+
+## `.github/workflows/linux-canary.yml`
+
+Keep the fork release and canary workflows on the checked-in Hermit environment
+
+New module: `false`.
+
+- Verify: `actionlint`
+
+## `.github/workflows/macos-intel-canary.yml`
+
+Keep the fork release and canary workflows on the checked-in Hermit environment
+
+New module: `false`.
+
+- Verify: `actionlint`
+
+## `.github/workflows/push-gateway-helm-chart.yml`
+
+Keep the fork release and canary workflows on the checked-in Hermit environment
+
+New module: `false`.
+
+- Verify: `actionlint`
+
+## `.github/workflows/release.yml`
+
+Keep the fork release and canary workflows on the checked-in Hermit environment
+
+New module: `false`.
+
+- Verify: `actionlint`
+
+## `.github/workflows/signed-macos-canary.yml`
+
+Keep the fork release and canary workflows on the checked-in Hermit environment
+
+New module: `false`.
+
+- Verify: `actionlint`
