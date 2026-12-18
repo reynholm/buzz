@@ -24624,6 +24624,1286 @@
       "verification_commands": [
         "just ci"
       ]
+    },
+    {
+      "path": "crates/buzz-admin/src/user_deletions.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-admin/tests/postgres_account_output.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-admin/tests/postgres_user_account_batches.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-admin/tests/postgres_user_inventory.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-admin/tests/user_inventory_support/mod.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/admin_moderation.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/deletion/media_uploads.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/entity_deletion/approvals.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/entity_deletion/leases.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/entity_deletion/mod.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/entity_deletion/observations.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/entity_deletion/owned_communities.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/entity_deletion/requests.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/entity_deletion/stages.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/entity_deletion/stages_postgres_tests.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/relay_operators.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/account_batches/community_memberships.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/account_batches/community_memberships_postgres_tests.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/account_batches/fixture.sql",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/account_batches/memberships.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/account_batches/memberships_postgres_tests.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/account_batches/mod.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/account_batches/operations.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/account_batches/ownership.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/account_batches/ownership_postgres_tests.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/account_batches/postgres_tests.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/account_batches/postgres_tests/expansion_postgres_tests.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/account_batches/postgres_tests/failures.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/account_batches/postgres_tests/stage.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/account_batches/scope.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/agent_ownership.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/agent_ownership_postgres_tests.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/community_owners.sql",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/content_batches/account.sql",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/content_batches/agents_postgres_tests.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/content_batches/authored.sql",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/content_batches/copies_postgres_tests.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/content_batches/execute.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/content_batches/grouped.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/content_batches/legacy_replies.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/content_batches/mod.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/content_batches/owned.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/content_batches/ownership.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/content_batches/postgres_tests.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/content_batches/private_state_postgres_tests.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/content_batches/recheck.sql",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/content_batches/retention.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/content_batches/retention.sql",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/content_batches/rows.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/content_batches/safety_postgres_tests.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/content_batches/schedule_postgres_tests.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/content_batches/scrub_postgres_tests.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/content_batches/workflow_postgres_tests.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/content_batches/workflows.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/discovery.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/discovery_postgres_tests.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/inventory.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/inventory_postgres_tests.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/media.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/media_ownership_postgres_tests.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/media_query_plan_postgres_tests.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/mod.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/profile_batches/events.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/profile_batches/mod.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/profile_batches/ownership.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/profile_batches/plan.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/profile_batches/postgres_tests.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/profile_batches/rows.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/requests.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion_fences_postgres_tests.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-deletion/Cargo.toml",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-deletion/src/user.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-deletion/src/user/account_batches.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-deletion/src/user/account_worker_postgres_tests.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-deletion/src/user/content_batches.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-deletion/src/user/delete_account.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-deletion/src/user/gate.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-deletion/src/user/gate/transport.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-deletion/src/user/gate_postgres_tests.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-deletion/src/user/handlers.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-deletion/src/user/inventory.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-deletion/src/user/media.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-deletion/src/user/media/tests/capacity.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-deletion/src/user/media/tests/claim_versions.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-deletion/src/user/media/tests/indexed.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-deletion/src/user/media/tests/ownership.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-deletion/src/user/media/tests/s3.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-deletion/src/user/media_indexed.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-deletion/src/user/media_inventory.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-deletion/src/user/media_inventory_tests.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-deletion/src/user/media_report.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-deletion/src/user/media_storage_scan.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-deletion/src/user/owned_community.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-deletion/src/user/profile_batches.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-deletion/src/user/row_ids.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-deletion/src/user/simulation/handlers.rs",
+      "responsibility": "Retain original synthetic user workflows alongside explicit account cleanup.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-deletion/src/user/simulation/mod.rs",
+      "responsibility": "Retain original synthetic user workflows alongside explicit account cleanup.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-deletion/src/user/simulation/transition.rs",
+      "responsibility": "Retain original synthetic user workflows alongside explicit account cleanup.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-deletion/src/user/simulation/workflow.rs",
+      "responsibility": "Retain original synthetic user workflows alongside explicit account cleanup.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-deletion/src/user/summary.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-deletion/src/user/transition.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-deletion/src/user/transition_postgres_tests.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-deletion/src/user/wait_for_draining.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-deletion/src/user/wait_for_draining_postgres_tests.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-deletion/src/user/worker.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-deletion/src/user/worker_postgres_tests.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-deletion/src/user/worker_postgres_tests/agent_owners.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-deletion/src/user/worker_postgres_tests/fixture.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-deletion/src/user/worker_postgres_tests/media_retry.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-deletion/src/user/worker_postgres_tests/owned_review.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-deletion/src/user/workflow.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-media/src/storage_checked_delete.rs",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "docs/operator-user-account-cleanup.md",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "docs/operator-user-account-retention.md",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "docs/operator-user-deletion-intake.md",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "docs/operator-user-deletion-inventory.md",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "docs/operator-user-deletion-preview.md",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "docs/operator-user-deletion.md",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "docs/profile-cleanup.md",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "docs/user-deletion-owned-community-handlers.md",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "docs/user-media-upload-draining.md",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "migrations/20261218234012_media_evidence_indexes.sql",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "migrations/20261218234014_entity_deletion_submitted_stage.sql",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "migrations/20261218234015_media_upload_lease_attribution.sql",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "schema/tables/public/audit_log.sql",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "schema/tables/public/community_serving_write_leases.sql",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "schema/tables/public/entity_deletion_stage_history.sql",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "schema/tables/public/media_uploaders.sql",
+      "responsibility": "Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

@@ -2673,9 +2673,27 @@ mod postgres_tests {
                 .tables
                 .get(table)
                 .unwrap_or_else(|| panic!("schema.sql is missing deletion table {table}"));
+            // The additive upload migration adds attribution. Compare the original surface here;
+            // live admin_schema_parity checks all new columns and constraints.
+            let original_schema = if table == "community_serving_write_leases" {
+                let open = in_schema.find('(').expect("table body");
+                let close = find_matching_paren(in_schema, open).expect("table body end");
+                let elements: Vec<_> = split_top_level_csv(&in_schema[open + 1..close])
+                    .into_iter()
+                    .filter(|element| !element.starts_with("actor_pubkey "))
+                    .collect();
+                format!(
+                    "{}( {} ){}",
+                    &in_schema[..open],
+                    elements.join(", "),
+                    &in_schema[close + 1..]
+                )
+            } else {
+                in_schema.clone()
+            };
             if table != "community_deletion_requests" && table != "community_deletion_approvals" {
                 assert_eq!(
-                    in_schema, definition,
+                    &original_schema, definition,
                     "schema.sql definition of {table} drifted from migration 0029"
                 );
             }
@@ -3339,6 +3357,7 @@ mod postgres_tests {
             .expect("apply migrations for schema parity");
 
         for table in [
+            "community_serving_write_leases",
             "media_uploaders",
             "media_publications",
             "relay_members",
@@ -3421,6 +3440,7 @@ mod postgres_tests {
             "media_publications",
             "communities",
             "community_auth_upgrades",
+            "community_serving_write_leases",
             "entity_deletion_requests",
             "entity_deletion_stage_history",
             "user_deletion_fences",
@@ -4333,6 +4353,42 @@ mod postgres_tests {
             .execute(&pool)
             .await
             .expect("drop late-table fixtures");
+    }
+
+    #[tokio::test]
+    #[ignore = "requires Postgres"]
+    async fn upload_drain_observes_a_legacy_ticket_after_migration() {
+        let pool = connect_test_pool().await;
+        reset_public_schema(&pool).await;
+        run_migrations_through(&pool, 91).await.unwrap();
+        let store = crate::deletion::DeletionStore::new(pool.clone());
+        let community_id = uuid::Uuid::new_v4();
+        sqlx::query("INSERT INTO communities (id, host) VALUES ($1, $2)")
+            .bind(community_id)
+            .bind("upload-drain.example.org")
+            .execute(&pool)
+            .await
+            .unwrap();
+        store
+            .acquire_serving_write_lease(
+                buzz_core::CommunityId::from_uuid(community_id),
+                "media_upload",
+                "legacy-upload",
+                std::time::Duration::from_secs(120),
+            )
+            .await
+            .unwrap();
+        run_migrations(&pool).await.unwrap();
+        let key = nostr::Keys::generate().public_key();
+        let (activity, truncated) = store
+            .user_media_upload_activity(&key.to_hex())
+            .await
+            .unwrap();
+        assert!(!truncated);
+        assert_eq!(activity.len(), 1);
+        assert_eq!(activity[0].community_id, community_id);
+        assert_eq!(activity[0].active, 0);
+        assert_eq!(activity[0].unattributed, 1);
     }
 
     /// Verify migration 0044 applies cleanly against a DB that has rows in

@@ -17585,3 +17585,1027 @@ Port per-community membership policy through the existing serving and admission 
 New module: `false`.
 
 - Verify: `just ci`
+
+## `crates/buzz-admin/src/user_deletions.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-admin/tests/postgres_account_output.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-admin/tests/postgres_user_account_batches.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-admin/tests/postgres_user_inventory.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-admin/tests/user_inventory_support/mod.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/admin_moderation.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/deletion/media_uploads.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/entity_deletion/approvals.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/entity_deletion/leases.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/entity_deletion/mod.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/entity_deletion/observations.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/entity_deletion/owned_communities.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/entity_deletion/requests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/entity_deletion/stages.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/entity_deletion/stages_postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/relay_operators.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/account_batches/community_memberships.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/account_batches/community_memberships_postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/account_batches/fixture.sql`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/account_batches/memberships.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/account_batches/memberships_postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/account_batches/mod.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/account_batches/operations.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/account_batches/ownership.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/account_batches/ownership_postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/account_batches/postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/account_batches/postgres_tests/expansion_postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/account_batches/postgres_tests/failures.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/account_batches/postgres_tests/stage.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/account_batches/scope.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/agent_ownership.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/agent_ownership_postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/community_owners.sql`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/account.sql`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/agents_postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/authored.sql`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/copies_postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/execute.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/grouped.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/legacy_replies.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/mod.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/owned.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/ownership.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/private_state_postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/recheck.sql`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/retention.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/retention.sql`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/rows.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/safety_postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/schedule_postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/scrub_postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/workflow_postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/workflows.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/discovery.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/discovery_postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/inventory.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/inventory_postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/media.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/media_ownership_postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/media_query_plan_postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/mod.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/profile_batches/events.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/profile_batches/mod.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/profile_batches/ownership.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/profile_batches/plan.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/profile_batches/postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/profile_batches/rows.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/requests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion_fences_postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/Cargo.toml`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/account_batches.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/account_worker_postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/content_batches.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/delete_account.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/gate.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/gate/transport.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/gate_postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/handlers.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/inventory.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/media.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/media/tests/capacity.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/media/tests/claim_versions.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/media/tests/indexed.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/media/tests/ownership.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/media/tests/s3.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/media_indexed.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/media_inventory.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/media_inventory_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/media_report.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/media_storage_scan.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/owned_community.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/profile_batches.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/row_ids.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/simulation/handlers.rs`
+
+Retain original synthetic user workflows alongside explicit account cleanup.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/simulation/mod.rs`
+
+Retain original synthetic user workflows alongside explicit account cleanup.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/simulation/transition.rs`
+
+Retain original synthetic user workflows alongside explicit account cleanup.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/simulation/workflow.rs`
+
+Retain original synthetic user workflows alongside explicit account cleanup.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/summary.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/transition.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/transition_postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/wait_for_draining.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/wait_for_draining_postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/worker.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/worker_postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/worker_postgres_tests/agent_owners.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/worker_postgres_tests/fixture.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/worker_postgres_tests/media_retry.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/worker_postgres_tests/owned_review.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/workflow.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-media/src/storage_checked_delete.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `docs/operator-user-account-cleanup.md`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `docs/operator-user-account-retention.md`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `docs/operator-user-deletion-intake.md`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `docs/operator-user-deletion-inventory.md`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `docs/operator-user-deletion-preview.md`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `docs/operator-user-deletion.md`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `docs/profile-cleanup.md`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `docs/user-deletion-owned-community-handlers.md`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `docs/user-media-upload-draining.md`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `migrations/20261218234012_media_evidence_indexes.sql`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `migrations/20261218234014_entity_deletion_submitted_stage.sql`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `migrations/20261218234015_media_upload_lease_attribution.sql`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `schema/tables/public/audit_log.sql`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `schema/tables/public/community_serving_write_leases.sql`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `schema/tables/public/entity_deletion_stage_history.sql`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `schema/tables/public/media_uploaders.sql`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`

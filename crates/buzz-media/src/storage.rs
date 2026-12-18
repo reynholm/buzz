@@ -191,11 +191,23 @@ fn parse_list_version_entry(
 fn parse_object_versions_page(xml: &[u8]) -> Result<ObjectVersionsPage, MediaError> {
     let mut reader = Reader::from_reader(xml);
     reader.config_mut().trim_text(true);
+    let root = loop {
+        match reader.read_event().map_err(xml_error)? {
+            Event::Start(root)
+                if local_name(root.local_name().as_ref()) == b"ListVersionsResult" =>
+            {
+                break root
+            }
+            Event::Decl(_) | Event::Comment(_) | Event::PI(_) => {}
+            _ => return Err(xml_error("expected ListVersionsResult from S3")),
+        }
+    };
+    let root_end = root.to_end();
     let mut entries = Vec::new();
     let mut null_version_etags = HashMap::new();
     let mut next_key_marker = None;
     let mut next_version_id_marker = None;
-    let mut is_truncated = false;
+    let mut is_truncated = None;
 
     loop {
         match reader.read_event().map_err(xml_error)? {
@@ -214,7 +226,14 @@ fn parse_object_versions_page(xml: &[u8]) -> Result<ObjectVersionsPage, MediaErr
                 )?),
                 b"IsTruncated" => {
                     let value = read_element_text(&mut reader, &start)?;
-                    is_truncated = value.eq_ignore_ascii_case("true");
+                    if is_truncated.is_some() {
+                        return Err(xml_error("duplicate IsTruncated in ListVersionsResult"));
+                    }
+                    is_truncated = match value.to_ascii_lowercase().as_str() {
+                        "true" => Some(true),
+                        "false" => Some(false),
+                        _ => return Err(xml_error("invalid IsTruncated in ListVersionsResult")),
+                    };
                 }
                 b"NextKeyMarker" => {
                     next_key_marker = Some(read_element_text(&mut reader, &start)?);
@@ -222,7 +241,9 @@ fn parse_object_versions_page(xml: &[u8]) -> Result<ObjectVersionsPage, MediaErr
                 b"NextVersionIdMarker" => {
                     next_version_id_marker = Some(read_element_text(&mut reader, &start)?);
                 }
-                b"ListVersionsResult" => {}
+                b"ListVersionsResult" | b"Error" => {
+                    return Err(xml_error("unexpected element in ListVersionsResult"))
+                }
                 _ => skip_element(&mut reader, &start)?,
             },
             Event::Empty(start) => match local_name(start.local_name().as_ref()) {
@@ -230,9 +251,28 @@ fn parse_object_versions_page(xml: &[u8]) -> Result<ObjectVersionsPage, MediaErr
                 b"NextVersionIdMarker" => next_version_id_marker = Some(String::new()),
                 _ => {}
             },
-            Event::Eof => break,
+            Event::End(end) if end.name() == root_end.name() => break,
+            Event::Eof => return Err(xml_error("unexpected EOF inside ListVersionsResult")),
             _ => {}
         }
+    }
+    loop {
+        match reader.read_event().map_err(xml_error)? {
+            Event::Comment(_) | Event::PI(_) => {}
+            Event::Eof => break,
+            _ => return Err(xml_error("trailing content after ListVersionsResult")),
+        }
+    }
+
+    let is_truncated =
+        is_truncated.ok_or_else(|| xml_error("missing IsTruncated in ListVersionsResult"))?;
+    if is_truncated
+        && (next_key_marker.as_deref().is_none_or(str::is_empty)
+            || next_version_id_marker.as_deref().is_none_or(str::is_empty))
+    {
+        return Err(xml_error(
+            "truncated ListVersionsResult requires both continuation markers",
+        ));
     }
 
     Ok(ObjectVersionsPage {
@@ -251,6 +291,9 @@ pub struct MediaStorage {
     /// cover a streamed body that the client reading it paces.
     stream_bucket: Box<Bucket>,
 }
+
+#[path = "storage_checked_delete.rs"]
+mod checked_delete;
 
 impl MediaStorage {
     /// Create a new storage client from config.
@@ -976,6 +1019,7 @@ mod tests {
     fn parse_object_versions_page_preserves_repeated_interleaved_aws_ordering() {
         let page = parse_object_versions_page(
             br#"<ListVersionsResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
+  <IsTruncated>false</IsTruncated>
   <Version><Key>k-a</Key><VersionId>v3</VersionId><Size>3</Size></Version>
   <DeleteMarker><Key>k-a</Key><VersionId>v2</VersionId></DeleteMarker>
   <Version><Key>k-a</Key><VersionId>v1</VersionId><Size>1</Size></Version>
@@ -1026,6 +1070,7 @@ mod tests {
     fn parse_object_versions_page_handles_marker_only_key_before_versioned_key() {
         let page = parse_object_versions_page(
             br#"<ListVersionsResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
+  <IsTruncated>false</IsTruncated>
   <DeleteMarker><Key>k-marker-only</Key><VersionId>d-only</VersionId></DeleteMarker>
   <Version><Key>k-versioned</Key><VersionId>v2</VersionId><Size>20</Size></Version>
   <DeleteMarker><Key>k-versioned</Key><VersionId>d1</VersionId></DeleteMarker>

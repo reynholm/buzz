@@ -4,6 +4,9 @@
 //! retries, tombstoning, and logical verification. CLI claim-loop policy and
 //! external storage adapters live above it; they never implement state changes.
 
+mod media_uploads;
+pub use media_uploads::MediaUploadActivity;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::str::FromStr;
@@ -3132,6 +3135,24 @@ impl DeletionStore {
         owner: &str,
         lease_duration: Duration,
     ) -> Result<ServingWriteLease> {
+        self.acquire_attributed_serving_write_lease(
+            community,
+            operation,
+            owner,
+            lease_duration,
+            None,
+        )
+        .await
+    }
+
+    async fn acquire_attributed_serving_write_lease(
+        &self,
+        community: CommunityId,
+        operation: &str,
+        owner: &str,
+        lease_duration: Duration,
+        actor: Option<&[u8]>,
+    ) -> Result<ServingWriteLease> {
         let lease_seconds = i64::try_from(lease_duration.as_secs()).unwrap_or(i64::MAX);
         self.bounded_serving_lease_sql(SERVING_WRITE_LEASE_SQL_TIMEOUT, async |connection| {
             let mut tx = serving_lease_transaction(connection).await?;
@@ -3139,21 +3160,36 @@ impl DeletionStore {
             // The lease INSERT remains in this transaction and rechecks active
             // state after admission, so a fence cannot interleave.
             guard_community_write(&mut tx, community).await?;
-            let row = sqlx::query(
-                "INSERT INTO community_serving_write_leases \
-             (community_id, operation, owner, fence_generation, lease_until) \
-             SELECT id, $2, $3, deletion_fence_generation, \
-                    now() + make_interval(secs => $4) \
-             FROM communities WHERE id = $1 AND deletion_state = 'active' \
-               AND deleted_at IS NULL \
-             RETURNING id, generation, fence_generation, lease_until",
-            )
-            .bind(community.as_uuid())
-            .bind(operation)
-            .bind(owner)
-            .bind(lease_seconds)
-            .fetch_optional(&mut *tx)
-            .await?
+            let row = if let Some(actor) = actor {
+                sqlx::query(
+                    "INSERT INTO community_serving_write_leases \
+                     (community_id, operation, owner, fence_generation, lease_until, actor_pubkey) \
+                     SELECT id, $2, $3, deletion_fence_generation, now() + make_interval(secs => $4), $5 \
+                     FROM communities WHERE id = $1 AND deletion_state = 'active' AND deleted_at IS NULL \
+                     RETURNING id, generation, fence_generation, lease_until",
+                )
+                .bind(community.as_uuid())
+                .bind(operation)
+                .bind(owner)
+                .bind(lease_seconds)
+                .bind(actor)
+                .fetch_optional(&mut *tx)
+                .await?
+            } else {
+                sqlx::query(
+                    "INSERT INTO community_serving_write_leases \
+                     (community_id, operation, owner, fence_generation, lease_until) \
+                     SELECT id, $2, $3, deletion_fence_generation, now() + make_interval(secs => $4) \
+                     FROM communities WHERE id = $1 AND deletion_state = 'active' AND deleted_at IS NULL \
+                     RETURNING id, generation, fence_generation, lease_until",
+                )
+                .bind(community.as_uuid())
+                .bind(operation)
+                .bind(owner)
+                .bind(lease_seconds)
+                .fetch_optional(&mut *tx)
+                .await?
+            }
             .ok_or_else(|| {
                 DbError::AccessDenied(format!("community {community} is write-fenced or missing"))
             })?;
@@ -4665,9 +4701,10 @@ mod postgres_tests {
         use crate::user_deletion_fences::{self as fences, FenceIdentity};
         let (db, store) = store().await;
         let (request, inventory) = inventoried_request(&db, &store).await;
+        let human_key = nostr::Keys::generate().public_key();
         let entity = db
             .user_deletion_store()
-            .submit("demo:fence-retention", "operator", None)
+            .submit(&human_key.to_hex(), "operator", None)
             .await
             .unwrap();
         let entities = db.entity_deletion_store();
@@ -4684,7 +4721,6 @@ mod postgres_tests {
             .await
             .unwrap()
             .unwrap();
-        let human_key = nostr::Keys::generate().public_key();
         let agent_key = nostr::Keys::generate().public_key();
         let human = FenceIdentity::user(human_key);
         let agent = FenceIdentity::agent(request.community_id, agent_key);
@@ -9816,7 +9852,11 @@ DROP FUNCTION protect_community_deletion_manifest_keys();
         // community is purged; it is not a tenant-owned serving table.
         let entity = db
             .user_deletion_store()
-            .submit("demo:history-retention", "operator", None)
+            .submit(
+                &nostr::Keys::generate().public_key().to_hex(),
+                "operator",
+                None,
+            )
             .await
             .unwrap();
         db.entity_deletion_store()
