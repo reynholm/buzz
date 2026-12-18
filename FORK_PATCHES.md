@@ -593,7 +593,7 @@ New module: `false`.
 
 ## `desktop/src-tauri/Cargo.lock`
 
-Lock patched native dependencies, including emSign TLS verification and trust stores, the immutable MeshLLM and NetEq compatibility pins, maintained Opus bindings and updated Tauri utilities; retain target-specific Windows updater constraints explicitly; include ctutils >= 0.4.4 for RUSTSEC-2026-0385. Lock hickory-net and hickory-resolver 0.26.2 for patched DNS validation and bounded lookup behavior.
+Lock patched native dependencies, including emSign TLS verification and trust stores, the immutable MeshLLM and NetEq compatibility pins, maintained Opus bindings and updated Tauri utilities; retain target-specific Windows updater constraints explicitly; include ctutils >= 0.4.4 for RUSTSEC-2026-0385. Lock hickory-net and hickory-resolver 0.26.2 for patched DNS validation and bounded lookup behavior. Keep the patched curve25519-dalek 5.x, serde_json, cookie and url releases in the native workspace.
 
 New module: `false`.
 
@@ -2738,7 +2738,7 @@ New module: `false`.
 
 ## `Cargo.lock`
 
-Preserve the fork dependency graph with patched rustls, emSign TLS verification and trust stores, Negentropy and ZIP versions and one immutable MeshLLM compatibility source; include ctutils >= 0.4.4 for RUSTSEC-2026-0385. Upgrade the gateway P-256 graph to crypto-bigint 0.7.6 for RUSTSEC-2026-0387. Lock patched pulldown-cmark >= 0.13.5 for RUSTSEC-2026-0414. Lock patched pulldown-cmark >= 0.13.6 for RUSTSEC-2026-0433. Lock hickory-net and hickory-resolver 0.26.2 for patched DNS validation and bounded lookup behavior. Lock the patched Kubernetes client for RUSTSEC-2026-0600.
+Preserve the fork dependency graph with patched rustls, emSign TLS verification and trust stores, Negentropy and ZIP versions and one immutable MeshLLM compatibility source; include ctutils >= 0.4.4 for RUSTSEC-2026-0385. Upgrade the gateway P-256 graph to crypto-bigint 0.7.6 for RUSTSEC-2026-0387. Lock patched pulldown-cmark >= 0.13.5 for RUSTSEC-2026-0414. Lock patched pulldown-cmark >= 0.13.6 for RUSTSEC-2026-0433. Lock hickory-net and hickory-resolver 0.26.2 for patched DNS validation and bounded lookup behavior. Lock the patched Kubernetes client for RUSTSEC-2026-0600. Keep the patched curve25519-dalek 5.x and serde_json releases.
 
 New module: `false`.
 
@@ -6342,7 +6342,7 @@ New module: `false`.
 
 ## `deny.toml`
 
-Enforce vulnerability advisories including the removed unsafe-libyaml graph; record individual transitive maintenance-only exceptions with removal criteria in DEPENDENCY_SECURITY.md.
+Enforce vulnerability advisories including the removed unsafe-libyaml graph; record individual transitive maintenance-only exceptions with removal criteria in DEPENDENCY_SECURITY.md. Reject affected curve25519-dalek 5.x releases while the pinned stable toolchain supports crypto_box.
 
 New module: `false`.
 
@@ -7194,7 +7194,7 @@ New module: `true`.
 
 ## `Cargo.toml`
 
-Preserve YAML consumer compatibility while removing the unmaintained dependency graph (issue19).
+Preserve YAML consumer compatibility while removing the unmaintained dependency graph (issue19). Use thin LTO for ordinary release artifacts and preserve the existing CI and Sprig optimization profiles.
 
 New module: `false`.
 

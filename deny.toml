@@ -35,6 +35,9 @@ ignore = [
     # humantime is present only through Xet in the Mesh dependency graphs,
     # including the macOS desktop build with mesh-llm enabled.
     { id = "RUSTSEC-2026-0542", reason = "INFO-only transitive maintenance notice via Xet in Mesh; no compatible parent release without humantime" },
+    # Stable Rust leaves the affected backend out of curve25519-dalek 4.1.3.
+    # crypto_box 0.9.1 still requires 4.x. The 5.x copy is patched in both lockfiles.
+    { id = "RUSTSEC-2026-0620", reason = "crypto_box requires curve25519-dalek 4.1.3, whose affected AVX-512 backend is unavailable on the pinned stable toolchain" },
 ]
 
 [licenses]
@@ -111,5 +114,6 @@ ignore = true
 multiple-versions = "warn"
 wildcards = "allow"
 deny = [
+    { name = "curve25519-dalek", version = ">=5.0.0, <5.1.0", reason = "the 5.x dependency graph must use the fix for RUSTSEC-2026-0620" },
     { name = "ringbuf", version = "<0.5.2", wrappers = ["neteq"], reason = "only audited NetEQ may declare this unused vulnerable dependency; all other consumers must use a patched release" },
 ]
