@@ -9043,7 +9043,7 @@ New module: `false`.
 
 ## `crates/buzz-db/src/store/replaceable.rs`
 
-Preserve replaceable event transactional hooks without a transient producer.
+Preserve replaceable event transactional hooks without a transient producer. Classify the two additional NIP-RS coordinates without changing ordinary replaceable event semantics
 
 New module: `false`.
 
@@ -16313,3 +16313,27 @@ Verify permission-scoped artifact query results and the bounded head query plan
 New module: `false`.
 
 - Verify: `cargo test -p buzz-db -p buzz-relay -p buzz-test-client`
+
+## `crates/buzz-db/src/store/event_deletion.rs`
+
+Retain the exact NIP-RS namespace and tag tests when purging replaced private records
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-relay/src/api/bridge/read_state_snapshot.rs`
+
+Preserve complete writer snapshots and distinguish unreadable records from a temporary storage failure
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `docs/nips/NIP-RS.md`
+
+Describe the existing and new read-state coordinates for clients that implement them
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`

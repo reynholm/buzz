@@ -13695,7 +13695,7 @@
     },
     {
       "path": "crates/buzz-db/src/store/replaceable.rs",
-      "responsibility": "Preserve replaceable event transactional hooks without a transient producer.",
+      "responsibility": "Preserve replaceable event transactional hooks without a transient producer. Classify the two additional NIP-RS coordinates without changing ordinary replaceable event semantics",
       "is_new": false,
       "required_symbols": [],
       "invocation_seams": [],
@@ -23033,6 +23033,36 @@
       "invocation_seams": [],
       "verification_commands": [
         "cargo test -p buzz-db -p buzz-relay -p buzz-test-client"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/event_deletion.rs",
+      "responsibility": "Retain the exact NIP-RS namespace and tag tests when purging replaced private records",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-db -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/api/bridge/read_state_snapshot.rs",
+      "responsibility": "Preserve complete writer snapshots and distinguish unreadable records from a temporary storage failure",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-db -p buzz-relay"
+      ]
+    },
+    {
+      "path": "docs/nips/NIP-RS.md",
+      "responsibility": "Describe the existing and new read-state coordinates for clients that implement them",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-db -p buzz-relay"
       ]
     }
   ],
