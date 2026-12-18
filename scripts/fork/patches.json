@@ -22283,6 +22283,16 @@
       "verification_commands": [
         "actionlint"
       ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/community_auth.rs",
+      "responsibility": "Keep deletion custody and concurrency guards compatible with the fork SQL history",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-db"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

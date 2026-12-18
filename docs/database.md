@@ -102,6 +102,12 @@ writer of a fenced table already goes through admission. The remaining
 fence-retirement work drops the fence triggers and functions, and MUST also
 update ARCHITECTURE.md § *Dual enforcement*.
 
+Single-table deletion guards also run in the owning Rust transactions. The
+catalog accepts their absence while the fork retains their published SQL for
+mixed versions. The catalog continues to require
+`community_deletion_lock_key(uuid)` while current writers call it.
+
+
 **New tenant-owned tables use application admission.** Startup and deletion validation
 no longer require a fence on any table; they pass with every universal fence
 object dropped (`migration_schema_fence_objects_are_optional_for_serving_and_deletion`

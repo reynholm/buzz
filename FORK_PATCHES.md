@@ -15712,3 +15712,11 @@ Keep the fork release and canary workflows on the checked-in Hermit environment
 New module: `false`.
 
 - Verify: `actionlint`
+
+## `crates/buzz-db/src/store/community_auth.rs`
+
+Keep deletion custody and concurrency guards compatible with the fork SQL history
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db`
