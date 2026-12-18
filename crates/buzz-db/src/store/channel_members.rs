@@ -2874,6 +2874,7 @@ impl Db {
         get_readable_named_only_channels(&self.pool, community_id, pubkey, named).await
     }
 
+    /// Recheck explicit names against current channel visibility and membership.
     #[datastore_span(name = "get_readable_named_only_channels_by_id", system = "postgresql")]
     pub async fn get_readable_named_only_channels_by_id(
         &self,

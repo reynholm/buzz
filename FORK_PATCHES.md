@@ -3780,7 +3780,7 @@ New module: `false`.
 
 ## `crates/buzz-relay/src/nip11.rs`
 
-Integrate existing reynholm/buzz main 33f54de2 without retiring fork patches
+Integrate existing reynholm/buzz main 33f54de2 without retiring fork patches. Advertise valid source build metadata when available
 
 New module: `false`.
 
@@ -12073,7 +12073,7 @@ New module: `true`.
 
 ## `crates/buzz-test-client/src/acceptance/mod.rs`
 
-Track partial upstream replay from group A step 226 (9f49216f8).
+Track partial upstream replay from group A step 226 (9f49216f8). Identify the NIP-11 responder while accepting older relay documents
 
 New module: `true`.
 
@@ -15611,7 +15611,7 @@ New module: `false`.
 
 ## `crates/buzz-db/src/store/artifact_query.rs`
 
-Maintain compatibility of invite and artifact API reads across client upgrades
+Maintain compatibility of invite and artifact API reads across client upgrades. Bound typed artifact reads without changing history or access resolution
 
 New module: `false`.
 
@@ -16305,3 +16305,11 @@ Use indexed access hints for named channels while checking permissions on the wr
 New module: `true`.
 
 - Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-db/src/store/artifact_postgres_tests.rs`
+
+Verify permission-scoped artifact query results and the bounded head query plan
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay -p buzz-test-client`

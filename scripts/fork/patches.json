@@ -6280,7 +6280,7 @@
     },
     {
       "path": "crates/buzz-relay/src/nip11.rs",
-      "responsibility": "Integrate existing reynholm/buzz main 33f54de2 without retiring fork patches",
+      "responsibility": "Integrate existing reynholm/buzz main 33f54de2 without retiring fork patches. Advertise valid source build metadata when available",
       "is_new": false,
       "required_symbols": [],
       "invocation_seams": [],
@@ -17685,7 +17685,7 @@
     },
     {
       "path": "crates/buzz-test-client/src/acceptance/mod.rs",
-      "responsibility": "Track partial upstream replay from group A step 226 (9f49216f8).",
+      "responsibility": "Track partial upstream replay from group A step 226 (9f49216f8). Identify the NIP-11 responder while accepting older relay documents",
       "is_new": true,
       "required_symbols": [],
       "invocation_seams": [],
@@ -22156,7 +22156,7 @@
     },
     {
       "path": "crates/buzz-db/src/store/artifact_query.rs",
-      "responsibility": "Maintain compatibility of invite and artifact API reads across client upgrades",
+      "responsibility": "Maintain compatibility of invite and artifact API reads across client upgrades. Bound typed artifact reads without changing history or access resolution",
       "is_new": false,
       "required_symbols": [],
       "invocation_seams": [],
@@ -23023,6 +23023,16 @@
       "invocation_seams": [],
       "verification_commands": [
         "cargo test -p buzz-db -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/artifact_postgres_tests.rs",
+      "responsibility": "Verify permission-scoped artifact query results and the bounded head query plan",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-db -p buzz-relay -p buzz-test-client"
       ]
     }
   ],
