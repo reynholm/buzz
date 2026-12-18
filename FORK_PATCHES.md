@@ -17457,3 +17457,35 @@ Bound operator maintenance transactions without changing serving defaults
 New module: `true`.
 
 - Verify: `cargo test --locked -p buzz-admin -p buzz-db -p buzz-relay`
+
+## `crates/buzz-relay/src/api/operator/members.rs`
+
+Route deployment operator membership writes through existing NIP-43 transaction and live revocation.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-relay/src/api/operator/postgres_tests/member_postgres_tests.rs`
+
+Exercise operator membership paging, authority, and member plus agent socket revocation.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-relay/src/api/operator/postgres_tests/operator_grant_postgres_tests.rs`
+
+Exercise explicit Staff operator authorization with canonical deployment origin.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `docs/admin/README.md`
+
+Document operator membership management alongside existing dashboard authorization.
+
+New module: `false`.
+
+- Verify: `python3 scripts/fork/sync.py validate`
