@@ -308,6 +308,28 @@ test("mergeStores: a fresh at-capacity unmute defeats an older remote mute", () 
   });
 });
 
+test("mergeStores: keeps the newest mute across seconds and milliseconds", () => {
+  const newer = { muted: false, updatedAt: 1_790_000_002 };
+  const older = { muted: true, updatedAt: 1_790_000_001_000 };
+  const local = { version: 1, channels: { channel: newer } };
+  const remote = { version: 1, channels: { channel: older } };
+  assert.deepEqual(mergeStores(local, remote).channels.channel, newer);
+  assert.deepEqual(mergeStores(remote, local).channels.channel, newer);
+
+  const channels = Object.fromEntries(
+    Array.from({ length: MAX_CHANNEL_MUTE_ENTRIES - 1 }, (_, index) => [
+      `recent-${index}`,
+      { muted: true, updatedAt: newer.updatedAt + index },
+    ]),
+  );
+  const bounded = boundMuteStore({
+    version: 1,
+    channels: { ...channels, newer, older },
+  });
+  assert.deepEqual(bounded.channels.newer, newer);
+  assert.equal(bounded.channels.older, undefined);
+});
+
 test("mergeStores: evicted remote ID re-enters and the oldest state is re-trimmed", () => {
   const localChannels = Object.fromEntries(
     Array.from({ length: MAX_CHANNEL_MUTE_ENTRIES }, (_, index) => [

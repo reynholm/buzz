@@ -15183,3 +15183,60 @@ Match the workflow run-cause migration in the desired schema
 New module: `false`.
 
 - Verify: `scripts/postgres-test-run.sh -p buzz-db --lib`
+
+## `crates/buzz-cli/src/commands/sidebar_flags.rs`
+
+Mixed-unit channel flag retention with stable wire timestamps
+
+New module: `false`.
+
+- Required symbol: `fn channel_flag_time_millis(`
+- Required symbol: `fn retains_newer_seconds_flags_over_older_millisecond_flags(`
+- Verify: `cargo test -p buzz-cli`
+
+## `desktop/src/features/sidebar/lib/channelMutesStorage.test.mjs`
+
+Desktop mute regression for mixed-unit merge and retention
+
+New module: `false`.
+
+- Required symbol: `keeps the newest mute across seconds and milliseconds`
+- Verify: `pnpm --dir desktop test`
+
+## `desktop/src/features/sidebar/lib/channelMutesStorage.ts`
+
+Desktop mute merge and retention across legacy and new timestamps
+
+New module: `false`.
+
+- Required symbol: `export function mergeStores(`
+- Required symbol: `sidebarFlagTimeMillis(`
+- Verify: `pnpm --dir desktop test`
+
+## `desktop/src/features/sidebar/lib/channelStarsStorage.test.mjs`
+
+Desktop star regression for mixed-unit merge and retention
+
+New module: `false`.
+
+- Required symbol: `keeps the newest star across seconds and milliseconds`
+- Verify: `pnpm --dir desktop test`
+
+## `desktop/src/features/sidebar/lib/channelStarsStorage.ts`
+
+Desktop star merge and retention across legacy and new timestamps
+
+New module: `false`.
+
+- Required symbol: `export function mergeStores(`
+- Required symbol: `sidebarFlagTimeMillis(`
+- Verify: `pnpm --dir desktop test`
+
+## `desktop/src/features/sidebar/lib/sidebarFlagTime.ts`
+
+Shared Desktop comparison of legacy seconds and millisecond flag timestamps
+
+New module: `true`.
+
+- Required symbol: `export function sidebarFlagTimeMillis(`
+- Verify: `pnpm --dir desktop test`

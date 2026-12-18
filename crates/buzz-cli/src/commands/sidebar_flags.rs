@@ -143,8 +143,17 @@ fn valid_entry(spec: &Spec, key: &str, value: &Value) -> Option<Entry> {
     })
 }
 
+/// Match Desktop's comparison of channel flags, preserving their wire timestamps.
+fn channel_flag_time_millis(updated_at: f64) -> f64 {
+    if (1_000_000_000.0..10_000_000_000.0).contains(&updated_at) {
+        updated_at * 1_000.0
+    } else {
+        updated_at
+    }
+}
+
 /// Desktop's `boundStarStore`: keeps the newest `max` entries, oldest first by
-/// `(updatedAt, id)`.
+/// `(normalized updatedAt, id)`.
 fn bound(spec: &Spec, store: &mut Store) {
     let Some(max) = spec.max_entries else { return };
     if store.len() <= max {
@@ -152,8 +161,8 @@ fn bound(spec: &Spec, store: &mut Store) {
     }
     let mut entries: Vec<_> = std::mem::take(store).into_iter().collect();
     entries.sort_by(|(left_id, left), (right_id, right)| {
-        left.updated_at
-            .total_cmp(&right.updated_at)
+        channel_flag_time_millis(left.updated_at)
+            .total_cmp(&channel_flag_time_millis(right.updated_at))
             .then_with(|| left_id.cmp(right_id))
     });
     store.extend(entries.split_off(entries.len() - max));
@@ -497,6 +506,32 @@ mod tests {
         relay.lock().unwrap().duplicate = true;
         let err = run(&MUTES, set(&[C1], true), &client).await.unwrap_err();
         assert!(matches!(err, CliError::Conflict(_)), "{err:?}");
+    }
+
+    #[tokio::test]
+    async fn retains_newer_seconds_flags_over_older_millisecond_flags() {
+        for spec in [&STARS, &MUTES] {
+            let (client, relay) = setup().await;
+            let now_seconds = now().as_secs();
+            let mut channels = entries(498, spec.flag, now_seconds - 1_000);
+            channels[C1] = json!({spec.flag: true, "updatedAt": now_seconds - 1});
+            channels[C2] = json!({spec.flag: true, "updatedAt": (now_seconds - 2_000) * 1_000});
+            seed(
+                &client,
+                &relay,
+                spec,
+                json!({"version": 1, "channels": channels}),
+                now_seconds,
+            );
+
+            run(spec, set(&[C3], true), &client).await.unwrap();
+            let (_, doc) = published(&client, &relay);
+            let channels = doc["channels"].as_object().unwrap();
+            assert_eq!(channels.len(), 500);
+            assert!(!channels.contains_key(C2));
+            assert_eq!(channels[C1]["updatedAt"], json!(now_seconds - 1));
+            assert!(channels[C3]["updatedAt"].as_u64().unwrap() < 10_000_000_000);
+        }
     }
 
     #[tokio::test]

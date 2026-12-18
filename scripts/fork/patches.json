@@ -21618,6 +21618,81 @@
       "verification_commands": [
         "scripts/postgres-test-run.sh -p buzz-db --lib"
       ]
+    },
+    {
+      "path": "crates/buzz-cli/src/commands/sidebar_flags.rs",
+      "responsibility": "Mixed-unit channel flag retention with stable wire timestamps",
+      "is_new": false,
+      "required_symbols": [
+        "fn channel_flag_time_millis(",
+        "fn retains_newer_seconds_flags_over_older_millisecond_flags("
+      ],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-cli"
+      ]
+    },
+    {
+      "path": "desktop/src/features/sidebar/lib/channelMutesStorage.test.mjs",
+      "responsibility": "Desktop mute regression for mixed-unit merge and retention",
+      "is_new": false,
+      "required_symbols": [
+        "keeps the newest mute across seconds and milliseconds"
+      ],
+      "invocation_seams": [],
+      "verification_commands": [
+        "pnpm --dir desktop test"
+      ]
+    },
+    {
+      "path": "desktop/src/features/sidebar/lib/channelMutesStorage.ts",
+      "responsibility": "Desktop mute merge and retention across legacy and new timestamps",
+      "is_new": false,
+      "required_symbols": [
+        "export function mergeStores(",
+        "sidebarFlagTimeMillis("
+      ],
+      "invocation_seams": [],
+      "verification_commands": [
+        "pnpm --dir desktop test"
+      ]
+    },
+    {
+      "path": "desktop/src/features/sidebar/lib/channelStarsStorage.test.mjs",
+      "responsibility": "Desktop star regression for mixed-unit merge and retention",
+      "is_new": false,
+      "required_symbols": [
+        "keeps the newest star across seconds and milliseconds"
+      ],
+      "invocation_seams": [],
+      "verification_commands": [
+        "pnpm --dir desktop test"
+      ]
+    },
+    {
+      "path": "desktop/src/features/sidebar/lib/channelStarsStorage.ts",
+      "responsibility": "Desktop star merge and retention across legacy and new timestamps",
+      "is_new": false,
+      "required_symbols": [
+        "export function mergeStores(",
+        "sidebarFlagTimeMillis("
+      ],
+      "invocation_seams": [],
+      "verification_commands": [
+        "pnpm --dir desktop test"
+      ]
+    },
+    {
+      "path": "desktop/src/features/sidebar/lib/sidebarFlagTime.ts",
+      "responsibility": "Shared Desktop comparison of legacy seconds and millisecond flag timestamps",
+      "is_new": true,
+      "required_symbols": [
+        "export function sidebarFlagTimeMillis("
+      ],
+      "invocation_seams": [],
+      "verification_commands": [
+        "pnpm --dir desktop test"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"
