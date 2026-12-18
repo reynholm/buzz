@@ -243,8 +243,9 @@ fn failed_attempt_discard_preserves_restart_until_matching_completion() {
                 live(&store),
             )
             .unwrap();
-        // Existing initial-message error/cancel cleanup discards this lease
-        // before the foreground assignment has been delivered successfully.
+        // A confirmed restart racing the first turn discards the lease it
+        // still holds (lease-fenced, as on the rotate path) before the
+        // foreground assignment has been delivered successfully.
         store
             .discard(&scope, first_lease, DiscardCause::UserRestart)
             .unwrap();

@@ -207,7 +207,9 @@ impl SessionState {
     /// row is discarded. A heartbeat session has no record and is forgotten.
     /// An error the provider reports about itself (for example overload)
     /// says nothing about the session: it keeps the session and is not
-    /// counted.
+    /// counted. Such provider-side errors (`AgentError`, `KimiFailure`,
+    /// `CodexHostUnavailable`) neither count toward nor reset the
+    /// consecutive-failure counter.
     pub(super) fn settle_failed_turn(&mut self, source: &PromptSource, outcome: &PromptOutcome) {
         if outcome.requires_retirement() {
             tracing::warn!(
