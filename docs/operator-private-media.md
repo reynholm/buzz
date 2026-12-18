@@ -72,10 +72,10 @@ media access through the ordinary media endpoint.
 ## Rollout and recovery
 
 1. Before any pod enters shadow, [build and verify the edit-target index](private-media-index-deployment.md).
-   Small databases may auto-migrate through 0086: a missing index builds
+   Small databases may auto-migrate through 0087: a missing index builds
    within a one-second lock and five-second statement budget, even with data.
    Large deployments disable auto-migration and prebuild concurrently per
-   partition before applying 0086 or desired-state schema. A budget failure
+   partition before applying 0087 or desired-state schema. A budget failure
    leaves migration retryable; a valid prebuild skips the blocking build.
    Bypassing the schema step can cause lookup timeouts/503 in enforce. Restore
    off, finish index construction/verification, then begin shadow.
@@ -144,7 +144,7 @@ that points to the same bytes as a private attachment. Custom historical media
 hosts beyond the tenant's current authority require explicit repair.
 
 Roll back policy by restarting with `off`; retain the additive schema and
-publication markers. If rolling back to a pre-0086 binary, keep auto-migration
+publication markers. If rolling back to a pre-0087 binary, keep auto-migration
 disabled and suspend community deletion: its exact-set deletion catalog does
 not recognize the two added media tables, so deletion fails closed. Resume
 deletion after deploying a binary whose deletion catalog includes them. Mixed off/enforce serving pods cannot provide revocation.

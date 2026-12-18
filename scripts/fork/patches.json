@@ -21518,6 +21518,26 @@
       "verification_commands": [
         "cargo test --manifest-path desktop/src-tauri/Cargo.toml"
       ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/named_only_channels_postgres_tests.rs",
+      "responsibility": "Compare index-backed strong channel reads with the existing access predicate and exercise the production query on PostgreSQL",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "scripts/postgres-test-run.sh -p buzz-db --lib"
+      ]
+    },
+    {
+      "path": "docs/operator-private-media.md",
+      "responsibility": "Refer operators to the private-media migration number used by the fork",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "python3 scripts/fork/sync.py validate"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

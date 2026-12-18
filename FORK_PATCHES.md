@@ -15103,3 +15103,19 @@ Use the shared media configuration in the Desktop transcode test
 New module: `false`.
 
 - Verify: `cargo test --manifest-path desktop/src-tauri/Cargo.toml`
+
+## `crates/buzz-db/src/store/named_only_channels_postgres_tests.rs`
+
+Compare index-backed strong channel reads with the existing access predicate and exercise the production query on PostgreSQL
+
+New module: `true`.
+
+- Verify: `scripts/postgres-test-run.sh -p buzz-db --lib`
+
+## `docs/operator-private-media.md`
+
+Refer operators to the private-media migration number used by the fork
+
+New module: `false`.
+
+- Verify: `python3 scripts/fork/sync.py validate`
