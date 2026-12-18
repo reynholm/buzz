@@ -22903,6 +22903,36 @@
       "verification_commands": [
         "helm unittest deploy/charts/buzz"
       ]
+    },
+    {
+      "path": "crates/buzz-relay/src/api/operator/postgres_tests/creation_policy_postgres_tests.rs",
+      "responsibility": "Support explicit single-community serving while keeping the fork management and deployment routes",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-relay -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/single_community.rs",
+      "responsibility": "Support explicit single-community serving while keeping the fork management and deployment routes",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-relay -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/single_community_tests.rs",
+      "responsibility": "Support explicit single-community serving while keeping the fork management and deployment routes",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-relay -p buzz-db"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

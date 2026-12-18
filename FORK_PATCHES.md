@@ -16208,3 +16208,27 @@ Ship the optional relay acceptance probe without changing the fork runtime image
 New module: `false`.
 
 - Verify: `helm unittest deploy/charts/buzz`
+
+## `crates/buzz-relay/src/api/operator/postgres_tests/creation_policy_postgres_tests.rs`
+
+Support explicit single-community serving while keeping the fork management and deployment routes
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-relay -p buzz-db`
+
+## `crates/buzz-relay/src/single_community.rs`
+
+Support explicit single-community serving while keeping the fork management and deployment routes
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-relay -p buzz-db`
+
+## `crates/buzz-relay/src/single_community_tests.rs`
+
+Support explicit single-community serving while keeping the fork management and deployment routes
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-relay -p buzz-db`
