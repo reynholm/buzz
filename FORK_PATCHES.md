@@ -15464,3 +15464,83 @@ Preserve author-only result visibility and scope in latest-state query execution
 New module: `false`.
 
 - Verify: `cargo test -p buzz-relay`
+
+## `crates/buzz-migration-lint/src/legacy_relay_schema.sha256`
+
+Track retained relay constraints and guards without exempting new definitions from migration lint
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `crates/buzz-migration-lint/src/rules.rs`
+
+Recognize already published lock budgets and retain the fork's live writer guards
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `crates/buzz-push-gateway/migrations/AGENTS.md`
+
+Document the frozen migration history and UTC naming for new migrations
+
+New module: `false`.
+
+- Verify: `just migration-lint`
+
+## `migrations/AGENTS.md`
+
+Document the frozen migration history and UTC naming for new migrations
+
+New module: `false`.
+
+- Verify: `just migration-lint`
+
+## `crates/buzz-migration-lint/Cargo.toml`
+
+Enforce migration and schema policy for the fork
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `crates/buzz-migration-lint/src/layout.rs`
+
+Enforce migration and schema policy for the fork
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `crates/buzz-migration-lint/src/lib.rs`
+
+Enforce migration and schema policy for the fork
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `crates/buzz-migration-lint/src/main.rs`
+
+Enforce migration and schema policy for the fork
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `crates/buzz-migration-lint/src/sql.rs`
+
+Enforce migration and schema policy for the fork
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `crates/buzz-migration-lint/src/tests.rs`
+
+Enforce migration and schema policy for the fork
+
+New module: `true`.
+
+- Verify: `just migration-lint`

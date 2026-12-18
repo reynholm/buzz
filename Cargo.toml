@@ -29,6 +29,7 @@ members = [
     "crates/buzz-pair-relay",
     "crates/buzz-relay-mesh",
     "crates/buzz-mesh-smoke",
+    "crates/buzz-migration-lint",
     "crates/buzz-dev-mcp",
     "crates/buzz-voice",
     "crates/buzz-audio-client",

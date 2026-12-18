@@ -1347,6 +1347,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "buzz-migration-lint"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "sha2 0.11.0",
+]
+
+[[package]]
 name = "buzz-pair-relay"
 version = "0.1.0"
 dependencies = [

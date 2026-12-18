@@ -93,7 +93,7 @@ build-release:
     cargo build --workspace --release
 
 # Run repo lint, formatting, and repository policy checks
-check: fmt-check clippy desktop-check desktop-tauri-fmt-check desktop-tauri-clippy web-check mobile-check security-review-check file-size-check
+check: fmt-check clippy migration-lint desktop-check desktop-tauri-fmt-check desktop-tauri-clippy web-check mobile-check security-review-check file-size-check
 
 # Validate the trusted security-review workflow support and renderer contract.
 security-review-check:
@@ -121,6 +121,38 @@ fmt-check:
 # Run clippy with warnings as errors
 clippy:
     cargo clippy --workspace --all-targets -- -D warnings
+
+# Check migration names, lock bounds, schema objects and tenant keys.
+migration-lint:
+    cargo run --locked --quiet -p buzz-migration-lint
+
+# Create a new migration in the relay or a dedicated gateway.
+new-migration name target="relay":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export LC_ALL=C
+    name={{quote(name)}}
+    target={{quote(target)}}
+    if [[ ! "$name" =~ ^[a-z][a-z0-9]*(_[a-z0-9]+)*$ ]]; then
+        echo "migration name must be lowercase snake_case" >&2
+        exit 1
+    fi
+    case "$target" in
+        relay) directory=migrations ;;
+        push-gateway|webhook-gateway) directory="crates/buzz-$target/migrations" ;;
+        *) echo "unknown migration target: $target" >&2; exit 1 ;;
+    esac
+    test -d "$directory"
+    timestamp="$(date -u +%Y%m%d%H%M%S)"
+    for existing in "$directory/$timestamp"_*.sql; do
+        if [[ -e "$existing" ]]; then
+            echo "migration timestamp $timestamp already exists" >&2
+            exit 1
+        fi
+    done
+    file="${directory}/${timestamp}_${name}.sql"
+    (set -C; printf "SET LOCAL lock_timeout = '5s';\n\n" > "$file")
+    printf '%s\n' "$file"
 
 # Install JS dependencies (pnpm workspace — installs all packages from root)
 desktop-install:
@@ -411,6 +443,7 @@ test-unit:
         # is not selected by --lib above. Keep the Cargo fallback in step.
         cargo nextest run -p buzz-auth --test mesh_jwks_proxy
         cargo nextest run -p buzz-audit --lib
+        cargo nextest run -p buzz-migration-lint --lib
         # Cross-pod disconnect payload tests (NIP-FI and community archive
         # fence) and the shared Redis connection's timeout bounds (loopback
         # fake peers); all infra-free. Keep the Cargo fallback in step.

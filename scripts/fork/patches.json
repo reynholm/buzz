@@ -21973,6 +21973,106 @@
       "verification_commands": [
         "cargo test -p buzz-relay"
       ]
+    },
+    {
+      "path": "crates/buzz-migration-lint/src/legacy_relay_schema.sha256",
+      "responsibility": "Track retained relay constraints and guards without exempting new definitions from migration lint",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
+    },
+    {
+      "path": "crates/buzz-migration-lint/src/rules.rs",
+      "responsibility": "Recognize already published lock budgets and retain the fork's live writer guards",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
+    },
+    {
+      "path": "crates/buzz-push-gateway/migrations/AGENTS.md",
+      "responsibility": "Document the frozen migration history and UTC naming for new migrations",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
+    },
+    {
+      "path": "migrations/AGENTS.md",
+      "responsibility": "Document the frozen migration history and UTC naming for new migrations",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
+    },
+    {
+      "path": "crates/buzz-migration-lint/Cargo.toml",
+      "responsibility": "Enforce migration and schema policy for the fork",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
+    },
+    {
+      "path": "crates/buzz-migration-lint/src/layout.rs",
+      "responsibility": "Enforce migration and schema policy for the fork",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
+    },
+    {
+      "path": "crates/buzz-migration-lint/src/lib.rs",
+      "responsibility": "Enforce migration and schema policy for the fork",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
+    },
+    {
+      "path": "crates/buzz-migration-lint/src/main.rs",
+      "responsibility": "Enforce migration and schema policy for the fork",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
+    },
+    {
+      "path": "crates/buzz-migration-lint/src/sql.rs",
+      "responsibility": "Enforce migration and schema policy for the fork",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
+    },
+    {
+      "path": "crates/buzz-migration-lint/src/tests.rs",
+      "responsibility": "Enforce migration and schema policy for the fork",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

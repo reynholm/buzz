@@ -51,7 +51,9 @@ The move to declarative, out-of-band schema changes is in progress. Until it
 finishes, existing triggers, functions, and foreign keys stay in place as
 backstops. They are removed one at a time, after their application replacement
 has shipped and been verified. They are not removed early, and new ones are not
-added.
+added. The static migration lint records retained relay definitions in
+`crates/buzz-migration-lint/src/legacy_relay_schema.sha256`. Remove the matching
+entry when its object retires.
 
 ## Rules for changes now
 
@@ -275,7 +277,7 @@ apply:
 
 | Location | What goes there |
 |---|---|
-| `migrations/NNNN_<name>.sql` | The forward migration for existing databases. Use the next free number; rebase and renumber on a collision. Never edit a merged migration: its checksum changes, and relays that run the migrator fail with sqlx `VersionMismatch`. Fix forward in a new migration. |
+| `migrations/YYYYMMDDHHMMSS_<name>.sql` | The forward migration for existing databases. Run `just new-migration <name>` to allocate a UTC timestamp. Sequential relay versions through 0091 and gateway versions through 0008 keep their existing names and checksums. Fix forward in a new migration. |
 | `schema/tables/public/<table>.sql` | The table's final `CREATE TABLE` and its `CREATE INDEX` statements, one table per file. This is the declarative schema source. |
 | `schema/schema.sql` | An `\i` line for each new file, after the tables it depends on. |
 | `schema/types/`, `schema/partitions/`, `schema/seeds/` | The matching non-table objects. The layout test permits nothing else here. Rule 1 forbids any addition to `functions/` and `triggers/`. |
@@ -426,7 +428,8 @@ parity assertion on the table for that window.
 
 ### 6. Bound every lock and statement
 
-- Every migration MUST start with `SET LOCAL lock_timeout`, and SHOULD set
+- Every migration MUST start with a bounded `SET LOCAL lock_timeout` or the
+  equivalent expression that preserves a stricter caller timeout, and SHOULD set
   `SET LOCAL statement_timeout` when a statement can scan. A migration that
   cannot get its lock fails and is retried. It MUST NOT queue behind
   traffic on a hot table.

@@ -1079,7 +1079,7 @@ mod postgres_tests {
         let mut migrations: Vec<_> = MIGRATOR.iter().collect();
         migrations.sort_by_key(|migration| migration.version);
 
-        assert_eq!(migrations.len(), 91);
+        assert!(migrations.len() >= 91);
         assert_eq!(migrations[90].version, 91);
         assert!(strip_sql_comments(migrations[90].sql.as_str())
             .contains("DROP CONSTRAINT IF EXISTS push_gateway_delegations_installation_id_fkey"));
@@ -1106,9 +1106,13 @@ mod postgres_tests {
             .sql
             .as_str()
             .contains("VALIDATE CONSTRAINT workflow_runs_cause_pubkey_check"));
-        for (index, migration) in migrations.iter().enumerate() {
+        for (index, migration) in migrations.iter().take(91).enumerate() {
             assert_eq!(migration.version, (index + 1) as i64);
         }
+        assert!(migrations
+            .iter()
+            .skip(91)
+            .all(|migration| migration.version >= 20_260_101_000_000));
         assert!(migrations[80]
             .sql
             .as_str()
@@ -3170,7 +3174,10 @@ mod postgres_tests {
                 after, checksums,
                 "upgrade preserves every applied checksum through {through}"
             );
-            assert_eq!(applied_versions(&pool).await, (1..=91).collect::<Vec<_>>());
+            let mut expected_versions: Vec<_> =
+                MIGRATOR.iter().map(|migration| migration.version).collect();
+            expected_versions.sort_unstable();
+            assert_eq!(applied_versions(&pool).await, expected_versions);
             assert_managed_ledger_survives(&pool, community, channel, &event).await;
             run_migrations(&pool).await.unwrap();
             assert_managed_ledger_survives(&pool, community, channel, &event).await;

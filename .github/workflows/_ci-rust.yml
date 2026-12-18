@@ -44,6 +44,8 @@ jobs:
         run: just desktop-tauri-fmt-check
       - name: Clippy
         run: just clippy
+      - name: Migration lint
+        run: just migration-lint
 
   unit-tests:
     name: Unit Tests
