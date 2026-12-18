@@ -10,7 +10,8 @@ use crate::{relay_members, Db, DbError, ReadAt, Result};
 
 // Admission and policy must select the same serving row. A deletion request
 // alone does not stop serving; begin_quiescing changes deletion_state.
-pub(super) const SERVING_HOST_QUERY: &str = "SELECT id, host, requires_nip_fi, policy_generation
+pub(super) const SERVING_HOST_QUERY: &str = "SELECT id, host, requires_nip_fi, policy_generation,
+    require_relay_membership
     FROM communities WHERE lower(host) = lower($1)
     AND archived_at IS NULL AND deleted_at IS NULL AND deletion_state = 'active'";
 
@@ -45,6 +46,8 @@ pub struct CreatedCommunityRecord {
     pub created: bool,
     /// Stored policy read from the inserted or existing row.
     pub requires_nip_fi: bool,
+    /// Stored members-only admission from the inserted or existing row.
+    pub require_relay_membership: bool,
 }
 
 /// Result of atomically creating a community with its initial owner.
@@ -684,14 +687,17 @@ impl Db {
             owner_pubkey,
             nip_fi_issuers,
             false,
+            false,
             relay_keypair,
         )
         .await
     }
 
-    /// Atomically create a community, owner, issuer bindings and initial NIP-FI
-    /// policy (generation 1 when required, otherwise 0). Identical retries keep
-    /// the original policy and bindings. Required creation needs issuers.
+    /// Atomically create a community, owner, issuer bindings, initial NIP-FI
+    /// policy (generation 1 when required, otherwise 0) and members-only
+    /// admission. Identical retries keep the original policy and bindings.
+    /// Required creation needs issuers.
+    #[allow(clippy::too_many_arguments)]
     #[datastore_span(
         name = "create_community_with_owner_and_nip_fi_policy",
         system = "postgresql"
@@ -702,6 +708,7 @@ impl Db {
         owner_pubkey: &str,
         nip_fi_issuers: &[String],
         requires_nip_fi: bool,
+        require_relay_membership: bool,
         relay_keypair: &nostr::Keys,
     ) -> Result<relay_members::MembershipWrite<CreateCommunityWithOwnerResult>> {
         use relay_members::MembershipWrite;
@@ -725,14 +732,16 @@ impl Db {
 
         let row = sqlx::query(
             r#"
-            INSERT INTO communities (host, requires_nip_fi, policy_generation)
-            VALUES ($1, $2, CASE WHEN $2 THEN 1 ELSE 0 END)
+            INSERT INTO communities
+                (host, requires_nip_fi, policy_generation, require_relay_membership)
+            VALUES ($1, $2, CASE WHEN $2 THEN 1 ELSE 0 END, $3)
             ON CONFLICT (lower(host)) DO NOTHING
-            RETURNING id, host, requires_nip_fi
+            RETURNING id, host, requires_nip_fi, require_relay_membership
             "#,
         )
         .bind(normalized_host)
         .bind(requires_nip_fi)
+        .bind(require_relay_membership)
         .fetch_optional(&mut *tx)
         .await?;
 
@@ -781,12 +790,13 @@ impl Db {
                 host,
                 created: true,
                 requires_nip_fi: row.try_get("requires_nip_fi")?,
+                require_relay_membership: row.try_get("require_relay_membership")?,
             });
             relay_members::commit_membership_write(tx, record, true, relay_keypair).await
         } else {
             let existing = sqlx::query(
                 r#"
-                SELECT c.id, c.host, c.requires_nip_fi
+                SELECT c.id, c.host, c.requires_nip_fi, c.require_relay_membership
                 FROM communities c
                 JOIN relay_members rm ON rm.community_id = c.id
                 WHERE lower(c.host) = lower($1)
@@ -812,6 +822,7 @@ impl Db {
                 host: existing.try_get("host")?,
                 created: false,
                 requires_nip_fi: existing.try_get("requires_nip_fi")?,
+                require_relay_membership: existing.try_get("require_relay_membership")?,
             });
             tx.commit().await?;
             Ok(MembershipWrite::unchanged(record))

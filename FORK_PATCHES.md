@@ -17489,3 +17489,99 @@ Document operator membership management alongside existing dashboard authorizati
 New module: `false`.
 
 - Verify: `python3 scripts/fork/sync.py validate`
+
+## `crates/buzz-admin/src/membership_policy.rs`
+
+Port per-community membership policy through the existing serving and admission contracts.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-admin/src/nip_fi_policy.rs`
+
+Port per-community membership policy through the existing serving and admission contracts.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/community_auth/membership_policy.rs`
+
+Port per-community membership policy through the existing serving and admission contracts.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/operator_listener.rs`
+
+Port per-community membership policy through the existing serving and admission contracts.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/verified_profiles.rs`
+
+Port per-community membership policy through the existing serving and admission contracts.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-relay/src/api/operator/membership_policy.rs`
+
+Port per-community membership policy through the existing serving and admission contracts.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-relay/src/api/operator/postgres_tests/membership_policy_postgres_tests.rs`
+
+Port per-community membership policy through the existing serving and admission contracts.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-relay/src/host_cache.rs`
+
+Port per-community membership policy through the existing serving and admission contracts.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-relay/src/members_only.rs`
+
+Port per-community membership policy through the existing serving and admission contracts.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-relay/src/router/tests/members_only_postgres_tests.rs`
+
+Port per-community membership policy through the existing serving and admission contracts.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `migrations/20261218233138_community_require_relay_membership.sql`
+
+Port per-community membership policy through the existing serving and admission contracts.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `schema/tables/public/communities.sql`
+
+Port per-community membership policy through the existing serving and admission contracts.
+
+New module: `false`.
+
+- Verify: `just ci`

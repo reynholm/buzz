@@ -3425,6 +3425,7 @@ fn every_production_single_table_guard_writer_preserves_its_invariants() {
             "mark_legacy_artifact_access_change",
             "set_community_icon",
             "set_community_nip_fi_policy",
+            "set_community_require_relay_membership",
             "unarchive_community_owned_by",
         ],
         vec![

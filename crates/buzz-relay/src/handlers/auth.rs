@@ -334,19 +334,16 @@ pub(crate) async fn final_admission_denial(
     if let Some(denial) = ban_verdict_denial(ban) {
         return Some(denial);
     }
-    let principal = state.config.require_relay_membership.then_some(&pubkey);
-    let owner = principal.and_then(|principal| {
-        token_owner.or_else(|| {
-            if state.config.allow_nip_oa_auth {
-                crate::api::relay_members::extract_nip_oa_owner(
-                    principal.as_bytes(),
-                    auth_tag_json,
-                    signed_auth_created_at,
-                )
-            } else {
-                None
-            }
-        })
+    let owner = token_owner.or_else(|| {
+        if state.config.allow_nip_oa_auth {
+            crate::api::relay_members::extract_nip_oa_owner(
+                pubkey.as_bytes(),
+                auth_tag_json,
+                signed_auth_created_at,
+            )
+        } else {
+            None
+        }
     });
     #[cfg(test)]
     crate::nip_fi_test_hooks::before_roster_admission(community).await;
@@ -355,8 +352,9 @@ pub(crate) async fn final_admission_denial(
         .with_relay_roster_admission(
             community,
             &state.relay_keypair.public_key(),
-            principal,
+            &pubkey,
             owner.as_ref(),
+            state.config.require_relay_membership,
             |version| control.bind_roster_version(version),
         )
         .await;
@@ -776,7 +774,7 @@ pub async fn handle_auth(event: nostr::Event, conn: Arc<ConnectionState>, state:
             // Relay membership gate — uses the shared helper with NIP-OA fallback.
             let membership = crate::api::relay_members::check_relay_membership(
                 &state,
-                conn.tenant.community(),
+                &conn.tenant,
                 pubkey.as_bytes(),
                 auth_tag_json.as_deref(),
                 Some(signed_auth_created_at),
@@ -914,6 +912,9 @@ pub async fn handle_auth(event: nostr::Event, conn: Arc<ConnectionState>, state:
                 state
                     .conn_manager
                     .set_admitted_owner(conn_id, owner.to_bytes());
+                if token_owner.is_none() {
+                    conn.community_control.bind_nip_oa_owner(owner.to_bytes());
+                }
             }
             // The bind carries the admitting NIP-FI issuer and agent owner, so
             // a concurrent `disconnect_nip_fi` scan that sees the pubkey also
@@ -1039,7 +1040,10 @@ pub async fn handle_auth(event: nostr::Event, conn: Arc<ConnectionState>, state:
             // join default channels at, so a person is joined on admission to
             // the ones they have never been in, under this socket's effect
             // permits. Agents are not.
-            let auto_join = !state.config.require_relay_membership && !admitted_agent;
+            let auto_join = !admitted_agent
+                && !crate::members_only::for_tenant(&state, &conn.tenant)
+                    .await
+                    .unwrap_or(true);
             {
                 let state = Arc::clone(&state);
                 let tenant = conn.tenant.clone();

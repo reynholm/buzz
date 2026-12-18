@@ -70,6 +70,16 @@ returns `{members: [{pubkey, role}], next_after}`, ordered by pubkey; pass
 `next_after` as `after` for the next page, and it is null on the last one.
 Both use the same operator origin and NIP-98 signature as the `joined` route.
 
+`POST /operator/communities/membership-policy` with body
+`{"community_id": "<uuid>", "expected_host": "<host>", "require_relay_membership": true}`
+closes a community to non-members (`false` reopens it) and drops this pod's
+live non-member sessions; other pods drop theirs on their next sweep.
+`GET /operator/communities/membership-policy?community_id=<uuid>&expected_host=<host>`
+returns the stored and effective setting. `buzz-admin membership-policy` wraps
+both (`close`, `open`, `status`). Open communities do not add users to
+`relay_members`, so closing one drops everyone not on the roster: add members
+first.
+
 #### Auto-discovery via NIP-11
 
 When `BUZZ_ADMIN_HOST` is set, the relay advertises the admin API origin in its

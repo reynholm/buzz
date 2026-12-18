@@ -23,6 +23,7 @@ mod clean_gin;
 mod communities;
 mod deletions;
 mod media_backfill;
+mod membership_policy;
 mod nip_fi;
 mod nip_fi_policy;
 mod user_deletions;
@@ -143,6 +144,8 @@ enum Command {
     },
     /// Change or inspect a community stored NIP-FI requirement.
     NipFiPolicy(nip_fi_policy::Args),
+    /// Open or close a community to non-members, or inspect it.
+    MembershipPolicy(membership_policy::Args),
     /// Durable CLI-only whole-community deletion control plane.
     Deletions {
         #[command(subcommand)]
@@ -273,6 +276,9 @@ async fn run(cli: Cli) -> Result<i32> {
         Command::NipFi { command } => nip_fi::run(command).await,
         // Retain transport/file causes for this operator command without changing
         // the diagnostics of other admin commands. Key parse errors are redacted.
+        Command::MembershipPolicy(args) => membership_policy::run(args)
+            .await
+            .map_err(|e| anyhow::anyhow!("{e:#}")),
         Command::NipFiPolicy(args) => nip_fi_policy::run(args)
             .await
             .map_err(|e| anyhow::anyhow!("{e:#}")),

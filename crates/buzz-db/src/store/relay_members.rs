@@ -1460,6 +1460,30 @@ impl Db {
         }
     }
 
+    /// The subset of `pubkeys` (hex) with a roster row in `community`, read
+    /// from the writer in one query.
+    #[datastore_span(name = "relay_members_among_writer", system = "postgresql")]
+    pub async fn relay_members_among_writer(
+        &self,
+        community: CommunityId,
+        pubkeys: &[String],
+    ) -> Result<std::collections::HashSet<String>> {
+        let mut conn = observability::acquire_writer(
+            &self.pool,
+            observability::WriterOperation::Authorization,
+        )
+        .await?;
+        Ok(sqlx::query_scalar(
+            "SELECT pubkey FROM relay_members WHERE community_id = $1 AND pubkey = ANY($2)",
+        )
+        .bind(community.as_uuid())
+        .bind(pubkeys)
+        .fetch_all(&mut *conn)
+        .await?
+        .into_iter()
+        .collect())
+    }
+
     /// Writer-authoritative [`Db::is_relay_member`]: never replica-routed.
     /// For admission fences that run after a removal's disconnect may already
     /// have passed, where a stale replica answer would grant lasting access.
@@ -1517,13 +1541,14 @@ impl Db {
 
     /// Applies an admitted socket's roster version while holding the snapshot
     /// lock. Membership and version are read from the same writer snapshot.
-    /// A missing principal means the relay does not require membership.
+    /// The same snapshot applies the deployment-wide and community-specific policies.
     pub async fn with_relay_roster_admission<T>(
         &self,
         community: CommunityId,
         relay_pubkey: &nostr::PublicKey,
-        principal: Option<&nostr::PublicKey>,
+        principal: &nostr::PublicKey,
         verified_owner: Option<&nostr::PublicKey>,
+        deployment_requires_membership: bool,
         apply: impl FnOnce(Option<i64>) -> T,
     ) -> Result<Option<T>> {
         let connection = observability::acquire_writer(
@@ -1544,8 +1569,8 @@ impl Db {
             .execute(&mut *tx)
             .await?;
         let (admitted, current): (bool, Option<DateTime<Utc>>) = sqlx::query_as(
-            "SELECT ($4::text IS NULL OR EXISTS (SELECT 1 FROM relay_members \
-              WHERE community_id = $1 AND pubkey IN ($4, $5))), \
+            "SELECT (NOT ($6 OR COALESCE((SELECT require_relay_membership FROM communities WHERE id = $1), true)) \
+              OR EXISTS (SELECT 1 FROM relay_members WHERE community_id = $1 AND pubkey IN ($4, $5))), \
              (SELECT created_at FROM events WHERE community_id = $1 \
               AND kind = $2 AND pubkey = $3 AND channel_id IS NULL AND deleted_at IS NULL \
               ORDER BY created_at DESC LIMIT 1)",
@@ -1553,8 +1578,9 @@ impl Db {
         .bind(community.as_uuid())
         .bind(kind)
         .bind(relay_pubkey.as_bytes().as_slice())
-        .bind(principal.map(nostr::PublicKey::to_hex))
+        .bind(principal.to_hex())
         .bind(verified_owner.map(nostr::PublicKey::to_hex))
+        .bind(deployment_requires_membership)
         .fetch_one(&mut *tx)
         .await?;
         let result = admitted.then(|| apply(current.map(|time| time.timestamp())));
@@ -2479,9 +2505,14 @@ mod postgres_tests {
             .expect("look up old removal")
             .expect("original roster survives rejoin");
         let current = db
-            .with_relay_roster_admission(community, &keys.public_key(), None, None, |version| {
-                version
-            })
+            .with_relay_roster_admission(
+                community,
+                &keys.public_key(),
+                &keys.public_key(),
+                None,
+                false,
+                |version| version,
+            )
             .await
             .expect("current roster")
             .flatten()
