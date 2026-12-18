@@ -17345,3 +17345,11 @@ Serve image variants with the original media access, resource bounds, and commun
 New module: `true`.
 
 - Verify: `cargo test --locked -p buzz-media -p buzz-relay -p buzz-cli`
+
+## `SECURITY.md`
+
+Apply the workflow destination policy while preserving public HTTP for existing installations
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-workflow -p buzz-relay`

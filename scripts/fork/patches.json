@@ -24324,6 +24324,16 @@
       "verification_commands": [
         "cargo test --locked -p buzz-media -p buzz-relay -p buzz-cli"
       ]
+    },
+    {
+      "path": "SECURITY.md",
+      "responsibility": "Apply the workflow destination policy while preserving public HTTP for existing installations",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-workflow -p buzz-relay"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

@@ -403,6 +403,8 @@ pub struct Config {
     ///
     /// Default: `any`. Set via `BUZZ_WORKFLOW_AGENT_MENTIONS=any|owner`.
     pub workflow_agent_mentions: buzz_workflow::AgentMentions,
+    /// Permit public HTTP for outbound workflow webhooks. Defaults to true for existing workflows.
+    pub workflow_allow_http_webhooks: bool,
 
     /// Optional override for ephemeral channel TTL (in seconds).
     /// When set, any channel created with a TTL tag will use this value instead
@@ -1749,6 +1751,7 @@ impl Config {
             media_uploads_per_minute,
             audit_enabled,
             workflow_agent_mentions,
+            workflow_allow_http_webhooks: parse_bool("BUZZ_WORKFLOW_ALLOW_HTTP_WEBHOOKS", true)?,
             ephemeral_ttl_override,
             git_repo_path,
             git_pack_cache_path,
@@ -3115,6 +3118,27 @@ mod tests {
             std::env::set_var("BUZZ_AUDIT_ENABLED", value);
         } else {
             std::env::remove_var("BUZZ_AUDIT_ENABLED");
+        }
+    }
+
+    #[test]
+    fn workflow_http_webhooks_can_require_https_without_breaking_existing_defaults() {
+        const NAME: &str = "BUZZ_WORKFLOW_ALLOW_HTTP_WEBHOOKS";
+        let _guards = env_guards();
+        let previous = std::env::var_os(NAME);
+        for (value, expected) in [(None, true), (Some("false"), false), (Some("true"), true)] {
+            match value {
+                Some(value) => std::env::set_var(NAME, value),
+                None => std::env::remove_var(NAME),
+            }
+            assert_eq!(
+                Config::from_env().unwrap().workflow_allow_http_webhooks,
+                expected
+            );
+        }
+        match previous {
+            Some(value) => std::env::set_var(NAME, value),
+            None => std::env::remove_var(NAME),
         }
     }
 
