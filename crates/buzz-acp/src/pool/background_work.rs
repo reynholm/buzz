@@ -3,6 +3,10 @@
 use super::*;
 use crate::queue::{EventQueue, RuntimeContinuation};
 
+/// A hold with no processes, collection or continuation only reflects unknown
+/// process state; past this age it must not keep its worker from other work.
+pub(super) const HOLD_STALE_AFTER: Duration = Duration::from_secs(60);
+
 pub(super) const FOLLOWUP_PROMPT: &str = "The background child process you left running has exited. Collect its result and continue the work in the same Buzz thread. Post the update there. Do not start a second copy of the task.";
 
 /// Shell arguments stay literal even when workspace names contain apostrophes.
@@ -294,11 +298,49 @@ impl AgentPool {
 
     pub fn set_runtime_hold(&mut self, index: usize, hold: RuntimeHold) {
         self.runtime_hold_epochs.insert(index, Uuid::new_v4());
+        self.runtime_hold_installed_at
+            .insert(index, tokio::time::Instant::now());
         self.runtime_holds.insert(index, hold);
     }
 
     pub fn clear_runtime_hold(&mut self, index: usize) {
         self.runtime_holds.remove(&index);
+        self.runtime_hold_installed_at.remove(&index);
+    }
+
+    /// Release idle holds that never learned of real work. Process discovery can
+    /// stay uncertain indefinitely, and such a hold would keep its worker forever.
+    pub(crate) fn reap_stale_holds(&mut self, now: tokio::time::Instant) {
+        let stale: Vec<_> = self
+            .runtime_holds
+            .iter()
+            .filter(|(index, hold)| {
+                hold.blocking_pids.is_empty()
+                    && hold.continuation.is_none()
+                    && !hold.collection_pending
+                    && self.agents.get(**index).is_some_and(Option::is_some)
+                    && self
+                        .runtime_hold_installed_at
+                        .get(*index)
+                        .is_some_and(|installed| {
+                            now.saturating_duration_since(*installed) > HOLD_STALE_AFTER
+                        })
+            })
+            .map(|(index, hold)| (*index, hold.scope.telemetry_label()))
+            .collect();
+        for (index, scope) in stale {
+            tracing::warn!(
+                worker = index,
+                scope = %scope,
+                stale_after_secs = HOLD_STALE_AFTER.as_secs(),
+                "releasing runtime hold without known background work"
+            );
+            self.clear_runtime_hold(index);
+            self.hold_descriptions.remove(&index);
+            if let Some(Some(agent)) = self.agents.get_mut(index) {
+                agent.acp.observed_background_instances.clear();
+            }
+        }
     }
 
     pub fn has_runtime_hold(&self) -> bool {
@@ -395,7 +437,7 @@ impl AgentPool {
     }
 
     pub(super) fn refresh_runtime_hold(&mut self, agent: &mut OwnedAgent) {
-        self.runtime_holds.remove(&agent.index);
+        self.clear_runtime_hold(agent.index);
         let Some(mut hold) = agent.background_context.take() else {
             agent.acp.observed_background_instances.clear();
             return;
@@ -423,6 +465,17 @@ impl AgentPool {
             if hold.blocking_pids.is_empty() {
                 return;
             }
+        }
+        // Uncertainty protects only a session this worker still owns. A hold
+        // without processes, collection or ownership would block its own scope
+        // and push every retry onto another worker.
+        if hold.blocking_pids.is_empty()
+            && hold.continuation.is_none()
+            && !hold.collection_pending
+            && !self.agent_owns_scope(agent, &hold.scope)
+        {
+            agent.acp.observed_background_instances.clear();
+            return;
         }
         self.set_runtime_hold(agent.index, hold);
     }
@@ -454,7 +507,7 @@ impl AgentPool {
             return;
         }
         if self.retire_on_return.contains(&index) {
-            self.runtime_holds.remove(&index);
+            self.clear_runtime_hold(index);
             return;
         }
         let Some(hold) = self.runtime_holds.get(&index) else {
@@ -467,7 +520,7 @@ impl AgentPool {
                 .is_none_or(|agent| agent.acp.observed_background_instances.is_empty())
         {
             // Unknown discovery held this worker, but no actual work was observed.
-            self.runtime_holds.remove(&index);
+            self.clear_runtime_hold(index);
             return;
         }
         let valid = hold.continuation.as_ref().is_some_and(|continuation| {
@@ -476,7 +529,7 @@ impl AgentPool {
                 .is_some_and(|agent| self.continuation_matches(agent, &hold.scope, continuation))
         });
         if !valid {
-            self.runtime_holds.remove(&index);
+            self.clear_runtime_hold(index);
             return;
         }
         if let Some(hold) = self.runtime_holds.get_mut(&index) {

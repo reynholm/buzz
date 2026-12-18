@@ -438,6 +438,8 @@ pub struct AgentPool {
     /// for a real prompt or when the children exit and a follow-up is sent.
     runtime_holds: HashMap<usize, RuntimeHold>,
     runtime_hold_epochs: HashMap<usize, Uuid>,
+    /// When each runtime hold was installed, so reasonless holds can expire.
+    runtime_hold_installed_at: HashMap<usize, tokio::time::Instant>,
     blocked_scopes: HashMap<SessionScope, std::time::Instant>,
     hold_descriptions: HashMap<usize, Vec<(u32, String)>>,
     /// Durable session records, independent of the slots (empty after sleep).
@@ -1090,6 +1092,7 @@ impl AgentPool {
             held_since: HashMap::new(),
             runtime_holds: HashMap::new(),
             runtime_hold_epochs: HashMap::new(),
+            runtime_hold_installed_at: HashMap::new(),
             blocked_scopes: HashMap::new(),
             hold_descriptions: HashMap::new(),
             store: None,

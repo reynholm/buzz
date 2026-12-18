@@ -82,7 +82,7 @@ impl AgentPool {
     /// Forget only the retired process's ownership; durable provider state stays.
     pub(crate) fn finish_worker_retirement(&mut self, index: usize) {
         self.retire_on_return.remove(&index);
-        self.runtime_holds.remove(&index);
+        self.clear_runtime_hold(index);
         self.session_owners
             .retain(|_, owner| owner.agent_index != index);
         self.scope_workers.retain(|_, workers| {

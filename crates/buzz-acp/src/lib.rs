@@ -4366,6 +4366,9 @@ async fn run_harness(
                         tracing::warn!(%error, "background process snapshot failed; retaining holds")
                     }
                 }
+                // Unknown process state is exactly what leaves a hold reasonless,
+                // so expiry must not depend on a successful snapshot.
+                pool.reap_stale_holds(tokio::time::Instant::now());
                 for (scope, tags) in dispatch_pending(
                     &mut pool,
                     &mut queue,

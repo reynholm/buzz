@@ -237,15 +237,18 @@ async fn checked_restart_of_held_scope_releases_slot_and_retains_ordinary_input(
 
 #[tokio::test]
 async fn returning_worker_does_not_collect_process_snapshot_on_event_loop() {
-    let mut agent = worker(0).await;
+    let original = scope();
+    let mut pool = AgentPool::from_slots(vec![Some(worker(0).await)]);
+    // Uncertainty protects only a session the returning worker still owns.
+    bind(&mut pool, &original, 0);
+    let mut agent = pool.try_claim(Some(&original)).unwrap();
     agent.background_context = Some(RuntimeHold {
-        scope: scope(),
+        scope: original,
         blocking_pids: HashSet::new(),
         continuation: None,
         collection_pending: false,
     });
     agent.acp.background_child_snapshots.push_back(None);
-    let mut pool = AgentPool::from_slots(vec![None]);
     pool.return_agent(agent);
     assert_eq!(
         pool.agents[0]
