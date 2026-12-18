@@ -1486,3 +1486,6 @@ mod compaction_tests;
 
 #[path = "restart_status_runtime_tests.rs"]
 mod restart_status_tests;
+
+#[path = "session_keep_tests.rs"]
+mod keep_tests;

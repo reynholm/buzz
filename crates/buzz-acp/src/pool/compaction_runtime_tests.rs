@@ -149,6 +149,55 @@ async fn compact_waits_for_exact_busy_owner_without_cancel_or_fork() {
 }
 
 #[tokio::test]
+async fn stale_compaction_result_keeps_the_provider_session() {
+    let (fixture, ctx, mut pool, human, server) = setup().await;
+    enqueue(&ctx, &pool, &human, &scope()).await;
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    crate::control_tasks::dispatch(&mut pool, &ctx, &tx);
+    let result = tokio::time::timeout(Duration::from_secs(5), rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(result.agent.state.sessions[&scope()], "old-1");
+    ctx.session_controls.fence_dispatches(&scope());
+    assert!(!result.job.dispatch.current());
+    let config = crate::error_outcome_emission_tests::test_config();
+    let (respawn_tx, _respawn_rx) = tokio::sync::mpsc::channel(8);
+    let mut tasks = tokio::task::JoinSet::new();
+    let mut circuits = vec![crate::SlotCircuit {
+        crash_times: vec![],
+        open_until: None,
+        respawn_in_flight: false,
+    }];
+    crate::control_tasks::finish(
+        &mut pool,
+        &ctx,
+        result,
+        &Default::default(),
+        &config,
+        &mut circuits,
+        &respawn_tx,
+        &mut tasks,
+        None,
+        &mut tokio::time::Instant::now(),
+    );
+    let live = fixture
+        .record(&scope())
+        .live
+        .expect("a stale control result must not tombstone");
+    assert_eq!(live.session_id, "old-1");
+    assert!(
+        pool.has_session_for(&scope()),
+        "the owner keeps its session after a stale control result"
+    );
+    let mut returned = pool.try_claim(Some(&scope())).unwrap();
+    assert_eq!(returned.state.sessions[&scope()], "old-1");
+    returned.acp.shutdown().await;
+    pool.join_set.shutdown().await;
+    server.abort();
+}
+
+#[tokio::test]
 async fn compact_valid_admission_crosses_wire_expiry_while_waiting_for_owner() {
     let (fixture, ctx, mut pool, human, server) = setup().await;
     let owner = pool.try_claim(Some(&scope())).unwrap();

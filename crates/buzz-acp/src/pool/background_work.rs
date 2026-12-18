@@ -347,6 +347,39 @@ impl AgentPool {
         !self.runtime_holds.is_empty()
     }
 
+    /// An explicit stop of `scope`'s background collection. The owning worker
+    /// keeps its provider session and ownership; only the collection is
+    /// revoked. A running child keeps its hold so no other scope takes the
+    /// worker from under it; a hold with nothing left to protect is released.
+    pub(crate) fn revoke_background_collection(&mut self, scope: &SessionScope) {
+        let indexes: Vec<usize> = self
+            .runtime_holds
+            .iter()
+            .filter(|(_, hold)| hold.scope == *scope)
+            .map(|(index, _)| *index)
+            .collect();
+        for index in indexes {
+            let checked_out = self.agents.get(index).is_some_and(Option::is_none);
+            let Some(hold) = self.runtime_holds.get_mut(&index) else {
+                continue;
+            };
+            if let Some(continuation) = hold.continuation.take() {
+                if checked_out {
+                    self.revoked_collections
+                        .insert(index, continuation.delivery_key);
+                }
+            }
+            hold.collection_pending = false;
+            if hold.blocking_pids.is_empty() && !checked_out {
+                self.clear_runtime_hold(index);
+                self.hold_descriptions.remove(&index);
+                if let Some(Some(agent)) = self.agents.get_mut(index) {
+                    agent.acp.observed_background_instances.clear();
+                }
+            }
+        }
+    }
+
     pub(crate) fn has_background_collection_for_scope(&self, scope: &SessionScope) -> bool {
         self.runtime_holds
             .values()
@@ -438,6 +471,7 @@ impl AgentPool {
 
     pub(super) fn refresh_runtime_hold(&mut self, agent: &mut OwnedAgent) {
         self.clear_runtime_hold(agent.index);
+        let revoked = self.revoked_collections.remove(&agent.index);
         let Some(mut hold) = agent.background_context.take() else {
             agent.acp.observed_background_instances.clear();
             return;
@@ -458,7 +492,8 @@ impl AgentPool {
             None => {}    // Unknown state must not authorize killing live work.
         }
         if hold.continuation.as_ref().is_some_and(|continuation| {
-            !self.continuation_matches(agent, &hold.scope, continuation)
+            revoked == Some(continuation.delivery_key)
+                || !self.continuation_matches(agent, &hold.scope, continuation)
         }) {
             hold.continuation = None;
             hold.collection_pending = false;

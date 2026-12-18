@@ -328,6 +328,16 @@ impl SessionControlRuntime {
         Ok(true)
     }
 
+    /// Make every dispatch captured for `scope` stale without any other
+    /// control effect, so tests can isolate the stale-dispatch fences.
+    #[cfg(all(test, unix))]
+    pub(crate) fn fence_dispatches(&self, scope: &SessionScope) {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(entry) = state.scopes.get_mut(scope) {
+            entry.epoch = Uuid::new_v4();
+        }
+    }
+
     pub(crate) fn restart_intent(&self, scope: &SessionScope) -> Option<RestartIntent> {
         match self.store.as_ref()?.load(scope) {
             LoadOutcome::Found(record) => record.pending_restart,

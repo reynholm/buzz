@@ -202,6 +202,17 @@ impl SessionState {
     /// Returns `true` if the scope had an active session.
     pub fn invalidate_scope(&mut self, scope: &SessionScope, cause: DiscardCause) -> bool {
         self.discard_durable(scope, cause);
+        self.release_scope(scope)
+    }
+
+    /// Forget a scope's session in memory only. The durable record and this
+    /// state's lease are kept: the provider session stays live and pinned to
+    /// this worker's slot, so no other worker resumes it while this adapter
+    /// process may still hold it. A later write of a record another owner
+    /// has claimed since is a lease conflict and changes nothing.
+    /// Returns `true` if the scope had an active session.
+    pub(crate) fn release_scope(&mut self, scope: &SessionScope) -> bool {
+        self.retire_status(scope);
         self.background_rotation_pending.remove(scope);
         self.turn_counts.remove(scope);
         self.core_sections.remove(scope);
@@ -444,6 +455,10 @@ pub struct AgentPool {
     runtime_hold_epochs: HashMap<usize, Uuid>,
     /// When each runtime hold was installed, so reasonless holds can expire.
     runtime_hold_installed_at: HashMap<usize, tokio::time::Instant>,
+    /// Collections an explicit stop revoked while their worker was checked
+    /// out: worker index → delivery key. The worker's own copy of the hold
+    /// drops the collection when it returns; the entry is consumed then.
+    revoked_collections: HashMap<usize, Uuid>,
     blocked_scopes: HashMap<SessionScope, std::time::Instant>,
     hold_descriptions: HashMap<usize, Vec<(u32, String)>>,
     /// Durable session records, independent of the slots (empty after sleep).
@@ -522,9 +537,10 @@ fn apply_completed_before_control_signal(
     }
 }
 
-/// Why a control signal discards the session it interrupts. Only an explicit
-/// restart (`Rotate`) is a user decision; every other signal is still
-/// unclassified until its own transition is reworked.
+/// Why a control signal discards the session it interrupts. Only `Rotate` and
+/// `SwitchModel` discard it; only an explicit restart (`Rotate`) is a user
+/// decision. `SwitchModel` stays unclassified until its own transition is
+/// reworked.
 fn control_discard_cause(control_signal: &ControlSignal) -> DiscardCause {
     match control_signal {
         ControlSignal::Rotate => DiscardCause::UserRestart,
@@ -1107,6 +1123,7 @@ impl AgentPool {
             runtime_holds: HashMap::new(),
             runtime_hold_epochs: HashMap::new(),
             runtime_hold_installed_at: HashMap::new(),
+            revoked_collections: HashMap::new(),
             blocked_scopes: HashMap::new(),
             hold_descriptions: HashMap::new(),
             store: None,
@@ -1274,14 +1291,14 @@ impl AgentPool {
             .cloned()
             .collect();
         for scope in stale_scopes {
+            // This adapter process may still hold the provider session, so the
+            // record stays live under this worker's lease (see `release_scope`).
             tracing::info!(
                 agent = agent.index,
                 scope = %scope.telemetry_label(),
-                "discarding stale session after ownership changed"
+                "releasing stale session after ownership changed"
             );
-            agent
-                .state
-                .invalidate_scope(&scope, DiscardCause::Unclassified);
+            agent.state.release_scope(&scope);
             if let Some(workers) = self.scope_workers.get_mut(&scope) {
                 workers.remove(&agent.index);
             }
@@ -1567,6 +1584,7 @@ impl AgentPool {
     /// default channel policy the scope is `Conversation(channel_id)` — the sole
     /// scope for the channel — so this matches the channel-wide behavior.
     /// Returns the number of workers that held a session for the scope.
+    #[cfg(test)]
     pub fn invalidate_scope_session(&mut self, scope: &SessionScope) -> usize {
         let mut count = 0;
         for slot in &mut self.agents {
@@ -2648,7 +2666,9 @@ fn send_prompt_result(
         .as_ref()
         .is_some_and(|dispatch| !dispatch.current());
     let (outcome, batch) = if stale {
-        agent.state.invalidate(&source, DiscardCause::Unclassified);
+        // Only the output is retired. A restart has already tombstoned the
+        // record and retires this worker on return; a channel removal strips
+        // the channel's sessions. Every other fence leaves the session valid.
         agent.background_context = None;
         (outcome.discard_retired_output(), None)
     } else {
@@ -3823,9 +3843,16 @@ async fn run_prompt_execution(
                                 if !matches!(control_signal, ControlSignal::Steer | ControlSignal::Interrupt)
                                     || !agent.has_background_collection()
                                 {
-                                    agent
-                                        .state
-                                        .invalidate(&source, control_discard_cause(&control_signal));
+                                    // Stop, steer and interrupt end only the turn:
+                                    // the next turn continues the same session.
+                                    if matches!(
+                                        control_signal,
+                                        ControlSignal::Rotate | ControlSignal::SwitchModel { .. }
+                                    ) {
+                                        agent
+                                            .state
+                                            .invalidate(&source, control_discard_cause(&control_signal));
+                                    }
                                     agent.finish_background_collection();
                                 }
                                 let retry_batch =

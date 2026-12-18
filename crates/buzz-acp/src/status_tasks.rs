@@ -102,13 +102,8 @@ pub(crate) fn finish(
     pool.task_map_mut()
         .retain(|_, meta| meta.agent_index != index);
     ctx.session_controls.finish_status(&result.job);
+    // A stale dispatch retires only the status output; the session stays.
     if let Some(dispatch) = result.agent.state.control_dispatch.take() {
-        if !dispatch.current() {
-            result.agent.state.invalidate_scope(
-                &result.job.saved.scope,
-                crate::session_store::DiscardCause::Unclassified,
-            );
-        }
         dispatch.finish();
     }
     for channel in removed {

@@ -332,6 +332,85 @@ async fn restart_status_completion_clears_only_its_own_activity() {
 }
 
 #[tokio::test]
+async fn cancelled_status_result_keeps_the_provider_session() {
+    let fixture = Fixture::new();
+    let human = Keys::generate();
+    let agent = Keys::generate();
+    let channel = Uuid::new_v4();
+    let root = event(&human, channel, None, "Report progress", Some(&agent), 1);
+    let scope = SessionScope::Thread {
+        channel_id: channel,
+        root_event_id: root.id.to_hex(),
+    };
+    let (mut ctx, _relay) = setup(vec![root], channel).await;
+    ctx.agent_keys = agent;
+    admitted(&fixture, &mut ctx, &human, &scope, "!restart").await;
+    ctx.session_controls.plan_retirement(&scope, [7]);
+    ctx.session_controls
+        .retirement_report(7, crate::acp::TerminationReport::Clean);
+    let ctx = Arc::new(ctx);
+    let mut pool = AgentPool::from_slots(vec![Some(
+        fixture
+            .agent(&[("STATUS_TEXT", "Validation is the next step.")])
+            .await,
+    )]);
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let mut typing = HashMap::new();
+    crate::status_tasks::dispatch(&mut pool, &ctx, &tx, &mut typing);
+    let result = timeout(Duration::from_secs(12), rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!result.transport_failed, "the status turn completed");
+    let sid = result.agent.state.sessions[&scope].clone();
+    assert_eq!(fixture.record(&scope).live.unwrap().session_id, sid);
+    // Fence the status dispatch before its result lands, as an owner Stop
+    // or a status authority change does.
+    ctx.session_controls.fence_dispatches(&scope);
+    assert!(!result
+        .agent
+        .state
+        .control_dispatch
+        .as_ref()
+        .unwrap()
+        .current());
+    let config = crate::error_outcome_emission_tests::test_config();
+    let mut circuits = vec![crate::SlotCircuit {
+        crash_times: vec![],
+        open_until: None,
+        respawn_in_flight: false,
+    }];
+    let (respawn_tx, _respawn_rx) = mpsc::channel(8);
+    let mut tasks = tokio::task::JoinSet::new();
+    crate::status_tasks::finish(
+        &mut pool,
+        &ctx,
+        result,
+        &mut typing,
+        &HashSet::new(),
+        &config,
+        &mut circuits,
+        &respawn_tx,
+        &mut tasks,
+        None,
+        &mut tokio::time::Instant::now(),
+    );
+    let live = fixture
+        .record(&scope)
+        .live
+        .expect("a stale status result must not tombstone");
+    assert_eq!(live.session_id, sid);
+    assert_eq!(live.departed, None);
+    assert!(
+        pool.has_session_for(&scope),
+        "the owner keeps its session after a stale status result"
+    );
+    let mut returned = pool.try_claim(Some(&scope)).unwrap();
+    returned.acp.shutdown().await;
+    pool.join_set.shutdown().await;
+}
+
+#[tokio::test]
 async fn checked_restart_depths_publish_one_signed_status_and_resume_without_bootstrap() {
     for (command, depth) in [
         ("!restart none", "none"),

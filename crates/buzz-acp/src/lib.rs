@@ -4976,8 +4976,8 @@ fn handle_owner_cancel_for_scope(
 }
 
 /// Revoke background collection independently of the task's one-shot sender.
-/// Clearing its recoverable token also suppresses a late cancellation result;
-/// an idle scope with no background work retains its existing session.
+/// Clearing its recoverable token also suppresses a late cancellation result.
+/// Stop ends only the collection: the provider session stays with its owner.
 fn cancel_background_collection_for_scope(
     pool: &mut AgentPool,
     queue: &mut EventQueue,
@@ -4987,7 +4987,7 @@ fn cancel_background_collection_for_scope(
         return false;
     }
     queue.remove_continuation(scope);
-    pool.invalidate_scope_session(scope);
+    pool.revoke_background_collection(scope);
     for meta in pool
         .task_map_mut()
         .values_mut()
@@ -5962,10 +5962,7 @@ fn handle_prompt_result(
         .as_ref()
         .is_some_and(|dispatch| !dispatch.current())
     {
-        result
-            .agent
-            .state
-            .invalidate(&result.source, session_store::DiscardCause::Unclassified);
+        // Retire the output, keep the session (see `send_prompt_result`).
         result.agent.background_context = None;
         result.batch = None;
         result.outcome = result.outcome.discard_retired_output();
@@ -5979,10 +5976,8 @@ fn handle_prompt_result(
         .and_then(|batch| batch.work.as_ref())
         .is_some_and(queue::LogicalWork::cancelled)
     {
-        result
-            .agent
-            .state
-            .invalidate(&result.source, session_store::DiscardCause::Unclassified);
+        // Stop keeps the session. A restart has tombstoned the record and
+        // retires this worker; a channel removal strips the channel's sessions.
         result.agent.finish_background_collection();
         result.batch = None;
         result.outcome = result.outcome.discard_retired_output();

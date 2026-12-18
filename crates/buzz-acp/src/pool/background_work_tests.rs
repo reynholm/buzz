@@ -1179,6 +1179,41 @@ async fn background_observer_cancel_after_ordinary_control_never_resumes_collect
     }
 }
 
+#[tokio::test]
+async fn explicit_stop_revokes_checked_out_collection_but_keeps_the_session() {
+    let scope = scope();
+    let mut pool = AgentPool::from_slots(vec![Some(worker(0).await)]);
+    bind(&mut pool, &scope, 0);
+    let agent = pool.agents[0].as_mut().unwrap();
+    let session = agent.state.sessions[&scope].clone();
+    agent.remember_background_context(&PromptSource::Channel(scope.clone()), None, &session);
+    let mut hold = agent.background_context.take().unwrap();
+    hold.blocking_pids.insert(u32::MAX);
+    pool.set_runtime_hold(0, hold);
+    // The owner is busy on an ordinary turn whose one-shot control was
+    // already consumed, so only the pool can revoke its collection.
+    let mut agent = pool.try_claim(Some(&scope)).unwrap();
+    assert!(agent.has_background_collection());
+    let mut queue = EventQueue::new(DedupMode::Queue);
+    assert!(crate::cancel_background_collection_for_scope(
+        &mut pool, &mut queue, &scope
+    ));
+    agent.acp.return_children = Some(Some(HashSet::from([u32::MAX])));
+    pool.return_agent(agent);
+
+    assert_eq!(
+        pool.agents[0].as_ref().unwrap().state.sessions.get(&scope),
+        Some(&session),
+        "Stop keeps the owner's session"
+    );
+    assert!(pool.has_session_for(&scope));
+    assert!(
+        pool.runtime_holds[&0].continuation.is_none(),
+        "a revoked collection must not come back with its worker"
+    );
+    assert!(!pool.has_background_collection_for_scope(&scope));
+}
+
 #[path = "background_uncertainty_tests.rs"]
 mod uncertainty_tests;
 

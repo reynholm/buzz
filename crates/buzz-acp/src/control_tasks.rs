@@ -101,12 +101,7 @@ pub(crate) fn finish(
         .retain(|_, meta| meta.agent_index != index);
     ctx.session_controls
         .finish_compaction_job(&result.job, result.outcome);
-    if !result.job.dispatch.current() {
-        result.agent.state.invalidate_scope(
-            &result.job.job.scope,
-            crate::session_store::DiscardCause::Unclassified,
-        );
-    }
+    // A stale dispatch retires only the control's result; the session stays.
     if let Some(dispatch) = result.agent.state.control_dispatch.take() {
         dispatch.finish();
     }

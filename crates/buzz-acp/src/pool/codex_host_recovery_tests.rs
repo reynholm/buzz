@@ -531,8 +531,9 @@ async fn codex_host_warning_during_interrupt_preserves_earlier_collection() {
         ));
         let result = fixture.result().await;
         assert_eq!(
-            result.agent.state.sessions.get(&fixture.scope) == Some(&session),
-            preserve
+            result.agent.state.sessions.get(&fixture.scope),
+            Some(&session),
+            "neither interrupt nor stop ends the provider session"
         );
         fixture.apply(result);
         assert!(
