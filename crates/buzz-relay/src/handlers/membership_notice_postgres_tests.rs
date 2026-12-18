@@ -371,6 +371,56 @@ async fn moderation_kick_notifies_the_kicked_member_after_cleanup() {
     );
 }
 
+#[tokio::test]
+#[ignore = "requires Postgres and Redis"]
+async fn channel_restore_delivers_notice_in_the_same_second_as_creation() {
+    let (state, tenant) = fixture().await;
+    let owner = Keys::generate();
+    let mut rx = subscribe_notices(&state, &tenant, &owner);
+    let mut barrier = notice_barrier::install(&owner.public_key().to_bytes());
+    barrier.pin_created_at(nostr::Timestamp::now().as_secs());
+
+    let create = tokio::spawn({
+        let (state, tenant, owner) = (state.clone(), tenant.clone(), owner.clone());
+        async move { create_channel(&state, &tenant, &owner, &[]).await }
+    });
+    at_receipt(&mut barrier, async |_| ()).await;
+    let channel = create.await.expect("create channel").to_string();
+    let created = live_notices(&mut rx);
+    assert_eq!(created.len(), 1, "creation notices: {created:?}");
+
+    publish(
+        &state,
+        &tenant,
+        &owner,
+        9002,
+        &[&["h", &channel], &["archived", "true"]],
+    )
+    .await;
+    let restore = tokio::spawn({
+        let channel = channel.clone();
+        async move {
+            publish(
+                &state,
+                &tenant,
+                &owner,
+                9002,
+                &[&["h", &channel], &["archived", "false"]],
+            )
+            .await;
+        }
+    });
+    at_receipt(&mut barrier, async |_| ()).await;
+    restore.await.expect("restore channel");
+    let restored = live_notices(&mut rx);
+    assert_eq!(restored.len(), 1, "restore notices: {restored:?}");
+    assert_eq!(
+        (restored[0].0, &restored[0].1),
+        (KIND_MEMBER_ADDED_NOTIFICATION as u64, &channel)
+    );
+    assert_ne!(restored[0].2, created[0].2);
+}
+
 /// A recipient whose channel set is cached when its moderation DM is
 /// created still finds the DM in the read its notice prompts.
 #[tokio::test]

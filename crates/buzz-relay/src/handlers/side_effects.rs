@@ -2584,7 +2584,8 @@ pub(crate) async fn persist_edit_metadata(
         fan_out_system_message(tenant, state, channel_id, message).await;
     }
     if unarchived {
-        resubscribe_members_after_unarchive(tenant, state, channel_id, &actor_bytes).await;
+        resubscribe_members_after_unarchive(tenant, state, channel_id, &actor_bytes, &event.id)
+            .await;
     }
     if let Err(e) = emit_group_discovery_events(tenant, state, channel_id).await {
         warn!(channel = %channel_id, error = %e, "NIP-29 group discovery emission failed");
@@ -2602,17 +2603,14 @@ pub(crate) async fn persist_edit_metadata(
 /// remove/re-add uses to recover. Humans self-heal via the re-emitted
 /// kind:39000 discovery, so this is intentionally agent-scoped.
 ///
-/// Known limitation: emit_membership_notification builds a created_at=now
-/// event with no nonce, and insert_event skips fan-out on a duplicate id.
-/// Four sub-second toggles (archive->unarchive->archive->unarchive) on the
-/// same channel by the same actor could collide ids and skip a fan-out.
-/// Not reachable in practice — unarchive has a single human-driven caller;
-/// the reaper only auto-archives — so we don't engineer around it.
+/// The source event gives the notice its own ID when a channel is created
+/// and restored in the same second.
 async fn resubscribe_members_after_unarchive(
     tenant: &TenantContext,
     state: &Arc<AppState>,
     channel_id: Uuid,
     actor_bytes: &[u8],
+    source: &nostr::EventId,
 ) {
     let members = match state
         .db
@@ -2625,14 +2623,16 @@ async fn resubscribe_members_after_unarchive(
             return;
         }
     };
+    let cause = [Tag::event(*source)];
     for member in members {
-        if let Err(e) = emit_membership_notification(
+        if let Err(e) = emit_membership_notification_tagged(
             tenant,
             state,
             channel_id,
             &member.pubkey,
             actor_bytes,
             KIND_MEMBER_ADDED_NOTIFICATION,
+            &cause,
         )
         .await
         {
