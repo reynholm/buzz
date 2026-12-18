@@ -1333,98 +1333,79 @@ async fn update_channel_on(
         }
     }
 
-    // Build SET clause dynamically — only include fields that are provided.
-    // Track parameter index for positional placeholders.
-    let mut set_parts: Vec<String> = Vec::new();
-    let mut param_idx: usize = 1;
-    if updates.name.is_some() {
-        set_parts.push(format!("name = ${param_idx}"));
-        param_idx += 1;
-    }
-    if updates.description.is_some() {
-        set_parts.push(format!("description = ${param_idx}"));
-        param_idx += 1;
-    }
-    if updates.visibility.is_some() {
-        set_parts.push(format!("visibility = ${param_idx}::channel_visibility"));
-        param_idx += 1;
-    }
-    if updates.join_role.is_some() {
-        set_parts.push(format!("join_role = ${param_idx}"));
-        param_idx += 1;
-    }
-    if updates.unlisted.is_some() {
-        set_parts.push(format!("unlisted = ${param_idx}"));
-        param_idx += 1;
-    }
-    if updates.auto_join.is_some() {
-        set_parts.push(format!("auto_join = ${param_idx}"));
-        param_idx += 1;
-    }
-    if let Some(ref ttl) = updates.ttl_seconds {
-        // Set ttl_seconds, then reset the deadline from now (or clear both).
-        set_parts.push(format!("ttl_seconds = ${param_idx}"));
-        param_idx += 1;
-        match ttl {
-            Some(_) => set_parts.push(format!(
-                "ttl_deadline = NOW() + (${} || ' seconds')::interval",
-                param_idx - 1
-            )),
-            None => set_parts.push("ttl_deadline = NULL".to_string()),
-        }
-    }
-    if updates.labels.is_some() {
-        set_parts.push(format!("labels = ${param_idx}"));
-        param_idx += 1;
-    }
-    let channel_param_idx = param_idx + 1;
-    let sql = format!(
-        "UPDATE channels SET {}, updated_at = NOW() WHERE community_id = ${param_idx} AND id = ${channel_param_idx} AND deleted_at IS NULL",
-        set_parts.join(", ")
-    );
+    // One static statement. A `None` field binds NULL and keeps the column
+    // (`COALESCE`); no field can be set to NULL, except through the TTL flag,
+    // which sets or clears the TTL and resets its deadline from now.
+    // Keep each audience's last loss separately: unlisting can take a channel
+    // out of broad reads before another edit takes it out of named reads.
+    let ttl_set = updates.ttl_seconds.is_some();
+    let ttl_seconds = updates.ttl_seconds.flatten();
+    let q = sqlx::query(
+        "UPDATE channels SET \
+         name = COALESCE($1, name), \
+         description = COALESCE($2, description), \
+         visibility = COALESCE($3::channel_visibility, visibility), \
+         join_role = COALESCE($4, join_role), \
+         unlisted = COALESCE($5, unlisted), \
+         auto_join = COALESCE($6, auto_join), \
+         ttl_seconds = CASE WHEN $7 THEN $8::int ELSE ttl_seconds END, \
+         ttl_deadline = CASE WHEN $7 THEN NOW() + $8::int * INTERVAL '1 second' \
+                             ELSE ttl_deadline END, \
+         labels = COALESCE($9::text[], labels), \
+         artifact_access_modified_at = CASE \
+             WHEN (COALESCE($3::channel_visibility, visibility) = 'open' \
+                   AND (visibility <> 'open' OR (unlisted AND NOT COALESCE($5, unlisted)))) \
+               OR ($7 AND $8::int IS NULL AND ttl_seconds IS NOT NULL) \
+             THEN clock_timestamp() ELSE artifact_access_modified_at END, \
+         artifact_listed_access_lost_at = CASE \
+             WHEN ttl_seconds IS NULL AND visibility = 'open' AND NOT unlisted \
+               AND (COALESCE($3::channel_visibility, visibility) <> 'open' \
+                    OR COALESCE($5, unlisted) OR ($7 AND $8::int IS NOT NULL)) \
+             THEN clock_timestamp() ELSE artifact_listed_access_lost_at END, \
+         artifact_open_access_lost_at = CASE \
+             WHEN ttl_seconds IS NULL AND visibility = 'open' \
+               AND (COALESCE($3::channel_visibility, visibility) <> 'open' \
+                    OR ($7 AND $8::int IS NOT NULL)) \
+             THEN clock_timestamp() ELSE artifact_open_access_lost_at END, \
+         artifact_member_access_lost_at = CASE \
+             WHEN ttl_seconds IS NULL AND $7 AND $8::int IS NOT NULL \
+             THEN clock_timestamp() ELSE artifact_member_access_lost_at END, \
+         updated_at = NOW() \
+         WHERE community_id = $10 AND id = $11 AND deleted_at IS NULL",
+    )
+    .bind(updates.name.as_deref())
+    .bind(updates.description.as_deref())
+    .bind(updates.visibility.as_deref())
+    .bind(updates.join_role.as_deref())
+    .bind(updates.unlisted)
+    .bind(updates.auto_join)
+    .bind(ttl_set)
+    .bind(ttl_seconds)
+    .bind(updates.labels.as_ref())
+    .bind(community_id.as_uuid())
+    .bind(channel_id);
 
-    let mut q = sqlx::query(sqlx::AssertSqlSafe(sql));
-    if let Some(ref name) = updates.name {
-        q = q.bind(name);
-    }
-    if let Some(ref desc) = updates.description {
-        q = q.bind(desc);
-    }
-    if let Some(ref vis) = updates.visibility {
-        q = q.bind(vis);
-    }
-    if let Some(ref join_role) = updates.join_role {
-        q = q.bind(join_role);
-    }
-    if let Some(unlisted) = updates.unlisted {
-        q = q.bind(unlisted);
-    }
-    if let Some(auto_join) = updates.auto_join {
-        q = q.bind(auto_join);
-    }
-    if let Some(ref ttl) = updates.ttl_seconds {
-        q = q.bind(*ttl);
-    }
-    if let Some(ref labels) = updates.labels {
-        q = q.bind(labels);
-    }
-    q = q.bind(community_id.as_uuid());
-    q = q.bind(channel_id);
-
-    // The current name is what a visibility or unlisted change that
-    // [`LISTED_NAME_INDEX`] refuses would have listed.
-    let (policy_changed, current_name) = if updates.visibility.is_some()
-        || updates.ttl_seconds.is_some()
-        || updates.unlisted.is_some()
-    {
-        sqlx::query_as::<_,(bool, String)>("SELECT (($3::text IS NOT NULL AND visibility::text IS DISTINCT FROM $3) OR ($4 AND ttl_seconds IS DISTINCT FROM $5::int) OR ($6::bool IS NOT NULL AND unlisted IS DISTINCT FROM $6)), name FROM channels WHERE community_id=$1 AND id=$2")
-            .bind(community_id.as_uuid()).bind(channel_id).bind(updates.visibility.as_deref())
-            .bind(updates.ttl_seconds.is_some()).bind(updates.ttl_seconds.flatten()).bind(updates.unlisted)
-            .fetch_one(tx.conn()).await
+    // Check the old values while the channel settings lock still holds.
+    let (policy_changed, current_name) =
+        if updates.visibility.is_some() || ttl_set || updates.unlisted.is_some() {
+            sqlx::query_as::<_, (bool, String)>(
+                "SELECT (($3::text IS NOT NULL AND visibility::text IS DISTINCT FROM $3) \
+              OR ($4 AND ttl_seconds IS DISTINCT FROM $5::int) \
+              OR ($6::bool IS NOT NULL AND unlisted IS DISTINCT FROM $6)), name \
+             FROM channels WHERE community_id = $1 AND id = $2",
+            )
+            .bind(community_id.as_uuid())
+            .bind(channel_id)
+            .bind(updates.visibility.as_deref())
+            .bind(ttl_set)
+            .bind(ttl_seconds)
+            .bind(updates.unlisted)
+            .fetch_one(tx.conn())
+            .await
             .map(|(changed, name)| (changed, Some(name)))?
-    } else {
-        (false, None)
-    };
+        } else {
+            (false, None)
+        };
     let result = q
         .execute(tx.conn())
         .await
@@ -1433,14 +1414,21 @@ async fn update_channel_on(
         return Err(DbError::ChannelNotFound(channel_id));
     }
     if policy_changed {
-        sqlx::query(
-            "UPDATE communities SET artifact_policy_modified_at=clock_timestamp() \
-             WHERE id=$1 AND deletion_state = 'active'",
-        )
-        .bind(community_id.as_uuid())
-        .execute(tx.conn())
-        .await?;
+        mark_legacy_artifact_access_change(tx).await?;
     }
+    Ok(())
+}
+
+async fn mark_legacy_artifact_access_change(tx: &mut crate::AdmittedTx) -> Result<()> {
+    let community_id = tx.community();
+    sqlx::query(
+        "UPDATE communities SET artifact_policy_modified_at=clock_timestamp() \
+         WHERE id = $1 AND deletion_state = 'active' \
+         AND current_setting('buzz.artifact_incremental_channel_changes', true) IS DISTINCT FROM 'on'",
+    )
+    .bind(community_id.as_uuid())
+    .execute(tx.conn())
+    .await?;
     Ok(())
 }
 
@@ -1877,19 +1865,15 @@ async fn soft_delete_on(w: &mut ChannelSettingsWriter<'_>) -> Result<()> {
     }
     let channel_id = w.channel_id;
     let community_id = w.tx.community();
-    sqlx::query("UPDATE channels SET deleted_at = NOW() WHERE community_id = $1 AND id = $2")
-        .bind(community_id.as_uuid())
-        .bind(channel_id)
-        .execute(w.tx.conn())
-        .await?;
+    // Artifact sync reads `deleted_at` as a change time, like other sync stamps.
     sqlx::query(
-        "UPDATE communities SET artifact_policy_modified_at=clock_timestamp() \
-         WHERE id=$1 AND deletion_state = 'active'",
+        "UPDATE channels SET deleted_at = clock_timestamp() WHERE community_id = $1 AND id = $2",
     )
     .bind(community_id.as_uuid())
+    .bind(channel_id)
     .execute(w.tx.conn())
     .await?;
-    Ok(())
+    mark_legacy_artifact_access_change(w.tx).await
 }
 
 /// Archive ephemeral channels whose TTL deadline has passed.

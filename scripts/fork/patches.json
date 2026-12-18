@@ -23364,6 +23364,56 @@
       "verification_commands": [
         "cargo test -p buzz-auth -p buzz-pubsub -p buzz-relay"
       ]
+    },
+    {
+      "path": "migrations/20261218221313_channel_artifact_access_loss.sql",
+      "responsibility": "Add channel-scoped artifact access timestamps and their bounded lookup index",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-db -p buzz-relay"
+      ]
+    },
+    {
+      "path": "migrations/20261218221315_index_channel_artifact_access_loss.sql",
+      "responsibility": "Add channel-scoped artifact access timestamps and their bounded lookup index",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-db -p buzz-relay"
+      ]
+    },
+    {
+      "path": "migrations/20261218221312_channel_artifact_access_stamp.sql",
+      "responsibility": "Add channel-scoped artifact access timestamps and their bounded lookup index",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-db -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/artifact_sync.rs",
+      "responsibility": "Apply incremental additions and removals to the currently authorized reader",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-db -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/api/artifact_sync.rs",
+      "responsibility": "Preserve checkpoint recovery for original writers",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-db -p buzz-relay"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

@@ -43,6 +43,8 @@ struct Token {
     reader: String,
     query: String,
     at: DateTime<Utc>,
+    // The community policy stamp still protects checkpoints issued before the
+    // serving fleet switched to channel-specific changes.
     policy: DateTime<Utc>,
     since: Option<DateTime<Utc>>,
     position: Option<Position>,
@@ -225,6 +227,8 @@ async fn execute(
         if previous.at < now - Duration::days(CHECKPOINT_DAYS) {
             return Err(reset("checkpoint_expired"));
         }
+        // A writer in compatibility mode moves the stamp, which forces a
+        // rebuild for checkpoints from before that channel access change.
         if previous.policy != policy {
             return Err(reset("policy_changed"));
         }

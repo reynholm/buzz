@@ -16577,3 +16577,43 @@ Preserve durable federation revocation and mixed-mode relay admission
 New module: `false`.
 
 - Verify: `cargo test -p buzz-auth -p buzz-pubsub -p buzz-relay`
+
+## `migrations/20261218221313_channel_artifact_access_loss.sql`
+
+Add channel-scoped artifact access timestamps and their bounded lookup index
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `migrations/20261218221315_index_channel_artifact_access_loss.sql`
+
+Add channel-scoped artifact access timestamps and their bounded lookup index
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `migrations/20261218221312_channel_artifact_access_stamp.sql`
+
+Add channel-scoped artifact access timestamps and their bounded lookup index
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-db/src/store/artifact_sync.rs`
+
+Apply incremental additions and removals to the currently authorized reader
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-relay/src/api/artifact_sync.rs`
+
+Preserve checkpoint recovery for original writers
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`

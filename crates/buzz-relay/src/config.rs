@@ -335,6 +335,8 @@ pub struct Config {
     /// Canonical startup bootstrap is preserved. Changes require a restart.
     /// Set via `BUZZ_MULTI_COMMUNITY_RELAY=true|false`.
     pub multi_community_relay: bool,
+    /// Enable channel-specific incremental artifact changes after the fleet cutover.
+    pub artifact_incremental_channel_changes: bool,
 
     /// Configured operator-listener identities and their HTTP(S) delivery URLs.
     pub operator_listener_delivery_urls: HashMap<String, url::Url>,
@@ -1671,6 +1673,10 @@ impl Config {
             relay_operator_api_origin,
             relay_operator_pubkeys,
             multi_community_relay,
+            artifact_incremental_channel_changes: parse_bool(
+                "BUZZ_ARTIFACT_INCREMENTAL_CHANNEL_CHANGES",
+                false,
+            )?,
             operator_listener_delivery_urls,
             storage_usage_delivery_url,
             allow_nip_oa_auth,

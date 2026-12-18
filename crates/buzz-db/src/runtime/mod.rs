@@ -677,6 +677,9 @@ pub struct DbConfig {
     /// Enable push producers on every writer connection. Defaults to false.
     /// Relay startup copies `BUZZ_PUSH_ENABLED`; auxiliary writers stay off.
     pub push_enabled: bool,
+    /// Read channel access changes incrementally and use them in place of the
+    /// legacy policy stamp for channel-only edits. Enable across the serving fleet.
+    pub artifact_incremental_channel_changes: bool,
     /// Postgres connection URL (usually sourced from `DATABASE_URL`).
     pub database_url: String,
     /// Optional read-replica connection URL (usually sourced from
@@ -737,6 +740,7 @@ impl Default for DbConfig {
     fn default() -> Self {
         Self {
             push_enabled: false,
+            artifact_incremental_channel_changes: false,
             database_url: "postgres://buzz:buzz_dev@localhost:5432/buzz".to_string(), // sadscan:disable np.postgres.1
             read_database_url: None,
             max_connections: 20,
@@ -876,6 +880,7 @@ impl Db {
         };
 
         let push_enabled = config.push_enabled;
+        let artifact_incremental_channel_changes = config.artifact_incremental_channel_changes;
         let lock_timeout_ms = config.lock_timeout_ms;
         let idle_txn_timeout_ms = config.idle_txn_timeout_ms;
         let statement_timeout_ms = config.effective_statement_timeout_ms();
@@ -936,7 +941,8 @@ impl Db {
                                 set_config('statement_timeout', $3, false), \
                                 set_config('default_transaction_read_only', $4, false), \
                                 set_config('buzz.push_enabled', $5, false), \
-                                set_config('buzz.push_async_enqueue', 'on', false)",
+                                set_config('buzz.push_async_enqueue', 'on', false), \
+                                set_config('buzz.artifact_incremental_channel_changes', $6, false)",
                     )
                     .bind(lock_timeout_ms.to_string())
                     .bind(idle_txn_timeout_ms.to_string())
@@ -947,6 +953,7 @@ impl Db {
                         "off"
                     })
                     .bind(if push_enabled { "on" } else { "off" })
+                    .bind(if artifact_incremental_channel_changes { "on" } else { "off" })
                     .execute(&mut *conn)
                     .await
                     {
