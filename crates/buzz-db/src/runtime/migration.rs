@@ -866,6 +866,7 @@ mod postgres_tests {
             "operator_listener_pubkeys",
             "operator_listener_outbox",
             "community_auth_upgrades",
+            "media_backfill_requests",
         ] {
             if normalized[insert_pos..].contains(&format!("'{value}'")) {
                 globals.insert(value.to_owned());
@@ -2399,8 +2400,8 @@ mod postgres_tests {
         // Ensure their SQL cannot introduce relay community-scoped data.
         let gateway_migrators = ["buzz-push-gateway", "buzz-webhook-gateway"].map(|gateway| {
             let directory = crates_dir.join(gateway);
-            for entry in std::fs::read_dir(directory.join("migrations"))
-                .expect("read gateway migrations")
+            for entry in
+                std::fs::read_dir(directory.join("migrations")).expect("read gateway migrations")
             {
                 let path = entry.expect("read gateway migration entry").path();
                 if path.extension().and_then(|ext| ext.to_str()) != Some("sql") {
@@ -3354,6 +3355,7 @@ mod postgres_tests {
             "communities",
             "entity_deletion_stage_history",
             "user_deletion_fences",
+            "media_backfill_requests",
             "workflow_runs",
             "workflow_approvals",
             "scheduled_workflow_fires",
@@ -3422,6 +3424,7 @@ mod postgres_tests {
             "entity_deletion_requests",
             "entity_deletion_stage_history",
             "user_deletion_fences",
+            "media_backfill_requests",
             "entity_deletion_approvals",
             "workflow_runs",
             "push_gateway_installations",

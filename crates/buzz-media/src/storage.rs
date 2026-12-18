@@ -16,6 +16,28 @@ use s3::request::Request as _;
 use s3::{Bucket, Region};
 use serde::{Deserialize, Serialize};
 
+fn version_read_error(status: u16, body: &[u8]) -> MediaError {
+    #[derive(Deserialize)]
+    struct S3ErrorBody {
+        #[serde(rename = "Code")]
+        code: String,
+    }
+    let code = quick_xml::de::from_reader::<_, S3ErrorBody>(body)
+        .ok()
+        .map(|value| value.code);
+    let message = match &code {
+        Some(code) => format!("version read failed: {status} {code}"),
+        None => format!("version read failed: {status}"),
+    };
+    match (status, code.as_deref()) {
+        // Reads start at byte zero. An unsatisfiable range identifies an empty receipt.
+        (404, Some("NoSuchKey" | "NoSuchVersion"))
+        | (416, Some("InvalidRange"))
+        | (410 | 412, _) => MediaError::InvalidObjectVersion(message),
+        _ => MediaError::StorageError(message),
+    }
+}
+
 /// A stream of byte chunks from S3, usable with `axum::body::Body::from_stream()`.
 pub type ByteStream = Pin<Box<dyn futures_core::Stream<Item = Result<Bytes, MediaError>> + Send>>;
 
@@ -56,6 +78,8 @@ pub struct ObjectVersionRef {
 pub struct ObjectVersionsPage {
     /// Object versions and delete markers returned by this page.
     pub entries: Vec<ObjectVersionEntry>,
+    /// ETags pin the bytes of mutable null versions between listing and reading.
+    pub null_version_etags: HashMap<String, String>,
     /// Next key marker for truncated listings.
     pub next_key_marker: Option<String>,
     /// Next version-id marker for truncated listings.
@@ -69,6 +93,7 @@ struct ListVersionFields {
     key: Option<String>,
     version_id: Option<String>,
     size: Option<u64>,
+    etag: Option<String>,
 }
 
 fn local_name(name: &[u8]) -> &[u8] {
@@ -100,6 +125,7 @@ fn parse_list_version_entry(
     reader: &mut Reader<&[u8]>,
     start: &BytesStart<'_>,
     kind: ObjectVersionKind,
+    null_etags: &mut HashMap<String, String>,
 ) -> Result<ObjectVersionEntry, MediaError> {
     let mut fields = ListVersionFields::default();
     loop {
@@ -107,6 +133,14 @@ fn parse_list_version_entry(
             Event::Start(child) => match local_name(child.local_name().as_ref()) {
                 b"Key" => fields.key = Some(read_element_text(reader, &child)?),
                 b"VersionId" => fields.version_id = Some(read_element_text(reader, &child)?),
+                b"ETag" => {
+                    let text = read_element_text(reader, &child)?;
+                    fields.etag = Some(
+                        quick_xml::escape::unescape(&text)
+                            .map_err(xml_error)?
+                            .into_owned(),
+                    );
+                }
                 b"Size" => {
                     let size = read_element_text(reader, &child)?;
                     fields.size = Some(size.parse::<u64>().map_err(xml_error)?);
@@ -128,6 +162,11 @@ fn parse_list_version_entry(
                         "ListObjectVersions entry missing VersionId".to_string(),
                     )
                 })?;
+                if kind == ObjectVersionKind::Object && version_id == "null" {
+                    if let Some(etag) = fields.etag {
+                        null_etags.insert(key.clone(), etag);
+                    }
+                }
                 return Ok(ObjectVersionEntry {
                     key,
                     version_id,
@@ -153,6 +192,7 @@ fn parse_object_versions_page(xml: &[u8]) -> Result<ObjectVersionsPage, MediaErr
     let mut reader = Reader::from_reader(xml);
     reader.config_mut().trim_text(true);
     let mut entries = Vec::new();
+    let mut null_version_etags = HashMap::new();
     let mut next_key_marker = None;
     let mut next_version_id_marker = None;
     let mut is_truncated = false;
@@ -164,11 +204,13 @@ fn parse_object_versions_page(xml: &[u8]) -> Result<ObjectVersionsPage, MediaErr
                     &mut reader,
                     &start,
                     ObjectVersionKind::Object,
+                    &mut null_version_etags,
                 )?),
                 b"DeleteMarker" => entries.push(parse_list_version_entry(
                     &mut reader,
                     &start,
                     ObjectVersionKind::DeleteMarker,
+                    &mut null_version_etags,
                 )?),
                 b"IsTruncated" => {
                     let value = read_element_text(&mut reader, &start)?;
@@ -195,6 +237,7 @@ fn parse_object_versions_page(xml: &[u8]) -> Result<ObjectVersionsPage, MediaErr
 
     Ok(ObjectVersionsPage {
         entries,
+        null_version_etags,
         next_key_marker,
         next_version_id_marker,
         is_truncated,
@@ -735,6 +778,28 @@ mod tests {
         assert_eq!(body.len(), CHUNKS * 10);
     }
 
+    #[test]
+    fn failed_version_reads_distinguish_receipts_from_storage_failures() {
+        for (status, code, skippable) in [
+            (404, "NoSuchVersion", true),
+            (404, "NoSuchKey", true),
+            (416, "InvalidRange", true),
+            (412, "PreconditionFailed", true),
+            (404, "NoSuchBucket", false),
+            (404, "", false),
+            (403, "AccessDenied", false),
+            (503, "ServiceUnavailable", false),
+        ] {
+            let body = format!("<Error><Code>{code}</Code></Error>");
+            let error = version_read_error(status, body.as_bytes());
+            assert_eq!(
+                matches!(error, MediaError::InvalidObjectVersion(_)),
+                skippable,
+                "{status} {code}"
+            );
+        }
+    }
+
     /// The bulk-delete fold is the retry-idempotence contract: legacy MinIO
     /// absent-key errors count as success, version artifacts are surfaced for
     /// fail-closed handling, and anything else stays a per-key failure.
@@ -1171,4 +1236,64 @@ pub struct BlobMeta {
     /// Video duration in seconds. `None` for non-video blobs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub duration_secs: Option<f64>,
+}
+
+impl MediaStorage {
+    /// Read a small attribution record at its exact immutable version. A bounded
+    /// Range request avoids fetching arbitrary media bytes as upload metadata.
+    pub async fn get_small_version(
+        &self,
+        key: &str,
+        version_id: &str,
+        max_bytes: usize,
+    ) -> Result<Vec<u8>, MediaError> {
+        self.get_small_version_matching(key, version_id, max_bytes, None)
+            .await
+    }
+
+    /// Read a bounded version and verify its returned ETag when a listing
+    /// identified a mutable null version.
+    pub async fn get_small_version_matching(
+        &self,
+        key: &str,
+        version_id: &str,
+        max_bytes: usize,
+        etag: Option<&str>,
+    ) -> Result<Vec<u8>, MediaError> {
+        let bucket = self
+            .bucket
+            .with_extra_query(HashMap::from([(
+                "versionId".to_owned(),
+                version_id.to_owned(),
+            )]))
+            .map_err(|e| MediaError::StorageError(e.to_string()))?;
+        let response = bucket
+            .get_object_range(key, 0, Some(max_bytes as u64))
+            .await
+            .map_err(|error| match error {
+                s3::error::S3Error::HttpFailWithBody(code, body) => {
+                    version_read_error(code, body.as_bytes())
+                }
+                other => MediaError::StorageError(other.to_string()),
+            })?;
+        if !matches!(response.status_code(), 200 | 206) {
+            return Err(version_read_error(
+                response.status_code(),
+                response.as_slice(),
+            ));
+        }
+        if response.as_slice().len() > max_bytes {
+            return Err(MediaError::InvalidObjectVersion(
+                "upload record exceeds size bound".into(),
+            ));
+        }
+        if let Some(expected) = etag {
+            if response.headers().get("etag").map(String::as_str) != Some(expected) {
+                return Err(MediaError::InvalidObjectVersion(
+                    "listed upload record ETag changed".into(),
+                ));
+            }
+        }
+        Ok(response.to_vec())
+    }
 }

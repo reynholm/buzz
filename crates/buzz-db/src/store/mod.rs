@@ -56,6 +56,8 @@ pub mod group_discovery;
 pub mod leader_lock;
 /// Atomic managed report election.
 pub mod managed_delivery;
+/// Resumable import of historical upload receipts.
+pub mod media_backfill;
 /// Compact viewer membership projections.
 pub mod membership_snapshot;
 /// Community moderation: reports, bans/timeouts, audit actions.

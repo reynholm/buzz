@@ -17353,3 +17353,67 @@ Apply the workflow destination policy while preserving public HTTP for existing 
 New module: `false`.
 
 - Verify: `cargo test --locked -p buzz-workflow -p buzz-relay`
+
+## `crates/buzz-admin/src/media_backfill.rs`
+
+Recover historical attribution from exact S3 receipt versions with resumable PostgreSQL checkpoints
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-admin -p buzz-db -p buzz-media`
+
+## `crates/buzz-admin/src/media_backfill/report.rs`
+
+Recover historical attribution from exact S3 receipt versions with resumable PostgreSQL checkpoints
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-admin -p buzz-db -p buzz-media`
+
+## `crates/buzz-admin/tests/media_backfill/continuation.rs`
+
+Recover historical attribution from exact S3 receipt versions with resumable PostgreSQL checkpoints
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-admin -p buzz-db -p buzz-media`
+
+## `crates/buzz-admin/tests/postgres_media_backfill.rs`
+
+Recover historical attribution from exact S3 receipt versions with resumable PostgreSQL checkpoints
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-admin -p buzz-db -p buzz-media`
+
+## `crates/buzz-db/src/store/media_backfill.rs`
+
+Recover historical attribution from exact S3 receipt versions with resumable PostgreSQL checkpoints
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-admin -p buzz-db -p buzz-media`
+
+## `migrations/20261218224948_media_backfill_requests.sql`
+
+Recover historical attribution from exact S3 receipt versions with resumable PostgreSQL checkpoints
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-admin -p buzz-db -p buzz-media`
+
+## `schema/seeds/media_backfill_requests.sql`
+
+Recover historical attribution from exact S3 receipt versions with resumable PostgreSQL checkpoints
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-admin -p buzz-db -p buzz-media`
+
+## `schema/tables/public/media_backfill_requests.sql`
+
+Recover historical attribution from exact S3 receipt versions with resumable PostgreSQL checkpoints
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-admin -p buzz-db -p buzz-media`
