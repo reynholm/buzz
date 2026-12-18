@@ -4565,12 +4565,17 @@ mod tests {
                 _channel_id: &str,
                 _text: &str,
                 _authored_text: &str,
+                _may_direct_agents: bool,
                 _author_pubkey: &str,
                 _reply_to: Option<&str>,
             ) -> std::pin::Pin<
                 Box<
-                    dyn std::future::Future<Output = Result<String, buzz_workflow::ActionSinkError>>
-                        + Send
+                    dyn std::future::Future<
+                            Output = Result<
+                                buzz_workflow::SentMessage,
+                                buzz_workflow::ActionSinkError,
+                            >,
+                        > + Send
                         + '_,
                 >,
             > {
@@ -4592,7 +4597,10 @@ mod tests {
                             .store(true, std::sync::atomic::Ordering::SeqCst);
                         descendant.complete();
                     }
-                    Ok("synthetic-effect-complete".to_owned())
+                    Ok(buzz_workflow::SentMessage {
+                        event_id: "synthetic-effect-complete".to_owned(),
+                        agent_mentions_withheld: false,
+                    })
                 })
             }
         }

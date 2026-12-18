@@ -67,7 +67,13 @@ async fn deployment_manual_webhook_and_approval_runs_finish_after_legacy_timeout
         .unwrap();
     let approval_run = state
         .db
-        .create_workflow_run(community, workflow, None, None)
+        .create_workflow_run(
+            community,
+            workflow,
+            None,
+            None,
+            &buzz_db::workflow::RunCause::Schedule,
+        )
         .await
         .unwrap();
     state

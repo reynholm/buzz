@@ -1079,7 +1079,7 @@ mod postgres_tests {
         let mut migrations: Vec<_> = MIGRATOR.iter().collect();
         migrations.sort_by_key(|migration| migration.version);
 
-        assert_eq!(migrations.len(), 87);
+        assert_eq!(migrations.len(), 89);
         assert!(migrations[84]
             .sql
             .as_str()
@@ -1092,6 +1092,14 @@ mod postgres_tests {
             .sql
             .as_str()
             .contains("CREATE TABLE media_uploaders"));
+        assert!(migrations[87]
+            .sql
+            .as_str()
+            .contains("ADD COLUMN cause_source TEXT"));
+        assert!(migrations[88]
+            .sql
+            .as_str()
+            .contains("VALIDATE CONSTRAINT workflow_runs_cause_pubkey_check"));
         for (index, migration) in migrations.iter().enumerate() {
             assert_eq!(migration.version, (index + 1) as i64);
         }
@@ -3134,7 +3142,7 @@ mod postgres_tests {
     #[ignore = "requires Postgres"]
     async fn fork_0056_upgrade_preserves_checksum_and_canonical_ledger() {
         let pool = connect_test_pool().await;
-        for through in [56, 69, 83] {
+        for through in [56, 69, 83, 87] {
             reset_public_schema(&pool).await;
             run_migrations_through(&pool, through).await.unwrap();
             let checksums: Vec<(i64, String)> = sqlx::query_as(
@@ -3144,6 +3152,9 @@ mod postgres_tests {
             .await
             .unwrap();
             assert_eq!(checksums[55].1, "cb71fc00adbe11271924ae322972d45556a9cdd8021807247075370ee9c6d98b40443c7462bfd7ecfe5edd12ba5c808a");
+            if through >= 87 {
+                assert_eq!(checksums[86].1, "a84c83e02c69abda7f5084b2539ac6a396e32bbf922ea4325e54baa18e2fef20b7ee68c5414db4506af05d00543d82da");
+            }
             let (community, channel, event) = seed_managed_ledger(&pool).await;
             run_migrations(&pool).await.unwrap();
             let after: Vec<(i64, String)> = sqlx::query_as(
@@ -3153,7 +3164,7 @@ mod postgres_tests {
                 after, checksums,
                 "upgrade preserves every applied checksum through {through}"
             );
-            assert_eq!(applied_versions(&pool).await, (1..=87).collect::<Vec<_>>());
+            assert_eq!(applied_versions(&pool).await, (1..=89).collect::<Vec<_>>());
             assert_managed_ledger_survives(&pool, community, channel, &event).await;
             run_migrations(&pool).await.unwrap();
             assert_managed_ledger_survives(&pool, community, channel, &event).await;
@@ -3320,6 +3331,7 @@ mod postgres_tests {
             "communities",
             "entity_deletion_stage_history",
             "user_deletion_fences",
+            "workflow_runs",
         ] {
             assert_eq!(
                 columns(&desired, table).await,
@@ -3385,6 +3397,7 @@ mod postgres_tests {
             "entity_deletion_stage_history",
             "user_deletion_fences",
             "entity_deletion_approvals",
+            "workflow_runs",
         ] {
             assert_eq!(
                 constraints(&desired, table).await,
@@ -3594,6 +3607,87 @@ mod postgres_tests {
             .unwrap();
             assert_eq!(row, (true, None, None, 1));
         }
+    }
+
+    /// 0088 adds the run-cause columns and NOT VALID checks without scanning
+    /// existing runs, and 0089 validates them. Runs written before the upgrade,
+    /// and inserts from an older relay that omits both columns, keep no cause.
+    #[tokio::test]
+    #[ignore = "requires Postgres"]
+    async fn workflow_run_cause_upgrade_preserves_populated_rows_and_legacy_inserts() {
+        let pool = connect_test_pool().await;
+        reset_public_schema(&pool).await;
+        run_migrations_through(&pool, 87).await.unwrap();
+        let community_id = uuid::Uuid::new_v4();
+        let workflow_id = uuid::Uuid::new_v4();
+        let owner = vec![7u8; 32];
+        sqlx::query("INSERT INTO communities (id, host) VALUES ($1, $2)")
+            .bind(community_id)
+            .bind(format!("run-cause-{}.example", community_id.simple()))
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO users (community_id, pubkey) VALUES ($1, $2)")
+            .bind(community_id)
+            .bind(&owner)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO workflows (community_id, id, name, owner_pubkey, definition, definition_hash) \
+             VALUES ($1, $2, 'cause', $3, '{}', $4)",
+        )
+        .bind(community_id)
+        .bind(workflow_id)
+        .bind(&owner)
+        .bind(vec![0u8; 32])
+        .execute(&pool)
+        .await
+        .unwrap();
+        let legacy_insert =
+            "INSERT INTO workflow_runs (community_id, id, workflow_id) VALUES ($1, $2, $3)";
+        let insert_legacy_run = |id| {
+            sqlx::query(legacy_insert)
+                .bind(community_id)
+                .bind(id)
+                .bind(workflow_id)
+                .execute(&pool)
+        };
+        let before = uuid::Uuid::new_v4();
+        insert_legacy_run(before).await.unwrap();
+        run_migrations(&pool).await.unwrap();
+        let after = uuid::Uuid::new_v4();
+        insert_legacy_run(after).await.unwrap();
+
+        for id in [before, after] {
+            let cause: (Option<String>, Option<Vec<u8>>) = sqlx::query_as(
+                "SELECT cause_source, cause_pubkey FROM workflow_runs WHERE id = $1",
+            )
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            assert_eq!(cause, (None, None));
+        }
+        let unvalidated: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_constraint \
+             WHERE conrelid = 'public.workflow_runs'::regclass AND contype = 'c' \
+               AND conname LIKE 'workflow_runs_%' AND NOT convalidated",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(unvalidated, 0, "0089 validates every cause check");
+        let unknown_source = sqlx::query(
+            "INSERT INTO workflow_runs (community_id, id, workflow_id, cause_source) \
+             VALUES ($1, $2, $3, 'relay')",
+        )
+        .bind(community_id)
+        .bind(uuid::Uuid::new_v4())
+        .bind(workflow_id)
+        .execute(&pool)
+        .await;
+        assert!(unknown_source.is_err(), "the trigger source check holds");
     }
 
     /// Migrations 0077 and 0079 refuse a populated table whose index was not

@@ -15119,3 +15119,67 @@ Refer operators to the private-media migration number used by the fork
 New module: `false`.
 
 - Verify: `python3 scripts/fork/sync.py validate`
+
+## `crates/buzz-relay/src/api/media_access_postgres_tests.rs`
+
+Set the workflow mention policy in the private-media test relay configuration
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-relay`
+
+## `crates/buzz-relay/src/push_runtime.rs`
+
+Set the workflow mention policy in the push test relay configuration
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-relay`
+
+## `crates/buzz-relay/src/workflow_sink.rs`
+
+Enforce the configured owner-only policy when workflows tag agents
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-relay`
+
+## `crates/buzz-workflow/src/action_sink.rs`
+
+Carry agent mention eligibility on workflow message dispatch
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-workflow`
+
+## `docs/operator-workflow-agent-mentions.md`
+
+Document workflow mention policy, migration order and rollback
+
+New module: `true`.
+
+- Verify: `python3 scripts/fork/sync.py validate`
+
+## `migrations/0088_workflow_run_cause.sql`
+
+Append nullable workflow run causes after the fork private-media migration
+
+New module: `true`.
+
+- Verify: `scripts/postgres-test-run.sh -p buzz-db --lib`
+
+## `migrations/0089_validate_workflow_run_cause.sql`
+
+Validate run-cause constraints separately from their addition
+
+New module: `true`.
+
+- Verify: `scripts/postgres-test-run.sh -p buzz-db --lib`
+
+## `schema/tables/public/workflow_runs.sql`
+
+Match the workflow run-cause migration in the desired schema
+
+New module: `false`.
+
+- Verify: `scripts/postgres-test-run.sh -p buzz-db --lib`

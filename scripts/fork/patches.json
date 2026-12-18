@@ -21538,6 +21538,86 @@
       "verification_commands": [
         "python3 scripts/fork/sync.py validate"
       ]
+    },
+    {
+      "path": "crates/buzz-relay/src/api/media_access_postgres_tests.rs",
+      "responsibility": "Set the workflow mention policy in the private-media test relay configuration",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/push_runtime.rs",
+      "responsibility": "Set the workflow mention policy in the push test relay configuration",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/workflow_sink.rs",
+      "responsibility": "Enforce the configured owner-only policy when workflows tag agents",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-workflow/src/action_sink.rs",
+      "responsibility": "Carry agent mention eligibility on workflow message dispatch",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-workflow"
+      ]
+    },
+    {
+      "path": "docs/operator-workflow-agent-mentions.md",
+      "responsibility": "Document workflow mention policy, migration order and rollback",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "python3 scripts/fork/sync.py validate"
+      ]
+    },
+    {
+      "path": "migrations/0088_workflow_run_cause.sql",
+      "responsibility": "Append nullable workflow run causes after the fork private-media migration",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "scripts/postgres-test-run.sh -p buzz-db --lib"
+      ]
+    },
+    {
+      "path": "migrations/0089_validate_workflow_run_cause.sql",
+      "responsibility": "Validate run-cause constraints separately from their addition",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "scripts/postgres-test-run.sh -p buzz-db --lib"
+      ]
+    },
+    {
+      "path": "schema/tables/public/workflow_runs.sql",
+      "responsibility": "Match the workflow run-cause migration in the desired schema",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "scripts/postgres-test-run.sh -p buzz-db --lib"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"
