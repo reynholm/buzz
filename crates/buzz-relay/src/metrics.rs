@@ -114,6 +114,11 @@ const LATENCY_BUCKETS_MS: [f64; 11] = [
 /// Seconds-scale buckets for internal processing histograms (event, search, audit).
 const DURATION_BUCKETS_S: [f64; 10] = [0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 5.0];
 
+/// Keep finite buckets around database connection acquisition and read deadlines.
+const DB_OPERATION_DURATION_BUCKETS_S: [f64; 15] = [
+    0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 3.0, 5.0, 10.0, 20.0, 30.0,
+];
+
 /// Readiness buckets concentrate resolution near the two-second failure budget.
 const READINESS_DURATION_BUCKETS_S: [f64; 15] = [
     0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5,
@@ -271,6 +276,11 @@ fn configured_prometheus_builder(gauge_idle_timeout_secs: u64) -> PrometheusBuil
             &MESH_DURATION_BUCKETS_S,
         )
         .expect("valid mesh reconcile pass bucket boundaries")
+        .set_buckets_for_metric(
+            Matcher::Full("buzz_db_operation_duration_seconds".to_owned()),
+            &DB_OPERATION_DURATION_BUCKETS_S,
+        )
+        .expect("valid database operation duration bucket boundaries")
         .set_buckets_for_metric(Matcher::Suffix("_seconds".to_owned()), &DURATION_BUCKETS_S)
         .expect("valid seconds bucket boundaries")
         .set_buckets_for_metric(
@@ -1033,6 +1043,53 @@ mod contract_tests {
         );
         assert!(
             scrape.contains("buzz_redis_ping_failures_total 1"),
+            "{scrape}"
+        );
+    }
+
+    fn bucket_edges<'a>(scrape: &'a str, metric: &str) -> Vec<&'a str> {
+        let prefix = format!("{metric}_bucket{{");
+        scrape
+            .lines()
+            .filter(|line| line.starts_with(&prefix))
+            .filter_map(|line| line.split("le=\"").nth(1)?.split_once('"'))
+            .map(|(edge, _)| edge)
+            .collect()
+    }
+
+    #[test]
+    fn datastore_operation_duration_resolves_seconds_scale_waits() {
+        let (recorder, handle) = super::readiness_test_recorder();
+        metrics::with_local_recorder(&recorder, || {
+            metrics::histogram!("buzz_db_operation_duration_seconds", "operation" => "probe")
+                .record(2.5);
+            metrics::histogram!("buzz_event_processing_seconds").record(2.5);
+        });
+        let scrape = handle.render();
+        assert_eq!(
+            bucket_edges(&scrape, "buzz_db_operation_duration_seconds"),
+            [
+                "0.001", "0.005", "0.01", "0.025", "0.05", "0.1", "0.25", "0.5", "1", "2", "3",
+                "5", "10", "20", "30", "+Inf",
+            ],
+            "{scrape}"
+        );
+        assert!(
+            scrape.contains(
+                "buzz_db_operation_duration_seconds_bucket{operation=\"probe\",le=\"2\"} 0"
+            ),
+            "{scrape}"
+        );
+        assert!(
+            scrape.contains(
+                "buzz_db_operation_duration_seconds_bucket{operation=\"probe\",le=\"3\"} 1"
+            ),
+            "{scrape}"
+        );
+        // Other `_seconds` histograms keep the shared buckets.
+        assert_eq!(
+            bucket_edges(&scrape, "buzz_event_processing_seconds"),
+            ["0.001", "0.005", "0.01", "0.025", "0.05", "0.1", "0.25", "0.5", "1", "5", "+Inf",],
             "{scrape}"
         );
     }

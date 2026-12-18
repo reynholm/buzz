@@ -19,6 +19,7 @@
 //! past every earlier list's. Concurrent CLI processes therefore serialize in
 //! the database; the CLI only pushes the committed list to Redis.
 
+mod clean_gin;
 mod communities;
 mod deletions;
 mod media_backfill;
@@ -123,6 +124,8 @@ enum Command {
         #[arg(long, default_value_t = buzz_db::partition::PARTITION_MANAGER_MONTHS_AHEAD)]
         months_ahead: u32,
     },
+    /// Flush GIN pending lists on the writer, one bounded transaction per leaf.
+    CleanGinPendingLists(clean_gin::CleanGinArgs),
     /// Inspect deployment-wide Buzz product feedback.
     ProductFeedback {
         #[command(subcommand)]
@@ -249,6 +252,7 @@ async fn run(cli: Cli) -> Result<i32> {
         }
         Command::StorageSnapshot { max_objects } => cmd_storage_snapshot(max_objects).await,
         Command::PartitionAudit { months_ahead } => cmd_partition_audit(months_ahead).await,
+        Command::CleanGinPendingLists(args) => clean_gin::run(args).await,
         Command::AddMember { pubkey, role } => cmd_add_member(pubkey, role).await,
         Command::RemoveMember {
             pubkey,

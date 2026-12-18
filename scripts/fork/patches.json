@@ -24414,6 +24414,56 @@
       "verification_commands": [
         "cargo test --locked -p buzz-admin -p buzz-db -p buzz-media"
       ]
+    },
+    {
+      "path": "crates/buzz-admin/src/clean_gin.rs",
+      "responsibility": "Bound operator maintenance transactions without changing serving defaults",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-admin -p buzz-db -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/partition.rs",
+      "responsibility": "Bound operator maintenance transactions without changing serving defaults",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-admin -p buzz-db -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/partition/gin_pending_lists.rs",
+      "responsibility": "Bound operator maintenance transactions without changing serving defaults",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-admin -p buzz-db -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/partition/gin_pending_lists/postgres_tests.rs",
+      "responsibility": "Bound operator maintenance transactions without changing serving defaults",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-admin -p buzz-db -p buzz-relay"
+      ]
+    },
+    {
+      "path": "docs/admin-gin-pending-lists.md",
+      "responsibility": "Bound operator maintenance transactions without changing serving defaults",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-admin -p buzz-db -p buzz-relay"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

@@ -17417,3 +17417,43 @@ Recover historical attribution from exact S3 receipt versions with resumable Pos
 New module: `true`.
 
 - Verify: `cargo test --locked -p buzz-admin -p buzz-db -p buzz-media`
+
+## `crates/buzz-admin/src/clean_gin.rs`
+
+Bound operator maintenance transactions without changing serving defaults
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-admin -p buzz-db -p buzz-relay`
+
+## `crates/buzz-db/src/store/partition.rs`
+
+Bound operator maintenance transactions without changing serving defaults
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-admin -p buzz-db -p buzz-relay`
+
+## `crates/buzz-db/src/store/partition/gin_pending_lists.rs`
+
+Bound operator maintenance transactions without changing serving defaults
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-admin -p buzz-db -p buzz-relay`
+
+## `crates/buzz-db/src/store/partition/gin_pending_lists/postgres_tests.rs`
+
+Bound operator maintenance transactions without changing serving defaults
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-admin -p buzz-db -p buzz-relay`
+
+## `docs/admin-gin-pending-lists.md`
+
+Bound operator maintenance transactions without changing serving defaults
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-admin -p buzz-db -p buzz-relay`
