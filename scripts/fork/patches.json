@@ -23234,6 +23234,136 @@
       "verification_commands": [
         "cargo test -p buzz-core -p buzz-db -p buzz-relay -p buzz-test-client"
       ]
+    },
+    {
+      "path": "crates/buzz-auth/src/nip_fi/assertion.rs",
+      "responsibility": "Preserve durable federation revocation and mixed-mode relay admission",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-auth -p buzz-pubsub -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-pubsub/Cargo.toml",
+      "responsibility": "Preserve durable federation revocation and mixed-mode relay admission",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-auth -p buzz-pubsub -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/api/operator/community_policy.rs",
+      "responsibility": "Preserve durable federation revocation and mixed-mode relay admission",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-auth -p buzz-pubsub -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/api/operator/postgres_tests/policy_tests.rs",
+      "responsibility": "Preserve durable federation revocation and mixed-mode relay admission",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-auth -p buzz-pubsub -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/nip_fi_policy.rs",
+      "responsibility": "Preserve durable federation revocation and mixed-mode relay admission",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-auth -p buzz-pubsub -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/nip_fi_policy/postgres_tests.rs",
+      "responsibility": "Preserve durable federation revocation and mixed-mode relay admission",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-auth -p buzz-pubsub -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/nip_fi_policy/tests.rs",
+      "responsibility": "Preserve durable federation revocation and mixed-mode relay admission",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-auth -p buzz-pubsub -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/nip_fi_resolver/tests/router_tests.rs",
+      "responsibility": "Preserve durable federation revocation and mixed-mode relay admission",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-auth -p buzz-pubsub -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/router/tests/policy_sweep_postgres_tests.rs",
+      "responsibility": "Preserve durable federation revocation and mixed-mode relay admission",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-auth -p buzz-pubsub -p buzz-relay"
+      ]
+    },
+    {
+      "path": "docs/community-auth-upgrades.md",
+      "responsibility": "Preserve durable federation revocation and mixed-mode relay admission",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-auth -p buzz-pubsub -p buzz-relay"
+      ]
+    },
+    {
+      "path": "docs/multi-tenant-conformance.md",
+      "responsibility": "Preserve durable federation revocation and mixed-mode relay admission",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-auth -p buzz-pubsub -p buzz-relay"
+      ]
+    },
+    {
+      "path": "docs/operator-nip-fi-bindings.md",
+      "responsibility": "Preserve durable federation revocation and mixed-mode relay admission",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-auth -p buzz-pubsub -p buzz-relay"
+      ]
+    },
+    {
+      "path": "docs/operator-nip-fi-upgrade.md",
+      "responsibility": "Preserve durable federation revocation and mixed-mode relay admission",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-auth -p buzz-pubsub -p buzz-relay"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

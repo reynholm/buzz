@@ -16473,3 +16473,107 @@ Exercise the pin protocol end to end on a running relay
 New module: `true`.
 
 - Verify: `cargo test -p buzz-core -p buzz-db -p buzz-relay -p buzz-test-client`
+
+## `crates/buzz-auth/src/nip_fi/assertion.rs`
+
+Preserve durable federation revocation and mixed-mode relay admission
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-auth -p buzz-pubsub -p buzz-relay`
+
+## `crates/buzz-pubsub/Cargo.toml`
+
+Preserve durable federation revocation and mixed-mode relay admission
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-auth -p buzz-pubsub -p buzz-relay`
+
+## `crates/buzz-relay/src/api/operator/community_policy.rs`
+
+Preserve durable federation revocation and mixed-mode relay admission
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-auth -p buzz-pubsub -p buzz-relay`
+
+## `crates/buzz-relay/src/api/operator/postgres_tests/policy_tests.rs`
+
+Preserve durable federation revocation and mixed-mode relay admission
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-auth -p buzz-pubsub -p buzz-relay`
+
+## `crates/buzz-relay/src/nip_fi_policy.rs`
+
+Preserve durable federation revocation and mixed-mode relay admission
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-auth -p buzz-pubsub -p buzz-relay`
+
+## `crates/buzz-relay/src/nip_fi_policy/postgres_tests.rs`
+
+Preserve durable federation revocation and mixed-mode relay admission
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-auth -p buzz-pubsub -p buzz-relay`
+
+## `crates/buzz-relay/src/nip_fi_policy/tests.rs`
+
+Preserve durable federation revocation and mixed-mode relay admission
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-auth -p buzz-pubsub -p buzz-relay`
+
+## `crates/buzz-relay/src/nip_fi_resolver/tests/router_tests.rs`
+
+Preserve durable federation revocation and mixed-mode relay admission
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-auth -p buzz-pubsub -p buzz-relay`
+
+## `crates/buzz-relay/src/router/tests/policy_sweep_postgres_tests.rs`
+
+Preserve durable federation revocation and mixed-mode relay admission
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-auth -p buzz-pubsub -p buzz-relay`
+
+## `docs/community-auth-upgrades.md`
+
+Preserve durable federation revocation and mixed-mode relay admission
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-auth -p buzz-pubsub -p buzz-relay`
+
+## `docs/multi-tenant-conformance.md`
+
+Preserve durable federation revocation and mixed-mode relay admission
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-auth -p buzz-pubsub -p buzz-relay`
+
+## `docs/operator-nip-fi-bindings.md`
+
+Preserve durable federation revocation and mixed-mode relay admission
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-auth -p buzz-pubsub -p buzz-relay`
+
+## `docs/operator-nip-fi-upgrade.md`
+
+Preserve durable federation revocation and mixed-mode relay admission
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-auth -p buzz-pubsub -p buzz-relay`
