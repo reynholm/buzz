@@ -1836,10 +1836,29 @@ async fn query_member_events(
     }
 
     // Get channels this user can access — same enforcement as WS REQ handler.
-    let mut accessible_channels = state
-        .get_accessible_channel_ids_cached(tenant.community(), &pubkey_bytes)
+    let mut access = state
+        .get_channel_access_cached(tenant.community(), &pubkey_bytes)
         .await
         .map_err(|e| internal_error(&format!("channel access lookup: {e}")))?;
+    // A strong read must see the caller's own just-accepted write, such as a
+    // system channel it just created, even on a pod that has not yet received
+    // the write's invalidation. When it needs named-only channels, its member
+    // half is read fresh; the cached open half is kept.
+    let strong = raw_filters
+        .iter()
+        .any(|raw| matches!(extract_consistency(raw), Consistency::Strong));
+    if strong
+        && crate::handlers::system_channels::filters_need_named_only_channels(
+            &filters,
+            &access.implicit,
+        )
+    {
+        state
+            .refresh_member_channels(tenant.community(), &pubkey_bytes, &mut access)
+            .await
+            .map_err(|e| internal_error(&format!("channel access lookup: {e}")))?;
+    }
+    let mut accessible_channels = std::mem::take(&mut access.implicit);
     // Named-only channels (system, and types added later) are outside
     // `accessible_channels`; a filter that names one reads it in its own
     // scope only (see `handlers::system_channels`).
@@ -1850,6 +1869,7 @@ async fn query_member_events(
             &pubkey_bytes,
             &filters,
             &accessible_channels,
+            &access,
             None,
         )
         .await
@@ -2498,10 +2518,11 @@ async fn count_member_events(
     }
 
     // Get channels this user can access.
-    let mut accessible_channels = state
-        .get_accessible_channel_ids_cached(tenant.community(), &pubkey_bytes)
+    let mut access = state
+        .get_channel_access_cached(tenant.community(), &pubkey_bytes)
         .await
         .map_err(|e| internal_error(&format!("channel access lookup: {e}")))?;
+    let mut accessible_channels = std::mem::take(&mut access.implicit);
     // Named-only channels (system, and types added later) are outside
     // `accessible_channels`; a filter that names one reads it in its own
     // scope only (see `handlers::system_channels`).
@@ -2512,6 +2533,7 @@ async fn count_member_events(
             &pubkey_bytes,
             &filters,
             &accessible_channels,
+            &access,
             None,
         )
         .await

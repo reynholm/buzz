@@ -16273,3 +16273,35 @@ New module: `false`.
 
 - Verify: `cargo test -p buzz-media`
 - Verify: `cargo deny check`
+
+## `crates/buzz-relay/src/handlers/system_channel_postgres_tests.rs`
+
+Use indexed access hints for named channels while checking permissions on the writer
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-relay/src/handlers/system_channels.rs`
+
+Use indexed access hints for named channels while checking permissions on the writer
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-relay/src/load_fence.rs`
+
+Use indexed access hints for named channels while checking permissions on the writer
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-relay/src/state/tests/member_channel_invalidation_tests.rs`
+
+Use indexed access hints for named channels while checking permissions on the writer
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`

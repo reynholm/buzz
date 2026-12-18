@@ -46,35 +46,45 @@ pub(crate) struct NamedOnlyChannels {
 }
 
 impl NamedOnlyChannels {
-    /// From `(id, channel_type)` rows of non-legacy channels.
-    pub(crate) fn from_typed(rows: impl IntoIterator<Item = (Uuid, String)>) -> Self {
-        let mut channels = Self::default();
-        for (id, channel_type) in rows {
-            channels.insert(id, &channel_type);
-        }
-        channels
+    /// From `(id, channel_type)` rows of non-legacy channels. A repeated
+    /// channel is kept once.
+    pub(crate) fn from_typed<S: AsRef<str>>(rows: impl IntoIterator<Item = (Uuid, S)>) -> Self {
+        Self::from_rows(
+            rows.into_iter()
+                .map(|(id, channel_type)| (id, channel_type, true)),
+        )
     }
 
     /// From [`buzz_db::channel_members::get_readable_named_only_channels`],
     /// which says which channels the opt-in may add.
     pub(crate) fn from_readable(
-        rows: impl IntoIterator<Item = buzz_db::channel_members::ReadableNamedOnlyChannel>,
+        rows: &[buzz_db::channel_members::ReadableNamedOnlyChannel],
     ) -> Self {
+        Self::from_rows(
+            rows.iter()
+                .map(|row| (row.id, row.channel_type.as_str(), row.opt_in)),
+        )
+    }
+
+    /// `(id, channel_type, opt_in)` rows; the first row for a channel wins.
+    fn from_rows<S: AsRef<str>>(rows: impl IntoIterator<Item = (Uuid, S, bool)>) -> Self {
         let mut channels = Self::default();
-        for row in rows {
-            channels.insert_with_opt_in(row.id, &row.channel_type, row.opt_in);
+        let mut seen = HashSet::new();
+        for (id, channel_type, opt_in) in rows {
+            if seen.insert(id) {
+                channels.push(id, channel_type.as_ref(), opt_in);
+            }
         }
         channels
     }
 
     fn insert(&mut self, id: Uuid, channel_type: &str) {
-        self.insert_with_opt_in(id, channel_type, true);
+        if !self.ids.contains(&id) {
+            self.push(id, channel_type, true);
+        }
     }
 
-    fn insert_with_opt_in(&mut self, id: Uuid, channel_type: &str, opt_in: bool) {
-        if self.ids.contains(&id) {
-            return;
-        }
+    fn push(&mut self, id: Uuid, channel_type: &str, opt_in: bool) {
         self.ids.push(id);
         if opt_in && channel_type == buzz_core::channel::ChannelType::System.as_str() {
             self.system.push(id);
@@ -282,31 +292,56 @@ pub(crate) fn filter_live_scope(
     }
 }
 
-/// Load the named-only channels the reader can read, narrowed to the token's
+/// Whether any of `filters` could need a named-only channel added to its
+/// scope: it opts in to system channels or names a channel outside
+/// `implicit`.
+pub(crate) fn filters_need_named_only_channels(filters: &[Filter], implicit: &[Uuid]) -> bool {
+    filters
+        .iter()
+        .any(|filter| filter_needs_named_only_channels(filter, implicit))
+}
+
+/// The named-only channels the reader can read, narrowed to the token's
 /// channel scope, when at least one filter could use them. Returns an empty
-/// set, without a database read, when no filter opts in or names a channel
-/// outside the implicit set.
+/// set when no filter opts in or names a channel outside the implicit set.
+///
+/// The cache identifies explicit lookups that the writer can answer by ID.
+/// The writer still authorizes those channels, including a channel whose
+/// membership or visibility changed after the cache was read. System-channel
+/// discovery reads the full current set from the writer.
 pub(crate) async fn readable_named_only_channels_for_filters(
     state: &AppState,
     community: CommunityId,
     pubkey: &[u8],
     filters: &[Filter],
     implicit: &[Uuid],
+    cached: &crate::state::ChannelAccess,
     token_channel_ids: Option<&[Uuid]>,
 ) -> Result<NamedOnlyChannels, buzz_db::DbError> {
-    if !filters
-        .iter()
-        .any(|filter| filter_needs_named_only_channels(filter, implicit))
-    {
+    if !filters_need_named_only_channels(filters, implicit) {
         return Ok(NamedOnlyChannels::default());
     }
     let named = named_outside(filters, implicit);
-    let mut readable = NamedOnlyChannels::from_readable(
-        state
-            .db
-            .get_readable_named_only_channels(community, pubkey, &named)
-            .await?,
-    );
+    let cached_ids: HashSet<Uuid> = cached.named_only().map(|(id, _)| *id).collect();
+    let mut readable = if !filters.iter().any(filter_opts_in)
+        && named.iter().all(|id| cached_ids.contains(id))
+    {
+        metrics::counter!("buzz_named_only_channel_reads_total", "source" => "by_id").increment(1);
+        NamedOnlyChannels::from_readable(
+            &state
+                .db
+                .get_readable_named_only_channels_by_id(community, pubkey, &named)
+                .await?,
+        )
+    } else {
+        metrics::counter!("buzz_named_only_channel_reads_total", "source" => "db").increment(1);
+        NamedOnlyChannels::from_readable(
+            &state
+                .db
+                .get_readable_named_only_channels(community, pubkey, &named)
+                .await?,
+        )
+    };
     if let Some(allowed) = token_channel_ids {
         readable.retain(allowed);
     }
@@ -620,5 +655,55 @@ mod tests {
             &filter(serde_json::json!({"kinds": [1], "#d": [Uuid::new_v4().to_string()]})),
             &implicit
         ));
+    }
+
+    /// A channel found in the cache still requires a successful writer lookup
+    /// before a named-only read can use it.
+    #[tokio::test]
+    async fn a_cached_named_channel_does_not_authorize_a_read_when_the_writer_is_unavailable() {
+        let state = crate::state::tests::test_state_with_unreachable_database_url(
+            "postgres://buzz@127.0.0.1:1/buzz",
+        )
+        .await;
+        let community = CommunityId::from_uuid(Uuid::new_v4());
+        let reader = Keys::generate().public_key().to_bytes().to_vec();
+        let [stream, member_system, listed_system] = [(); 3].map(|()| Uuid::new_v4());
+        state.seed_member_channels(
+            (community, reader.clone()),
+            buzz_db::channel_members::ChannelSet {
+                implicit: vec![stream],
+                // A member of a listed system channel has it in both halves.
+                named_only: vec![
+                    (member_system, "system".to_owned()),
+                    (listed_system, "system".to_owned()),
+                ],
+            },
+        );
+        state.open_channels_cache.insert(
+            community,
+            std::sync::Arc::new(crate::state::OpenChannels {
+                ids: Vec::new(),
+                named_only: vec![(listed_system, "system".to_owned())],
+                read_at: std::time::Instant::now(),
+            }),
+        );
+        let access = state
+            .get_channel_access_cached(community, &reader)
+            .await
+            .expect("both halves are cached");
+        assert_eq!(access.implicit, [stream]);
+
+        let by_h = filter(serde_json::json!({"kinds": [9], "#h": [member_system.to_string()]}));
+        assert!(readable_named_only_channels_for_filters(
+            &state,
+            community,
+            &reader,
+            &[by_h],
+            &access.implicit,
+            &access,
+            None,
+        )
+        .await
+        .is_err());
     }
 }

@@ -1725,6 +1725,31 @@ pub async fn get_accessible_channel_ids(
     Ok(ids)
 }
 
+/// Channel IDs split by how a query reaches them: the legacy-type channels
+/// in its implicit scope, and the named-only channels with their type (see
+/// [`get_readable_named_only_channels`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ChannelSet {
+    /// Channels of legacy types ([`buzz_core::channel::LEGACY_CHANNEL_TYPES`]).
+    pub implicit: Vec<Uuid>,
+    /// Channels of every other type, with the type as text.
+    pub named_only: Vec<(Uuid, String)>,
+}
+
+impl FromIterator<(Uuid, String)> for ChannelSet {
+    fn from_iter<I: IntoIterator<Item = (Uuid, String)>>(rows: I) -> Self {
+        let mut set = Self::default();
+        for (id, channel_type) in rows {
+            if buzz_core::channel::LEGACY_CHANNEL_TYPES.contains(&channel_type.as_str()) {
+                set.implicit.push(id);
+            } else {
+                set.named_only.push((id, channel_type));
+            }
+        }
+        set
+    }
+}
+
 /// The member half of [`get_accessible_channel_ids`]: legacy-type channels
 /// where the pubkey is an active member.
 pub async fn get_member_channel_ids(
@@ -1732,28 +1757,50 @@ pub async fn get_member_channel_ids(
     community_id: CommunityId,
     pubkey: &[u8],
 ) -> Result<Vec<Uuid>> {
+    Ok(get_member_channels_read_at(pool, community_id, pubkey)
+        .await?
+        .value
+        .implicit)
+}
+
+/// Every channel where the pubkey is an active member, split by type, with
+/// when its connection was checked out. Its implicit half is
+/// [`get_member_channel_ids`]; its named-only half is the member part of
+/// [`get_readable_named_only_channels`].
+///
+/// The member ids drive primary-key lookups on `channels`. As a join, a
+/// reader with thousands of memberships got a plan that scanned every live
+/// channel in the community.
+pub async fn get_member_channels_read_at(
+    pool: &PgPool,
+    community_id: CommunityId,
+    pubkey: &[u8],
+) -> Result<ReadAt<ChannelSet>> {
     let mut connection = crate::observability::acquire_writer(
         pool,
         crate::observability::WriterOperation::Authorization,
     )
     .await?;
-    let sql = format!(
+    let read_at = std::time::Instant::now();
+    let rows: Vec<(Uuid, String)> = sqlx::query_as(
         r#"
-        SELECT cm.channel_id
-        FROM channel_members cm
-        JOIN channels c ON cm.community_id = c.community_id AND cm.channel_id = c.id AND c.deleted_at IS NULL
-        WHERE cm.community_id = $1 AND cm.pubkey = $2 AND cm.removed_at IS NULL
-          AND {member_types}
+        SELECT c.id, c.channel_type::text
+        FROM channels c
+        WHERE c.community_id = $1 AND c.deleted_at IS NULL
+          AND c.id = ANY(ARRAY(
+            SELECT cm.channel_id FROM channel_members cm
+            WHERE cm.community_id = $1 AND cm.pubkey = $2 AND cm.removed_at IS NULL
+          ))
         "#,
-        member_types = crate::store::channel::legacy_channel_type_sql("c.channel_type"),
-    );
-    // Built only from the constant type list.
-    sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
-        .bind(community_id.as_uuid())
-        .bind(pubkey)
-        .fetch_all(&mut *connection)
-        .await
-        .map_err(Into::into)
+    )
+    .bind(community_id.as_uuid())
+    .bind(pubkey)
+    .fetch_all(&mut *connection)
+    .await?;
+    Ok(ReadAt {
+        value: rows.into_iter().collect(),
+        read_at,
+    })
 }
 
 /// The open half of [`get_accessible_channel_ids`]: listed open channels of
@@ -1762,37 +1809,39 @@ pub async fn get_listed_open_channel_ids(
     pool: &PgPool,
     community_id: CommunityId,
 ) -> Result<Vec<Uuid>> {
-    Ok(get_listed_open_channel_ids_read_at(pool, community_id)
+    Ok(get_listed_open_channels_read_at(pool, community_id)
         .await?
-        .value)
+        .value
+        .implicit)
 }
 
-/// [`get_listed_open_channel_ids`], with when its connection was checked out.
-pub async fn get_listed_open_channel_ids_read_at(
+/// Every listed open channel, split by type, with when its connection was
+/// checked out. Its implicit half is [`get_listed_open_channel_ids`]; its
+/// named-only half is the listed part of [`get_readable_named_only_channels`].
+pub async fn get_listed_open_channels_read_at(
     pool: &PgPool,
     community_id: CommunityId,
-) -> Result<ReadAt<Vec<Uuid>>> {
+) -> Result<ReadAt<ChannelSet>> {
     let mut connection = crate::observability::acquire_writer(
         pool,
         crate::observability::WriterOperation::Authorization,
     )
     .await?;
     let read_at = std::time::Instant::now();
-    let sql = format!(
+    let rows: Vec<(Uuid, String)> = sqlx::query_as(
         r#"
-        SELECT id
+        SELECT id, channel_type::text
         FROM channels
         WHERE community_id = $1 AND visibility = 'open' AND NOT unlisted AND deleted_at IS NULL
-          AND {open_types}
         "#,
-        open_types = crate::store::channel::legacy_channel_type_sql("channel_type"),
-    );
-    // Built only from the constant type list.
-    let value = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
-        .bind(community_id.as_uuid())
-        .fetch_all(&mut *connection)
-        .await?;
-    Ok(ReadAt { value, read_at })
+    )
+    .bind(community_id.as_uuid())
+    .fetch_all(&mut *connection)
+    .await?;
+    Ok(ReadAt {
+        value: rows.into_iter().collect(),
+        read_at,
+    })
 }
 
 /// Appends the channels of `more` that `ids` lacks.
@@ -1802,7 +1851,7 @@ pub fn merge_channel_ids(ids: &mut Vec<Uuid>, more: &[Uuid]) {
 }
 
 /// A channel that [`get_readable_named_only_channels`] found readable.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub struct ReadableNamedOnlyChannel {
     /// The channel id.
     pub id: Uuid,
@@ -1814,6 +1863,38 @@ pub struct ReadableNamedOnlyChannel {
     pub opt_in: bool,
 }
 
+/// Revalidate an explicit set of named channels on the writer, without
+/// scanning the community's listed channels or the reader's other memberships.
+pub async fn get_readable_named_only_channels_by_id(
+    pool: &PgPool,
+    community_id: CommunityId,
+    pubkey: &[u8],
+    ids: &[Uuid],
+) -> Result<Vec<ReadableNamedOnlyChannel>> {
+    let mut connection = crate::observability::acquire_writer(
+        pool,
+        crate::observability::WriterOperation::Authorization,
+    )
+    .await?;
+    let legacy_types = crate::store::channel::legacy_channel_type_sql("c.channel_type");
+    let sql = format!(
+        "SELECT c.id, c.channel_type::text AS channel_type, \
+             (NOT c.unlisted OR m.channel_id IS NOT NULL) AS opt_in \
+         FROM channels c \
+         LEFT JOIN channel_members m ON m.community_id = c.community_id \
+             AND m.channel_id = c.id AND m.pubkey = $2 AND m.removed_at IS NULL \
+         WHERE c.community_id = $1 AND c.id = ANY($3) AND c.deleted_at IS NULL \
+             AND (c.visibility = 'open' OR m.channel_id IS NOT NULL) \
+             AND (NOT {legacy_types} OR (c.visibility = 'open' AND c.unlisted))"
+    );
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(sql))
+        .bind(community_id.as_uuid())
+        .bind(pubkey)
+        .bind(ids)
+        .fetch_all(&mut *connection)
+        .await?)
+}
+
 /// The channels that a pubkey can read but that [`get_accessible_channel_ids`]
 /// leaves out:
 /// - channels of non-legacy types (system channels, and any type added later)
@@ -1823,7 +1904,9 @@ pub struct ReadableNamedOnlyChannel {
 ///   one also has it through [`get_accessible_channel_ids`]; listing it here
 ///   as well is harmless, since a filter's scope is deduplicated.
 ///
-/// Uncached, so a caller can trust it for a channel the request names. A
+/// Uncached, so a caller can trust it for a channel the request names. With
+/// no names, it is the named-only halves of [`get_member_channels_read_at`] and
+/// [`get_listed_open_channels_read_at`] together, which the relay caches. A
 /// read reaches one only by naming it, or, for system channels, by opting in
 /// to them. The opt-in needs every listed system channel, so those are all
 /// loaded; an unlisted channel is loaded only when named, since a community
@@ -2753,35 +2836,29 @@ impl Db {
         get_active_membership_ids_bulk_read_at(&self.pool, community_id, pubkeys, limit).await
     }
 
-    /// Channel IDs where a pubkey is an active member. See [`get_member_channel_ids`].
+    /// Every channel where a pubkey is an active member, split by type, with
+    /// when its connection was checked out. See [`get_member_channels_read_at`].
+    /// The span keeps the name of the read it replaced, so dashboards keep
+    /// their history.
     #[datastore_span(name = "get_member_channel_ids", system = "postgresql")]
-    pub async fn get_member_channel_ids(
+    pub async fn get_member_channels_read_at(
         &self,
         community_id: CommunityId,
         pubkey: &[u8],
-    ) -> Result<Vec<Uuid>> {
-        get_member_channel_ids(&self.pool, community_id, pubkey).await
+    ) -> Result<ReadAt<ChannelSet>> {
+        get_member_channels_read_at(&self.pool, community_id, pubkey).await
     }
 
-    /// A community's listed open channel IDs. See [`get_listed_open_channel_ids`].
-    pub async fn get_listed_open_channel_ids(
-        &self,
-        community_id: CommunityId,
-    ) -> Result<Vec<Uuid>> {
-        Ok(self
-            .get_listed_open_channel_ids_read_at(community_id)
-            .await?
-            .value)
-    }
-
-    /// [`Self::get_listed_open_channel_ids`], with when its connection was
-    /// checked out, for caches that bound staleness from the read.
+    /// Every listed open channel, split by type, with when its connection
+    /// was checked out, for caches that bound staleness from the read. See
+    /// [`get_listed_open_channels_read_at`]. The span keeps the name of the
+    /// read it replaced, so dashboards keep their history.
     #[datastore_span(name = "get_listed_open_channel_ids", system = "postgresql")]
-    pub async fn get_listed_open_channel_ids_read_at(
+    pub async fn get_listed_open_channels_read_at(
         &self,
         community_id: CommunityId,
-    ) -> Result<ReadAt<Vec<Uuid>>> {
-        get_listed_open_channel_ids_read_at(&self.pool, community_id).await
+    ) -> Result<ReadAt<ChannelSet>> {
+        get_listed_open_channels_read_at(&self.pool, community_id).await
     }
 
     /// The channels of non-legacy types a pubkey can read (member, or open
@@ -2795,6 +2872,16 @@ impl Db {
         named: &[Uuid],
     ) -> Result<Vec<ReadableNamedOnlyChannel>> {
         get_readable_named_only_channels(&self.pool, community_id, pubkey, named).await
+    }
+
+    #[datastore_span(name = "get_readable_named_only_channels_by_id", system = "postgresql")]
+    pub async fn get_readable_named_only_channels_by_id(
+        &self,
+        community_id: CommunityId,
+        pubkey: &[u8],
+        ids: &[Uuid],
+    ) -> Result<Vec<ReadableNamedOnlyChannel>> {
+        get_readable_named_only_channels_by_id(&self.pool, community_id, pubkey, ids).await
     }
 
     /// The type of channel `channel_id`, deleted or not, or `None` when no

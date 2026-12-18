@@ -22984,6 +22984,46 @@
         "cargo test -p buzz-media",
         "cargo deny check"
       ]
+    },
+    {
+      "path": "crates/buzz-relay/src/handlers/system_channel_postgres_tests.rs",
+      "responsibility": "Use indexed access hints for named channels while checking permissions on the writer",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-db -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/handlers/system_channels.rs",
+      "responsibility": "Use indexed access hints for named channels while checking permissions on the writer",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-db -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/load_fence.rs",
+      "responsibility": "Use indexed access hints for named channels while checking permissions on the writer",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-db -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/state/tests/member_channel_invalidation_tests.rs",
+      "responsibility": "Use indexed access hints for named channels while checking permissions on the writer",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test -p buzz-db -p buzz-relay"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"
