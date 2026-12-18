@@ -17281,3 +17281,67 @@ Expose host-policy lease diagnostics to dependent test suites
 New module: `false`.
 
 - Verify: `cargo test --locked -p buzz-db -p buzz-relay`
+
+## `crates/buzz-media/src/animated_webp.rs`
+
+Serve image variants with the original media access, resource bounds, and community write lease
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-media -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-media/src/bucket_index.rs`
+
+Serve image variants with the original media access, resource bounds, and community write lease
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-media -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-media/src/lib.rs`
+
+Serve image variants with the original media access, resource bounds, and community write lease
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-media -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-media/src/usage.rs`
+
+Serve image variants with the original media access, resource bounds, and community write lease
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-media -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-media/src/variant_build.rs`
+
+Serve image variants with the original media access, resource bounds, and community write lease
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-media -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-relay/src/handlers/imeta.rs`
+
+Serve image variants with the original media access, resource bounds, and community write lease
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-media -p buzz-relay -p buzz-cli`
+
+## `docs/media-handling.md`
+
+Serve image variants with the original media access, resource bounds, and community write lease
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-media -p buzz-relay -p buzz-cli`
+
+## `docs/nips/NIP-B7-labels.md`
+
+Serve image variants with the original media access, resource bounds, and community write lease
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-media -p buzz-relay -p buzz-cli`

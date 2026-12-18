@@ -460,19 +460,25 @@ async fn private_media_revocation_http_journey() {
             "32 concurrent authorized reads"
         );
     }
-    // Real thumbnail keys ensure alias positives cannot pass vacuously.
-    for variant in ["jpg", "webp"] {
+    // Stored variants must pass the same authorization as the original.
+    let variants = [
+        "thumb.jpg",
+        "thumb.webp",
+        "emoji.webp",
+        "medium.webp",
+        "large.webp",
+    ];
+    for variant in variants {
         bucket.objects.lock().await.insert(
-            format!("{}/{hash}.thumb.{variant}", state.config.media.s3_bucket),
-            Bytes::from_static(b"thumb bytes"),
+            format!("{}/{hash}.{variant}", state.config.media.s3_bucket),
+            Bytes::from_static(b"stored variant bytes"),
         );
     }
-    for path in [
-        hash.clone(),
-        format!("{hash}.{ext}"),
-        format!("{hash}.thumb.jpg"),
-        format!("{hash}.thumb.webp"),
-    ] {
+    let paths: Vec<_> = [hash.clone(), format!("{hash}.{ext}")]
+        .into_iter()
+        .chain(variants.map(|variant| format!("{hash}.{variant}")))
+        .collect();
+    for path in &paths {
         for (method, range, expected) in [
             ("GET", None, StatusCode::OK),
             ("HEAD", None, StatusCode::OK),
@@ -480,7 +486,7 @@ async fn private_media_revocation_http_journey() {
         ] {
             assert_eq!(
                 router(state.clone())
-                    .oneshot(get(&member, &host, &hash, &path, method, range))
+                    .oneshot(get(&member, &host, &hash, path, method, range))
                     .await
                     .unwrap()
                     .status(),
@@ -499,12 +505,7 @@ async fn private_media_revocation_http_journey() {
         )
         .await
         .unwrap();
-    for path in [
-        hash.clone(),
-        format!("{hash}.{ext}"),
-        format!("{hash}.thumb.jpg"),
-        format!("{hash}.thumb.webp"),
-    ] {
+    for path in &paths {
         for (method, range) in [
             ("GET", None),
             ("HEAD", None),
@@ -513,7 +514,7 @@ async fn private_media_revocation_http_journey() {
         ] {
             let before = bucket.reads.load(Ordering::SeqCst);
             let response = router(state.clone())
-                .oneshot(get(&member, &host, &hash, &path, method, range))
+                .oneshot(get(&member, &host, &hash, path, method, range))
                 .await
                 .unwrap();
             assert_eq!(

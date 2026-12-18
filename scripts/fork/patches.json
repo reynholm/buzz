@@ -24244,6 +24244,86 @@
       "verification_commands": [
         "cargo test --locked -p buzz-db -p buzz-relay"
       ]
+    },
+    {
+      "path": "crates/buzz-media/src/animated_webp.rs",
+      "responsibility": "Serve image variants with the original media access, resource bounds, and community write lease",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-media -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-media/src/bucket_index.rs",
+      "responsibility": "Serve image variants with the original media access, resource bounds, and community write lease",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-media -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-media/src/lib.rs",
+      "responsibility": "Serve image variants with the original media access, resource bounds, and community write lease",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-media -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-media/src/usage.rs",
+      "responsibility": "Serve image variants with the original media access, resource bounds, and community write lease",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-media -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-media/src/variant_build.rs",
+      "responsibility": "Serve image variants with the original media access, resource bounds, and community write lease",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-media -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/handlers/imeta.rs",
+      "responsibility": "Serve image variants with the original media access, resource bounds, and community write lease",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-media -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "docs/media-handling.md",
+      "responsibility": "Serve image variants with the original media access, resource bounds, and community write lease",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-media -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "docs/nips/NIP-B7-labels.md",
+      "responsibility": "Serve image variants with the original media access, resource bounds, and community write lease",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-media -p buzz-relay -p buzz-cli"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

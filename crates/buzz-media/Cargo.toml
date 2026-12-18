@@ -14,6 +14,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
+metrics = { workspace = true }
 thiserror = { workspace = true }
 sha2 = { workspace = true }
 hex = { workspace = true }
@@ -26,6 +27,8 @@ infer = "0.19"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
 blurhash = "0.2"
 webp = { version = "0.3", default-features = false }
+# Animated WebP encoding; already in the graph through `webp`.
+libwebp-sys = "0.9"
 imagesize = "0.14"
 bytes = "1"
 mp4 = "0.14"
@@ -36,4 +39,6 @@ futures-core = "0.3"
 quick-xml = { version = "0.38", features = ["serialize"] }
 
 [dev-dependencies]
+metrics-util = { workspace = true }
+png = "0.18"
 tokio = { workspace = true, features = ["test-util"] }
