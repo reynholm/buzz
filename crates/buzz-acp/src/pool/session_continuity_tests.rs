@@ -15,7 +15,8 @@ use std::time::Duration;
 /// advertises models `model-a` and `model-b` in session/new (as a model
 /// configOption or as availableModels), `RESUME_MODELS=1` in session/resume
 /// too; `SWITCHES=<path>` logs the params of every model switch request,
-/// `REJECT_SWITCH=1` refuses them.
+/// `REJECT_SWITCH=1` refuses them. `STOPS=<reason>,<reason>,...` names the
+/// stop reason of each prompt in turn (the last one repeats).
 const ADAPTER: &str = r#"
 import json, os, subprocess, sys, time
 log = open(os.environ['LOG'], 'a', buffering=1)
@@ -118,7 +119,9 @@ for line in sys.stdin:
             reply['error'] = {'code': int(os.environ.get('FAIL_PROMPT_CODE','-32000')), 'message': 'deliberate prompt failure'}
             if os.environ.get('KIMI_ERROR'): reply['error'] = json.loads(os.environ['KIMI_ERROR'])
         else:
-            reply['result'] = {'stopReason': os.environ.get('STATUS_STOP','end_turn')}
+            stops = os.environ.get('STOPS', '').split(',')
+            stop = stops[min(prompt_count, len(stops)) - 1] if os.environ.get('STOPS') else os.environ.get('STATUS_STOP','end_turn')
+            reply['result'] = {'stopReason': stop}
     else:
         if method in ('session/set_config_option', 'session/set_model') and os.environ.get('SWITCHES'):
             with open(os.environ['SWITCHES'], 'a') as out:
@@ -1001,7 +1004,9 @@ async fn max_turns_survives_resume() {
         !agent.state.sessions.contains_key(&scope),
         "the second successful turn reaches max_turns and rotates"
     );
-    assert_eq!(fixture.record(&scope).live, None);
+    let record = fixture.record(&scope);
+    assert_eq!(record.live, None);
+    assert_eq!(record.discarded_by, Some(DiscardCause::TurnLimit));
 }
 
 #[tokio::test]
@@ -1612,3 +1617,6 @@ mod keep_tests;
 
 #[path = "session_error_tests.rs"]
 mod error_tests;
+
+#[path = "session_turn_limit_tests.rs"]
+mod turn_limit_tests;

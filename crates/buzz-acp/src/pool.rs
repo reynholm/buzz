@@ -172,10 +172,16 @@ pub struct SessionState {
     /// pool uses this fence to discard that stale provider session before the
     /// worker becomes claimable again.
     scope_owner_generations: HashMap<SessionScope, u64>,
-    background_rotation_pending: HashSet<SessionScope>,
+    /// Discards deferred until the scope's background work is collected, with
+    /// the cause each will record.
+    background_rotation_pending: HashMap<SessionScope, DiscardCause>,
     /// Failed turns in a row per kept session. Reset by a successful turn and
     /// whenever the scope's memory is cleared.
     consecutive_turn_failures: HashMap<SessionScope, u32>,
+    /// Turns in a row per kept session that stopped on the provider's token
+    /// limit. Reset by a turn that ends any other way and whenever the
+    /// scope's memory is cleared.
+    consecutive_max_tokens: HashMap<SessionScope, u32>,
     /// Durable session records; `None` disables resume.
     pub(crate) store: Option<Arc<crate::session_store::SessionStore>>,
     /// Lease of every durable record this state owns, by scope.
@@ -254,6 +260,7 @@ impl SessionState {
         self.deliveries.remove(scope);
         self.scope_owner_generations.remove(scope);
         self.consecutive_turn_failures.remove(scope);
+        self.consecutive_max_tokens.remove(scope);
         self.pending_model_switches.remove(scope);
         self.model_catalogs.remove(scope);
         self.sessions.remove(scope).is_some()
@@ -316,6 +323,7 @@ impl SessionState {
         self.deliveries.clear();
         self.scope_owner_generations.clear();
         self.consecutive_turn_failures.clear();
+        self.consecutive_max_tokens.clear();
         self.pending_model_switches.clear();
         self.model_catalogs.clear();
     }
@@ -4230,7 +4238,7 @@ async fn run_prompt_execution(
                             );
                         }
                         log_stop_reason(&source, &StopReason::EndTurn);
-                        agent.state.note_turn_success(&source);
+                        agent.state.note_turn_success(&source, &StopReason::EndTurn);
                         if let PromptSource::Channel(scope) = &source {
                             let standing_sent = !agent.has_system_prompt_support();
                             if batch.as_ref().is_some_and(|batch| batch.continuation.is_none()) {
@@ -4284,7 +4292,7 @@ async fn run_prompt_execution(
     match prompt_result {
         Ok(stop_reason) => {
             log_stop_reason(&source, &stop_reason);
-            agent.state.note_turn_success(&source);
+            agent.state.note_turn_success(&source, &stop_reason);
 
             if let PromptSource::Channel(scope) = &source {
                 let standing_sent = !agent.has_system_prompt_support();
@@ -4318,50 +4326,12 @@ async fn run_prompt_execution(
                 agent.remember_background_context(&source, batch.as_ref(), &session_id);
             }
             let background_running = agent.background_work_running(&source);
-            let should_rotate = matches!(
-                stop_reason,
-                StopReason::MaxTokens | StopReason::MaxTurnRequests
+            agent.state.settle_completed_turn(
+                &source,
+                &stop_reason,
+                ctx.max_turns_per_session,
+                background_running,
             );
-
-            let should_rotate = should_rotate || {
-                let limit = ctx.max_turns_per_session;
-                if limit > 0 {
-                    match &source {
-                        PromptSource::Channel(scope) => {
-                            let count = agent.state.turn_counts.entry(scope.clone()).or_insert(0);
-                            *count += 1;
-                            let rotate = *count >= limit;
-                            agent.state.persist_turns(scope);
-                            rotate
-                        }
-                        PromptSource::Heartbeat => {
-                            agent.state.heartbeat_turn_count += 1;
-                            agent.state.heartbeat_turn_count >= limit
-                        }
-                    }
-                } else {
-                    false
-                }
-            };
-
-            let should_rotate = should_rotate
-                || source
-                    .scope()
-                    .is_some_and(|scope| agent.state.background_rotation_pending.contains(scope));
-            if should_rotate && background_running {
-                if let Some(scope) = source.scope() {
-                    agent
-                        .state
-                        .background_rotation_pending
-                        .insert(scope.clone());
-                }
-            } else if should_rotate {
-                tracing::info!(
-                    target: "pool::session",
-                    "rotating session for {source:?} after {stop_reason:?}",
-                );
-                agent.state.invalidate(&source, DiscardCause::Unclassified);
-            }
 
             let core_stop = acp_stop_to_core(&stop_reason);
             let usage = agent.acp.take_turn_usage();
@@ -5913,10 +5883,10 @@ fn log_stop_reason(source: &PromptSource, stop_reason: &StopReason) {
             tracing::warn!(target: "pool::prompt", "turn cancelled for {label}");
         }
         StopReason::MaxTokens => {
-            tracing::warn!(target: "pool::prompt", "turn hit max_tokens for {label} — session will be rotated");
+            tracing::warn!(target: "pool::prompt", "turn hit max_tokens for {label}");
         }
         StopReason::MaxTurnRequests => {
-            tracing::warn!(target: "pool::prompt", "turn hit max_turn_requests for {label} — session will be rotated");
+            tracing::warn!(target: "pool::prompt", "turn hit max_turn_requests for {label}");
         }
         StopReason::Refusal => {
             tracing::warn!(target: "pool::prompt", "turn refused for {label}");

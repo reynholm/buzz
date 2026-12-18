@@ -337,7 +337,7 @@ async fn background_completion_uses_dispatch_queue_and_original_session_before_r
         .unwrap()
         .state
         .background_rotation_pending
-        .contains(&scope));
+        .contains_key(&scope));
     assert_eq!(
         pool.agents[0].as_ref().unwrap().state.sessions[&scope],
         "original-session"

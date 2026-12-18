@@ -24,7 +24,7 @@ use super::{
     DesiredModel, NewSessionChannelContext, OwnedAgent, PendingModelSwitch, PromptContext,
     PromptOutcome, PromptSource, RecordedModel, SessionState, TimeoutKind,
 };
-use crate::acp::{resolve_model_switch_method, resume_failure_code};
+use crate::acp::{resolve_model_switch_method, resume_failure_code, StopReason};
 use crate::scope::SessionScope;
 use crate::session_store::{
     append_delivered, Departure, DiscardCause, Expect, LiveSession, LoadOutcome, SessionReason,
@@ -166,6 +166,20 @@ pub(crate) fn open_session_store(
 /// session that keeps failing is replaced instead of resumed forever.
 pub(crate) const MAX_CONSECUTIVE_TURN_FAILURES: u32 = 3;
 
+/// Turns in a row that stop on the provider's token limit after which a kept
+/// session is discarded: its context no longer leaves room for an answer.
+pub(crate) const MAX_CONSECUTIVE_MAX_TOKENS: u32 = 3;
+
+/// What a scope's session does after a turn stopped on the token limit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MaxTokensOutcome {
+    /// Keep the session for the next turn.
+    Continue,
+    /// The limit was hit [`MAX_CONSECUTIVE_MAX_TOKENS`] turns in a row:
+    /// discard the session as [`DiscardCause::ContextOverflow`].
+    Discard,
+}
+
 /// What a failed turn ended with, for the session log.
 fn failure_label(outcome: &PromptOutcome) -> String {
     match outcome {
@@ -249,11 +263,125 @@ impl SessionState {
     }
 
     /// A turn ended successfully: earlier failures of its scope are no longer
-    /// consecutive.
-    pub(super) fn note_turn_success(&mut self, source: &PromptSource) {
+    /// consecutive. A turn that stopped on the token limit still answered, so
+    /// it ends a run of failures too, but it continues its own run of
+    /// `max_tokens` stops (see [`Self::note_max_tokens`]); any other stop ends
+    /// that run.
+    pub(super) fn note_turn_success(&mut self, source: &PromptSource, stop_reason: &StopReason) {
         if let PromptSource::Channel(scope) = source {
             self.consecutive_turn_failures.remove(scope);
+            if *stop_reason != StopReason::MaxTokens {
+                self.consecutive_max_tokens.remove(scope);
+            }
         }
+    }
+
+    /// Count a turn of `scope` that stopped on the provider's token limit.
+    /// The session is kept until the limit is hit
+    /// [`MAX_CONSECUTIVE_MAX_TOKENS`] turns in a row.
+    pub(crate) fn note_max_tokens(&mut self, scope: &SessionScope) -> MaxTokensOutcome {
+        let count = self
+            .consecutive_max_tokens
+            .entry(scope.clone())
+            .or_insert(0);
+        *count += 1;
+        if *count < MAX_CONSECUTIVE_MAX_TOKENS {
+            MaxTokensOutcome::Continue
+        } else {
+            MaxTokensOutcome::Discard
+        }
+    }
+
+    /// Settle the session after a turn that completed with `stop_reason`.
+    ///
+    /// The session is kept unless a bound is reached: the token limit hit
+    /// [`MAX_CONSECUTIVE_MAX_TOKENS`] turns in a row discards it as
+    /// [`DiscardCause::ContextOverflow`], and the operator's `max_turns`
+    /// limit (`0` = off) as [`DiscardCause::TurnLimit`]. A `max_turn_requests`
+    /// stop keeps it. While the scope's background work runs, the discard is
+    /// deferred with its cause and fires after a later turn of the scope.
+    ///
+    /// The heartbeat session has no durable record: a limit stop or its turn
+    /// limit forgets it, unless background work runs.
+    pub(super) fn settle_completed_turn(
+        &mut self,
+        source: &PromptSource,
+        stop_reason: &StopReason,
+        max_turns: u32,
+        background_running: bool,
+    ) {
+        let PromptSource::Channel(scope) = source else {
+            let rotate = matches!(
+                stop_reason,
+                StopReason::MaxTokens | StopReason::MaxTurnRequests
+            ) || max_turns > 0 && {
+                self.heartbeat_turn_count += 1;
+                self.heartbeat_turn_count >= max_turns
+            };
+            if rotate && !background_running {
+                tracing::info!(
+                    target: "pool::session",
+                    "rotating heartbeat session after {stop_reason:?}"
+                );
+                self.release_heartbeat();
+            }
+            return;
+        };
+        let overflow = *stop_reason == StopReason::MaxTokens
+            && self.note_max_tokens(scope) == MaxTokensOutcome::Discard;
+        let turn_limit = max_turns > 0 && {
+            let count = self.turn_counts.entry(scope.clone()).or_insert(0);
+            *count += 1;
+            let reached = *count >= max_turns;
+            self.persist_turns(scope);
+            reached
+        };
+        let cause = if overflow {
+            Some(DiscardCause::ContextOverflow)
+        } else if turn_limit {
+            Some(DiscardCause::TurnLimit)
+        } else {
+            None
+        };
+        // A discard deferred by an earlier turn keeps its own cause.
+        let Some(cause) = self
+            .background_rotation_pending
+            .get(scope)
+            .copied()
+            .or(cause)
+        else {
+            if matches!(
+                stop_reason,
+                StopReason::MaxTokens | StopReason::MaxTurnRequests
+            ) {
+                tracing::warn!(
+                    target: "pool::session",
+                    scope = %scope.telemetry_label(),
+                    max_tokens_in_a_row = self.consecutive_max_tokens.get(scope).copied().unwrap_or(0),
+                    "turn stopped on {stop_reason:?}; session kept for the next turn"
+                );
+            }
+            return;
+        };
+        if background_running {
+            tracing::info!(
+                target: "pool::session",
+                scope = %scope.telemetry_label(),
+                ?cause,
+                "session discard deferred until background work is collected"
+            );
+            self.background_rotation_pending
+                .entry(scope.clone())
+                .or_insert(cause);
+            return;
+        }
+        tracing::info!(
+            target: "pool::session",
+            scope = %scope.telemetry_label(),
+            ?cause,
+            "discarding session after {stop_reason:?}"
+        );
+        self.invalidate_scope(scope, cause);
     }
 
     pub(crate) fn with_store(store: Option<Arc<SessionStore>>) -> Self {

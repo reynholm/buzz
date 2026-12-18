@@ -76,6 +76,11 @@ pub enum DiscardCause {
     /// The owner switched the model on an adapter that cannot switch the
     /// model of a live session.
     ModelUnsupported,
+    /// The kept session hit the provider's token limit several turns in a
+    /// row.
+    ContextOverflow,
+    /// The session reached the operator's `max_turns_per_session` limit.
+    TurnLimit,
     /// Automatic transition not yet classified; removed once every caller
     /// names its cause.
     Unclassified,
