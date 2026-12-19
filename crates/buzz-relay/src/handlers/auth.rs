@@ -1061,10 +1061,7 @@ pub async fn handle_auth(event: nostr::Event, conn: Arc<ConnectionState>, state:
                     .await;
                     if auto_join {
                         crate::handlers::side_effects::auto_join_never_joined_channels(
-                            &tenant,
-                            &state,
-                            &pubkey.to_bytes(),
-                            &gate,
+                            &tenant, &state, pubkey, &gate,
                         )
                         .await;
                     } else {

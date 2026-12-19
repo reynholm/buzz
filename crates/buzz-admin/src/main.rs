@@ -965,7 +965,8 @@ async fn reconcile_channels(
                 anyhow::anyhow!("channel {target} not found in community {}", tenant.host())
             })?]
     } else {
-        db.list_channels(tenant.community(), None).await?
+        db.list_channels(buzz_db::Scope::Home(tenant.community()), None)
+            .await?
     };
     if channels.is_empty() {
         println!("No channels in database.");

@@ -312,13 +312,14 @@ async fn auto_join_lists_leave_out_admin_adds_channels() {
     let newcomer = f.person().await;
     let listed = |db: Db, community: CommunityId, newcomer: Vec<u8>| async move {
         let all = db
-            .list_auto_join_channels(community)
+            .list_auto_join_channels(crate::Scope::Home(community))
             .await
             .expect("list")
             .into_iter()
             .any(|c| c.id == channel);
+        let newcomer = nostr::PublicKey::from_slice(&newcomer).expect("fixture pubkey");
         let never_joined = db
-            .list_never_joined_auto_join_channels(community, &newcomer)
+            .list_never_joined_auto_join_channels(crate::Scope::User(community, newcomer))
             .await
             .expect("list never joined")
             .contains(&channel);

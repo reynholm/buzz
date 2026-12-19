@@ -72,7 +72,7 @@ mod postgres_tests {
         assert_eq!(
             state
                 .db
-                .list_auto_join_channels(community)
+                .list_auto_join_channels(buzz_db::Scope::Home(community))
                 .await
                 .unwrap()
                 .iter()

@@ -9,7 +9,7 @@ use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
 use crate::error::{DbError, Result};
-use crate::Db;
+use crate::{Db, Scope};
 use buzz_core::{CommunityId, StoredEvent};
 use buzz_datastore_tracing::datastore_span;
 
@@ -2555,14 +2555,16 @@ impl Db {
 
     /// Read a channel's kind:39000 or kind:39001 inputs behind that event's
     /// replacement lock. See [`LockedGroupStateSnapshot`].
+    ///
+    /// Scope: [`Scope::Channel`].
     #[datastore_span(name = "lock_group_state_snapshot", system = "postgresql")]
     pub async fn lock_group_state_snapshot(
         &self,
-        community_id: CommunityId,
-        channel_id: Uuid,
+        scope: Scope,
         kind: i32,
         relay_pubkey: &[u8],
     ) -> Result<LockedGroupStateSnapshot> {
+        let (community_id, channel_id) = scope.channel_key()?;
         lock_group_state_snapshot(&self.pool, community_id, channel_id, kind, relay_pubkey).await
     }
 
@@ -2588,44 +2590,49 @@ impl Db {
     }
 
     /// Lists channels, optionally filtered by visibility.
+    ///
+    /// Scope: [`Scope::Home`].
     #[datastore_span(name = "list_channels", system = "postgresql")]
     pub async fn list_channels(
         &self,
-        community_id: CommunityId,
+        scope: Scope,
         visibility: Option<&str>,
     ) -> Result<Vec<ChannelRecord>> {
+        let community_id = scope.home_key()?;
         list_channels(&self.pool, community_id, visibility).await
     }
 
     /// Lists the channels the relay joins new community members into:
     /// `auto_join` set, open, unarchived and not deleted; oldest first.
+    ///
+    /// Scope: [`Scope::Home`].
     #[datastore_span(name = "list_auto_join_channels", system = "postgresql")]
-    pub async fn list_auto_join_channels(
-        &self,
-        community_id: CommunityId,
-    ) -> Result<Vec<ChannelRecord>> {
+    pub async fn list_auto_join_channels(&self, scope: Scope) -> Result<Vec<ChannelRecord>> {
+        let community_id = scope.home_key()?;
         list_auto_join_channels(&self.pool, community_id).await
     }
 
     /// Lists the effective `auto_join` channels `pubkey` has never been a
     /// member of, active or removed (see
     /// [`list_never_joined_auto_join_channels`]).
+    ///
+    /// Scope: [`Scope::User`].
     #[datastore_span(name = "list_never_joined_auto_join_channels", system = "postgresql")]
-    pub async fn list_never_joined_auto_join_channels(
-        &self,
-        community_id: CommunityId,
-        pubkey: &[u8],
-    ) -> Result<Vec<Uuid>> {
-        list_never_joined_auto_join_channels(&self.pool, community_id, pubkey).await
+    pub async fn list_never_joined_auto_join_channels(&self, scope: Scope) -> Result<Vec<Uuid>> {
+        let (community_id, pubkey) = scope.user_key()?;
+        list_never_joined_auto_join_channels(&self.pool, community_id, &pubkey.to_bytes()).await
     }
 
     /// Lists channels during startup reconciliation.
+    ///
+    /// Scope: [`Scope::Home`].
     #[datastore_span(name = "list_channels_for_bootstrap", system = "postgresql")]
     pub async fn list_channels_for_bootstrap(
         &self,
-        community_id: CommunityId,
+        scope: Scope,
         visibility: Option<&str>,
     ) -> Result<Vec<ChannelRecord>> {
+        let community_id = scope.home_key()?;
         list_channels_with_operation(
             &self.pool,
             community_id,

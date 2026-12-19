@@ -83,6 +83,14 @@ impl Scope {
             .ok_or_else(|| crate::DbError::InvalidData("expected a community scope".into()))
     }
 
+    /// The key for community-wide directories and other home data.
+    pub(crate) fn home_key(&self) -> crate::Result<CommunityId> {
+        match self {
+            Self::Home(community) => Ok(*community),
+            _ => Err(crate::DbError::InvalidData("expected a home scope".into())),
+        }
+    }
+
     /// The exact user key for a user-scoped store operation.
     pub(crate) fn user_key(&self) -> crate::Result<(CommunityId, PublicKey)> {
         match self {

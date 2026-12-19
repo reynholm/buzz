@@ -1696,8 +1696,7 @@ async fn emit_addressable_discovery_event(
     let snapshot = state
         .db
         .lock_group_state_snapshot(
-            tenant.community(),
-            channel_id,
+            buzz_db::Scope::Channel(tenant.community(), channel_id),
             kind as i32,
             &state.relay_keypair.public_key().to_bytes(),
         )
@@ -3330,7 +3329,10 @@ async fn finish_default_channel_joins(
             }
         }
     }
-    let channels = state.db.list_auto_join_channels(tenant.community()).await?;
+    let channels = state
+        .db
+        .list_auto_join_channels(buzz_db::Scope::Home(tenant.community()))
+        .await?;
     let mut failure = None;
     for channel in channels {
         #[cfg(test)]
@@ -3411,7 +3413,7 @@ async fn finish_default_channel_join(
 pub(crate) async fn auto_join_never_joined_channels(
     tenant: &TenantContext,
     state: &Arc<AppState>,
-    pubkey: &[u8],
+    pubkey: nostr::PublicKey,
     gate: &Arc<crate::nip_fi_gate::SessionAdmissionGate>,
 ) {
     join_never_joined_channels(tenant, state, pubkey, gate).await;
@@ -3422,13 +3424,13 @@ pub(crate) async fn auto_join_never_joined_channels(
 async fn join_never_joined_channels(
     tenant: &TenantContext,
     state: &Arc<AppState>,
-    pubkey: &[u8],
+    pubkey: nostr::PublicKey,
     gate: &Arc<crate::nip_fi_gate::SessionAdmissionGate>,
 ) {
-    let member = hex::encode(pubkey);
+    let member = pubkey.to_hex();
     let channels = match state
         .db
-        .list_never_joined_auto_join_channels(tenant.community(), pubkey)
+        .list_never_joined_auto_join_channels(buzz_db::Scope::User(tenant.community(), pubkey))
         .await
     {
         Ok(channels) => channels,
@@ -3447,12 +3449,14 @@ async fn join_never_joined_channels(
         };
         let joined = match state
             .db
-            .put_first_member(tenant.community(), channel_id, pubkey)
+            .put_first_member(tenant.community(), channel_id, pubkey.as_bytes())
             .await
         {
             Ok(None) => continue,
             // Auto-join channels are streams, never groups.
-            Ok(Some(_)) => announce_self_join(tenant, state, channel_id, pubkey, false).await,
+            Ok(Some(_)) => {
+                announce_self_join(tenant, state, channel_id, pubkey.as_bytes(), false).await
+            }
             Err(e) => Err(e.into()),
         };
         match joined {
@@ -4763,7 +4767,7 @@ pub async fn reconcile_channel_events(
 ) -> anyhow::Result<()> {
     let channels = state
         .db
-        .list_channels_for_bootstrap(tenant.community(), None)
+        .list_channels_for_bootstrap(buzz_db::Scope::Home(tenant.community()), None)
         .await?;
     if channels.is_empty() {
         return Ok(());
