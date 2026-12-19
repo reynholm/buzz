@@ -899,6 +899,8 @@ fn every_route() -> Vec<(&'static str, String, Check)> {
         ("GET", "/backfills".into(), Operator),
         ("GET", "/backfills/example.backfill".into(), Operator),
         ("POST", "/backfills/example.backfill/pause".into(), Operator),
+        ("GET", "/migration-write-limit".into(), Operator),
+        ("PUT", "/migration-write-limit".into(), Operator),
         ("GET", "/communities".into(), View),
         ("GET", format!("/members/search?{host}&q=a"), View),
         ("GET", format!("/members/{PK}?{host}"), View),

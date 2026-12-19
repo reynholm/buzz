@@ -807,6 +807,12 @@ pub async fn handle_event(event: Event, conn: Arc<ConnectionState>, state: Arc<A
         return;
     }
 
+    if let Err(message) = crate::admission::migration::validate_kind(&event) {
+        reject("invalid");
+        write.ok(&conn, &event_id_hex, false, message);
+        return;
+    }
+
     // Observer frames and ephemeral kinds return before ingest, so they take
     // the ban / timeout write-block here. Persistent kinds get the same check
     // in ingest, and so does NIP-43 leave (28936), which is ephemeral-range but
@@ -819,8 +825,8 @@ pub async fn handle_event(event: Event, conn: Arc<ConnectionState>, state: Arc<A
                 .await
         {
             let (message, reason) = match e.into_legacy() {
-                // `into_legacy` never returns `Ban`; it would fail closed here.
-                IngestError::Internal(_) | IngestError::Ban { .. } => (
+                // `into_legacy` never returns `Ban`; fail closed here.
+                IngestError::Internal(_) | IngestError::Migration(_) | IngestError::Ban { .. } => (
                     "error: internal error checking restriction state".to_string(),
                     "error",
                 ),
@@ -964,7 +970,8 @@ pub async fn handle_event(event: Event, conn: Arc<ConnectionState>, state: Arc<A
                     IngestError::CanvasConflict(message) => (message, "invalid"),
                     IngestError::AuthFailed(message) => (message, "auth"),
                     IngestError::Internal(message) => (message, "error"),
-                    // `into_legacy` never returns `Ban`; it would fail closed here.
+                    IngestError::Migration(refusal) => (refusal.message(), "rate-limited"),
+                    // `into_legacy` never returns `Ban`; fail closed here.
                     IngestError::Ban { .. } => {
                         ("error: internal server error".to_string(), "error")
                     }
@@ -1049,7 +1056,8 @@ pub async fn handle_event(event: Event, conn: Arc<ConnectionState>, state: Arc<A
                 IngestError::Rejected(m) => (m.clone(), "invalid"),
                 IngestError::CanvasConflict(m) => (m.clone(), "invalid"),
                 IngestError::AuthFailed(m) => (m.clone(), "auth"),
-                // `into_legacy` never returns `Ban`; it would fail closed here.
+                IngestError::Migration(refusal) => (refusal.message(), "rate-limited"),
+                // `into_legacy` never returns `Ban`; fail closed here.
                 IngestError::Internal(_) | IngestError::Ban { .. } => {
                     ("error: internal server error".to_string(), "error")
                 }
@@ -1436,8 +1444,10 @@ async fn handle_agent_observer_event(
                     ("error", "error: internal server error".to_string())
                 }
                 IngestError::Rejected(m) | IngestError::CanvasConflict(m) => ("invalid", m),
-                // `into_legacy` never returns `Ban`; it would fail closed here.
-                IngestError::Ban { .. } => ("error", "error: internal error".to_string()),
+                // Admission refusals that cannot reach the observer handler fail closed.
+                IngestError::Ban { .. } | IngestError::Migration(_) => {
+                    ("error", "error: internal error".to_string())
+                }
             };
             reject(reason);
             write.ok(&conn, event_id_hex, false, &message);

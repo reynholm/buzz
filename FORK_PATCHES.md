@@ -19721,3 +19721,51 @@ Serve the additive activity reading endpoints and preserve old sidebar semantics
 New module: `false`.
 
 - Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/admission.rs`
+
+Enforce the shared Redis budget only after authorization for signed channel imports and retain committed retries
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/admission/migration.rs`
+
+Enforce the shared Redis budget only after authorization for signed channel imports and retain committed retries
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/api/admin/migration.rs`
+
+Enforce the shared Redis budget only after authorization for signed channel imports and retain committed retries
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/conformance/mod.rs`
+
+Enforce the shared Redis budget only after authorization for signed channel imports and retain committed retries
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/handlers/media_access.rs`
+
+Enforce the shared Redis budget only after authorization for signed channel imports and retain committed retries
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/router/migration_postgres_tests.rs`
+
+Enforce the shared Redis budget only after authorization for signed channel imports and retain committed retries
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`

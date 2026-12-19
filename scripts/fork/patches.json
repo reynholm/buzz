@@ -27294,6 +27294,66 @@
       "verification_commands": [
         "cargo test --locked -p buzz-relay"
       ]
+    },
+    {
+      "path": "crates/buzz-relay/src/admission.rs",
+      "responsibility": "Enforce the shared Redis budget only after authorization for signed channel imports and retain committed retries",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/admission/migration.rs",
+      "responsibility": "Enforce the shared Redis budget only after authorization for signed channel imports and retain committed retries",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/api/admin/migration.rs",
+      "responsibility": "Enforce the shared Redis budget only after authorization for signed channel imports and retain committed retries",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/conformance/mod.rs",
+      "responsibility": "Enforce the shared Redis budget only after authorization for signed channel imports and retain committed retries",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/handlers/media_access.rs",
+      "responsibility": "Enforce the shared Redis budget only after authorization for signed channel imports and retain committed retries",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/router/migration_postgres_tests.rs",
+      "responsibility": "Enforce the shared Redis budget only after authorization for signed channel imports and retain committed retries",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"
