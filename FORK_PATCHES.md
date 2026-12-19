@@ -19897,3 +19897,19 @@ Expose compatible activity read anchors from the current frontier
 New module: `true`.
 
 - Verify: `just migration-lint`
+
+## `crates/buzz-core/src/attention.rs`
+
+Share the signed audience rule between activity reads and DM discovery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-core`
+
+## `crates/buzz-db/src/store/activity/attention.rs`
+
+Share the signed audience rule between activity reads and DM discovery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`

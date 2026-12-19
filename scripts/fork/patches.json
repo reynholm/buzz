@@ -27514,6 +27514,26 @@
       "verification_commands": [
         "just migration-lint"
       ]
+    },
+    {
+      "path": "crates/buzz-core/src/attention.rs",
+      "responsibility": "Share the signed audience rule between activity reads and DM discovery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-core"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/activity/attention.rs",
+      "responsibility": "Share the signed audience rule between activity reads and DM discovery",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

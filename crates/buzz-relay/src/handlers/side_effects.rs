@@ -5012,14 +5012,8 @@ pub async fn persist_dm_message(
         .db
         .begin_event_write_transaction(tenant.community())
         .await?;
-    // Agent-only coordination (`audience: agents`) does not resurface a DM.
-    let agents_only = event.tags.iter().any(|tag| {
-        let tag = tag.as_slice();
-        tag.first().map(String::as_str) == Some("audience")
-            && tag.get(1).map(String::as_str) == Some("agents")
-    });
     let hidden =
-        !agents_only && buzz_db::dm::lock_dm_for_unhide(&mut tx, channel_id, &author).await?;
+        buzz_core::attention::earns_attention(event) && buzz_db::dm::lock_dm_for_unhide(&mut tx, channel_id, &author).await?;
     #[cfg(test)]
     notice_barrier::reached(channel_id, event.id.as_bytes()).await;
     let (stored, inserted) = buzz_db::event::insert_event_with_thread_metadata_in_transaction(
