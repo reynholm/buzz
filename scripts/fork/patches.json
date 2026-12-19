@@ -27984,6 +27984,16 @@
       "verification_commands": [
         "just ci"
       ]
+    },
+    {
+      "path": "crates/buzz-db/src/runtime/control_plane.rs",
+      "responsibility": "Give the deployment-wide operator roster its own database interface.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

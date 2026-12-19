@@ -20273,3 +20273,11 @@ Exercise the fork’s verified attachments and interactive profile actions in br
 New module: `false`.
 
 - Verify: `just ci`
+
+## `crates/buzz-db/src/runtime/control_plane.rs`
+
+Give the deployment-wide operator roster its own database interface.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`

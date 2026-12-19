@@ -289,6 +289,7 @@ async fn migration_write_limit_controls_http_and_ws_across_relay_instances() {
         .unwrap();
     state_a
         .db
+        .control_plane()
         .upsert_relay_operator(
             moderator.public_key().as_bytes(),
             "moderator",

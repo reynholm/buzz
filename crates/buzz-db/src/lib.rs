@@ -62,8 +62,8 @@ pub mod datastore_span;
 mod test_support;
 
 pub use runtime::{
-    insert_mentions, migration, replica_fence, AdmittedTx, ColdStartError, Db, DbConfig,
-    DbConnectionOutcome, DbConnectionStep, DbPoolRole, DbPoolStats, DbReadinessOutcome,
+    insert_mentions, migration, replica_fence, AdmittedTx, ColdStartError, ControlPlane, Db,
+    DbConfig, DbConnectionOutcome, DbConnectionStep, DbPoolRole, DbPoolStats, DbReadinessOutcome,
     ReadSession, Scope, SessionIdentity, WriteScope, HOME_CHANNEL_ID,
 };
 

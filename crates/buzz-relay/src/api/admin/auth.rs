@@ -447,10 +447,15 @@ async fn lookup_explicit_principal(
 
     // 3. DB lookup — config-backed Operators are already returned above, so
     //    any row we find here is a genuine DB-only grant.
-    let row = state.db.get_relay_operator(&pubkey).await.map_err(|e| {
-        tracing::error!(error = %e, "relay_operators DB lookup failed");
-        ApiError::internal()
-    })?;
+    let row = state
+        .db
+        .control_plane()
+        .get_relay_operator(&pubkey)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "relay_operators DB lookup failed");
+            ApiError::internal()
+        })?;
 
     if let Some(row) = row {
         let role = match row.role.as_str() {
