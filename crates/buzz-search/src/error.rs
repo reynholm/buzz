@@ -67,6 +67,7 @@ impl buzz_db::error::DatastoreSpanError for SearchError {
             SearchError::Db(e) => e.span_error_type(),
             SearchError::Engine(_) => "opensearch_error",
             SearchError::Rejected(_) => "opensearch_rejected",
+            SearchError::Unsupported(_) => "search_unsupported",
             SearchError::Timeout(_) => "opensearch_timeout",
         }
     }
