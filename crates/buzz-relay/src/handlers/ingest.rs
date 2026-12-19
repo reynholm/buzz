@@ -517,6 +517,7 @@ pub enum IngestError {
 impl buzz_db::error::DatastoreSpanError for IngestError {
     fn span_error_type(&self) -> &'static str {
         match self {
+            Self::Migration(_) => "ingest_migration_refusal",
             Self::Rejected(_) => "ingest_rejected",
             Self::CanvasConflict(_) => "ingest_canvas_conflict",
             Self::AuthFailed(_) => "ingest_auth_failed",
