@@ -1400,16 +1400,14 @@ async fn activity_read_finds_a_lost_message_signed_in_the_heads_second() {
 
     // The rebuild clears the check: the next read finds nothing to repair.
     let mut conn = f.pool.acquire().await.expect("connection");
-    let wanting = super::fill::wanting(
-        &mut conn,
-        f.community,
-        &f.me.public_key().to_bytes(),
-        None,
-        None,
-    )
-    .await
-    .expect("wanting");
-    assert!(wanting.is_empty());
+    let actor = f.me.public_key().to_bytes();
+    let channels = super::fill::wanting_channels(&mut conn, f.community, &actor, None)
+        .await
+        .expect("channel freshness");
+    let threads = super::fill::wanting_threads(&mut conn, f.community, &actor, None)
+        .await
+        .expect("thread freshness");
+    assert!(channels.is_empty() && threads.is_empty());
 }
 
 /// Every writer of the activity tables goes through community admission: once
