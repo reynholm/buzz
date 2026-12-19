@@ -102,7 +102,17 @@ impl F {
     }
 
     async fn link(&self, agent: &Keys, owner: Option<&Keys>) {
-        sqlx::query(
+        {
+            sqlx::query(
+                "INSERT INTO users (community_id, pubkey) SELECT $1, $2::bytea
+                 WHERE $2 IS NOT NULL ON CONFLICT (community_id, pubkey) DO NOTHING",
+            )
+            .bind(self.tenant.community().as_uuid())
+            .bind(owner.map(|o| o.public_key().as_bytes().to_vec()))
+            .execute(self.state.db.pool())
+            .await
+            .expect("provision the recorded owner in the fixture");
+            sqlx::query(
             "INSERT INTO users (community_id, pubkey, agent_owner_pubkey) VALUES ($1, $2, $3) \
              ON CONFLICT (community_id, pubkey) DO UPDATE SET agent_owner_pubkey = EXCLUDED.agent_owner_pubkey",
         )
@@ -111,7 +121,8 @@ impl F {
         .bind(owner.map(|o| o.public_key().as_bytes().to_vec()))
         .execute(self.state.db.pool())
         .await
-        .unwrap();
+        .unwrap()
+        };
     }
 
     async fn recorded_owner(&self, agent: &Keys) -> Option<Vec<u8>> {

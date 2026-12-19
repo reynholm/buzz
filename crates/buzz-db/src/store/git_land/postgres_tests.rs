@@ -286,13 +286,24 @@ async fn an_agent_land_holds_its_owner() {
         .execute(&f.pool)
         .await
         .expect("insert owner");
-    sqlx::query("INSERT INTO users (community_id, pubkey, agent_owner_pubkey) VALUES ($1, $2, $3)")
+    {
+        sqlx::query(
+            "INSERT INTO users (community_id, pubkey) SELECT $1, $2::bytea
+                 WHERE $2 IS NOT NULL ON CONFLICT (community_id, pubkey) DO NOTHING",
+        )
+        .bind(f.community.as_uuid())
+        .bind(owner.as_slice())
+        .execute(&f.pool)
+        .await
+        .expect("provision the recorded owner in the fixture");
+        sqlx::query("INSERT INTO users (community_id, pubkey, agent_owner_pubkey) VALUES ($1, $2, $3) ON CONFLICT (community_id,pubkey) DO UPDATE SET agent_owner_pubkey=EXCLUDED.agent_owner_pubkey")
         .bind(f.community.as_uuid())
         .bind(f.member.as_slice())
         .bind(owner.as_slice())
         .execute(&f.pool)
         .await
-        .expect("record owner");
+        .expect("record owner")
+    };
     let mut land = f.tx().await;
     hold(&mut land, &f.repo).await.expect("hold");
     let facts = key_facts(&mut land, f.channel, &f.member)
@@ -324,15 +335,26 @@ async fn owner_facts_are_read_one_level() {
     let f = fixture().await;
     let (p, o) = (pk(), pk());
     for (key, owner) in [(o, p), (f.member, o)] {
-        sqlx::query(
-            "INSERT INTO users (community_id, pubkey, agent_owner_pubkey) VALUES ($1, $2, $3)",
+        {
+            sqlx::query(
+                "INSERT INTO users (community_id, pubkey) SELECT $1, $2::bytea
+                 WHERE $2 IS NOT NULL ON CONFLICT (community_id, pubkey) DO NOTHING",
+            )
+            .bind(f.community.as_uuid())
+            .bind(owner.as_slice())
+            .execute(&f.pool)
+            .await
+            .expect("provision the recorded owner in the fixture");
+            sqlx::query(
+            "INSERT INTO users (community_id, pubkey, agent_owner_pubkey) VALUES ($1, $2, $3) ON CONFLICT (community_id,pubkey) DO UPDATE SET agent_owner_pubkey=EXCLUDED.agent_owner_pubkey",
         )
         .bind(f.community.as_uuid())
         .bind(key.as_slice())
         .bind(owner.as_slice())
         .execute(&f.pool)
         .await
-        .expect("record owner");
+        .expect("record owner")
+        };
     }
     for key in [p, o] {
         sqlx::query(
@@ -1097,15 +1119,26 @@ async fn historical_git_attribution_resolves_the_controlling_person() {
             edges.reverse();
         }
         for (key, parent) in edges {
-            sqlx::query(
-                "INSERT INTO users (community_id,pubkey,agent_owner_pubkey) VALUES ($1,$2,$3)",
+            {
+                sqlx::query(
+                    "INSERT INTO users (community_id, pubkey) SELECT $1, $2::bytea
+                 WHERE $2 IS NOT NULL ON CONFLICT (community_id, pubkey) DO NOTHING",
+                )
+                .bind(f.community.as_uuid())
+                .bind(parent.as_slice())
+                .execute(&f.pool)
+                .await
+                .expect("provision the recorded owner in the fixture");
+                sqlx::query(
+                "INSERT INTO users (community_id,pubkey,agent_owner_pubkey) VALUES ($1,$2,$3) ON CONFLICT (community_id,pubkey) DO UPDATE SET agent_owner_pubkey=EXCLUDED.agent_owner_pubkey",
             )
             .bind(f.community.as_uuid())
             .bind(key.as_slice())
             .bind(parent.as_slice())
             .execute(&f.pool)
             .await
-            .unwrap();
+            .unwrap()
+            };
         }
         sqlx::query(
             "INSERT INTO audit_log (community_id,seq,hash,action,actor_pubkey,object_id,detail)
@@ -1151,13 +1184,24 @@ async fn git_controller_bounds_depth_and_rejects_cycles() {
     let f = fixture().await;
     let keys: Vec<_> = (0..MAX_OWNER_DEPTH + 2).map(|_| pk()).collect();
     for pair in keys.windows(2) {
-        sqlx::query("INSERT INTO users (community_id,pubkey,agent_owner_pubkey) VALUES ($1,$2,$3)")
+        {
+            sqlx::query(
+                "INSERT INTO users (community_id, pubkey) SELECT $1, $2::bytea
+                 WHERE $2 IS NOT NULL ON CONFLICT (community_id, pubkey) DO NOTHING",
+            )
+            .bind(f.community.as_uuid())
+            .bind(pair[1].as_slice())
+            .execute(&f.pool)
+            .await
+            .expect("provision the recorded owner in the fixture");
+            sqlx::query("INSERT INTO users (community_id,pubkey,agent_owner_pubkey) VALUES ($1,$2,$3) ON CONFLICT (community_id,pubkey) DO UPDATE SET agent_owner_pubkey=EXCLUDED.agent_owner_pubkey")
             .bind(f.community.as_uuid())
             .bind(pair[0].as_slice())
             .bind(pair[1].as_slice())
             .execute(&f.pool)
             .await
-            .unwrap();
+            .unwrap()
+        };
     }
     let mut tx = f.tx().await;
     assert_eq!(
@@ -1186,23 +1230,45 @@ async fn git_controller_bounds_depth_and_rejects_cycles() {
     let root = hex::encode(keys.last().unwrap());
     let independent_key = pk();
     let independent = hex::encode(independent_key);
-    sqlx::query("INSERT INTO users (community_id,pubkey,agent_owner_pubkey) VALUES ($1,$2,$3)")
+    {
+        sqlx::query(
+            "INSERT INTO users (community_id, pubkey) SELECT $1, $2::bytea
+                 WHERE $2 IS NOT NULL ON CONFLICT (community_id, pubkey) DO NOTHING",
+        )
+        .bind(f.community.as_uuid())
+        .bind(independent_key.as_slice())
+        .execute(tx.conn())
+        .await
+        .expect("provision the recorded owner in the fixture");
+        sqlx::query("INSERT INTO users (community_id,pubkey,agent_owner_pubkey) VALUES ($1,$2,$3) ON CONFLICT (community_id,pubkey) DO UPDATE SET agent_owner_pubkey=EXCLUDED.agent_owner_pubkey")
         .bind(f.community.as_uuid())
         .bind(pk().as_slice())
         .bind(independent_key.as_slice())
         .execute(tx.conn())
         .await
-        .unwrap();
+        .unwrap()
+    };
     let excluded = introducers(&mut tx, &f.repo, None).await.unwrap();
     assert!(excluded.contains(&root));
     assert!(!excluded.contains(&independent));
-    sqlx::query("INSERT INTO users (community_id,pubkey,agent_owner_pubkey) VALUES ($1,$2,$3)")
+    {
+        sqlx::query(
+            "INSERT INTO users (community_id, pubkey) SELECT $1, $2::bytea
+                 WHERE $2 IS NOT NULL ON CONFLICT (community_id, pubkey) DO NOTHING",
+        )
+        .bind(f.community.as_uuid())
+        .bind(keys[0].as_slice())
+        .execute(tx.conn())
+        .await
+        .expect("provision the recorded owner in the fixture");
+        sqlx::query("INSERT INTO users (community_id,pubkey,agent_owner_pubkey) VALUES ($1,$2,$3) ON CONFLICT (community_id,pubkey) DO UPDATE SET agent_owner_pubkey=EXCLUDED.agent_owner_pubkey")
         .bind(f.community.as_uuid())
         .bind(keys.last().unwrap().as_slice())
         .bind(keys[0].as_slice())
         .execute(tx.conn())
         .await
-        .unwrap();
+        .unwrap()
+    };
     assert_eq!(
         controlling_person(&mut tx, f.channel, &keys[0], true)
             .await

@@ -423,7 +423,7 @@ async fn nip34_visibility_follows_current_binding() {
 async fn nip34_credential_scope_is_per_session() {
     use crate::connection::AuthState;
 
-    let state = state().await;
+    let state = state_with_ingest_limits().await;
     let tenant = community(&state, "nip34-credential-scope").await;
     let same_member = Keys::generate();
     let repo_channel =

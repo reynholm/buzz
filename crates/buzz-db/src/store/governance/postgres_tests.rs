@@ -33,13 +33,24 @@ impl Fixture {
             .expect("community");
         let owner = Keys::generate();
         let agent = Keys::generate();
-        sqlx::query("INSERT INTO users (community_id,pubkey,agent_owner_pubkey) VALUES ($1,$2,$3)")
+        {
+            sqlx::query(
+                "INSERT INTO users (community_id, pubkey) SELECT $1, $2::bytea
+                 WHERE $2 IS NOT NULL ON CONFLICT (community_id, pubkey) DO NOTHING",
+            )
+            .bind(community.as_uuid())
+            .bind(owner.public_key().as_bytes())
+            .execute(db.pool())
+            .await
+            .expect("provision the recorded owner in the fixture");
+            sqlx::query("INSERT INTO users (community_id,pubkey,agent_owner_pubkey) VALUES ($1,$2,$3) ON CONFLICT (community_id,pubkey) DO UPDATE SET agent_owner_pubkey=EXCLUDED.agent_owner_pubkey")
             .bind(community.as_uuid())
             .bind(agent.public_key().as_bytes())
             .bind(owner.public_key().as_bytes())
             .execute(db.pool())
             .await
-            .expect("agent");
+            .expect("agent")
+        };
         let channel = Uuid::new_v4();
         let next = Uuid::new_v4();
         for ch in [channel, next] {
@@ -531,13 +542,24 @@ async fn governance_routes_require_the_whole_owner_chain() {
     let f = Fixture::new().await;
     // The agent's owner is itself an agent, owned by `top`.
     let top = Keys::generate();
-    sqlx::query("INSERT INTO users (community_id,pubkey,agent_owner_pubkey) VALUES ($1,$2,$3)")
+    {
+        sqlx::query(
+            "INSERT INTO users (community_id, pubkey) SELECT $1, $2::bytea
+                 WHERE $2 IS NOT NULL ON CONFLICT (community_id, pubkey) DO NOTHING",
+        )
+        .bind(f.community.as_uuid())
+        .bind(top.public_key().as_bytes())
+        .execute(f.db.pool())
+        .await
+        .expect("provision the recorded owner in the fixture");
+        sqlx::query("INSERT INTO users (community_id,pubkey,agent_owner_pubkey) VALUES ($1,$2,$3) ON CONFLICT (community_id,pubkey) DO UPDATE SET agent_owner_pubkey=EXCLUDED.agent_owner_pubkey")
         .bind(f.community.as_uuid())
         .bind(f.owner.public_key().as_bytes())
         .bind(top.public_key().as_bytes())
         .execute(f.db.pool())
         .await
-        .expect("owner's owner");
+        .expect("owner's owner")
+    };
     for ch in [f.channel, f.next] {
         f.role(ch, &f.agent, Some("admin")).await;
     }

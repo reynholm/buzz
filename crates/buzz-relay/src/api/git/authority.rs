@@ -272,13 +272,24 @@ mod postgres_tests {
         let cid = tenant.community();
         let channel = create_channel(&state, &tenant, &reader, &[]).await;
         for (agent, issuer) in [(&reader, &owner), (&owner, &controller)] {
-            sqlx::query("INSERT INTO users (community_id,pubkey,agent_owner_pubkey) VALUES ($1,$2,$3) ON CONFLICT (community_id,pubkey) DO UPDATE SET agent_owner_pubkey=EXCLUDED.agent_owner_pubkey")
+            {
+                sqlx::query(
+                    "INSERT INTO users (community_id, pubkey) SELECT $1, $2::bytea
+                 WHERE $2 IS NOT NULL ON CONFLICT (community_id, pubkey) DO NOTHING",
+                )
+                .bind(cid.as_uuid())
+                .bind(issuer.public_key().as_bytes())
+                .execute(state.db.pool())
+                .await
+                .expect("provision the recorded owner in the fixture");
+                sqlx::query("INSERT INTO users (community_id,pubkey,agent_owner_pubkey) VALUES ($1,$2,$3) ON CONFLICT (community_id,pubkey) DO UPDATE SET agent_owner_pubkey=EXCLUDED.agent_owner_pubkey")
                 .bind(cid.as_uuid())
                 .bind(agent.public_key().as_bytes())
                 .bind(issuer.public_key().as_bytes())
                 .execute(state.db.pool())
                 .await
-                .unwrap();
+                .unwrap()
+            };
         }
         let repo = RepoCoordinate {
             owner: reader.public_key().to_hex(),
@@ -364,13 +375,24 @@ mod postgres_tests {
         )
         .await;
         let cid = tenant.community();
-        sqlx::query("INSERT INTO users (community_id,pubkey,agent_owner_pubkey) VALUES ($1,$2,$3) ON CONFLICT (community_id,pubkey) DO UPDATE SET agent_owner_pubkey=EXCLUDED.agent_owner_pubkey")
+        {
+            sqlx::query(
+                "INSERT INTO users (community_id, pubkey) SELECT $1, $2::bytea
+                 WHERE $2 IS NOT NULL ON CONFLICT (community_id, pubkey) DO NOTHING",
+            )
+            .bind(cid.as_uuid())
+            .bind(owner.public_key().as_bytes())
+            .execute(state.db.pool())
+            .await
+            .expect("provision the recorded owner in the fixture");
+            sqlx::query("INSERT INTO users (community_id,pubkey,agent_owner_pubkey) VALUES ($1,$2,$3) ON CONFLICT (community_id,pubkey) DO UPDATE SET agent_owner_pubkey=EXCLUDED.agent_owner_pubkey")
             .bind(cid.as_uuid())
             .bind(agent.public_key().as_bytes())
             .bind(owner.public_key().as_bytes())
             .execute(state.db.pool())
             .await
-            .unwrap();
+            .unwrap()
+        };
         sqlx::query("INSERT INTO relay_members (community_id,pubkey,role) VALUES ($1,$2,'member')")
             .bind(cid.as_uuid())
             .bind(agent.public_key().to_hex())

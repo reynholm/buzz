@@ -3785,7 +3785,9 @@ mod track_c_tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn snapshot_resource_limit_answers_413() {
-        let state = crate::state::tests::test_state().await;
+        let mut state = crate::state::tests::test_state().await;
+        let config = &mut Arc::make_mut(&mut state).config;
+        Arc::make_mut(config).git_governance_enabled = true;
         let scratch = TempDir::new().expect("scratch");
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
@@ -7793,6 +7795,7 @@ mod off_mode_precedence_tests {
             use buzz_auth::NipFiMode;
 
             let mut config = crate::config::Config::for_test();
+            config.git_governance_enabled = true;
             config.nip_fi.mode = NipFiMode::Enforce;
             config.nip_fi.communities =
                 crate::nip_fi_core::test_support::any_host("https://git-pack-test.relay.invalid");

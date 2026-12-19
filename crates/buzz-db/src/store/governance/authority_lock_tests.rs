@@ -146,15 +146,26 @@ async fn reciprocal_owner_removal_waits_for_governance_command_commit() {
     let signer = f.agent.public_key();
     let signer_hex = signer.to_hex();
     let recorded_owner = f.owner.public_key();
-    let linked = sqlx::query(
-        "INSERT INTO users (community_id, pubkey, agent_owner_pubkey) VALUES ($1, $2, $3)",
+    let linked = {
+        sqlx::query(
+            "INSERT INTO users (community_id, pubkey) SELECT $1, $2::bytea
+                 WHERE $2 IS NOT NULL ON CONFLICT (community_id, pubkey) DO NOTHING",
+        )
+        .bind(f.community.as_uuid())
+        .bind(signer.as_bytes())
+        .execute(f.db.pool())
+        .await
+        .expect("provision the recorded owner in the fixture");
+        sqlx::query(
+        "INSERT INTO users (community_id, pubkey, agent_owner_pubkey) VALUES ($1, $2, $3) ON CONFLICT (community_id,pubkey) DO UPDATE SET agent_owner_pubkey=EXCLUDED.agent_owner_pubkey",
     )
     .bind(f.community.as_uuid())
     .bind(recorded_owner.as_bytes())
     .bind(signer.as_bytes())
     .execute(f.db.pool())
     .await
-    .expect("record the reciprocal owner");
+    .expect("record the reciprocal owner")
+    };
     assert_eq!(linked.rows_affected(), 1);
 
     // Pause authorization after it locks the recorded owner's role, while it

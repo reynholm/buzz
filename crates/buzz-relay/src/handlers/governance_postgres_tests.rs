@@ -757,7 +757,9 @@ async fn concurrent_announcements_cannot_disagree_with_the_first_pin() {
     use buzz_db::replaceable::ParameterizedReplacePrecondition;
     use std::time::Duration;
 
-    let state = state().await;
+    let mut state = state().await;
+    let config = &mut std::sync::Arc::make_mut(&mut state).config;
+    std::sync::Arc::make_mut(config).git_governance_enabled = true;
     let tenant = community(&state, "concurrent-announcements").await;
     let keys = Keys::generate();
     let first_channel = create_channel(&state, &tenant, &keys, &[]).await;
@@ -1416,8 +1418,19 @@ async fn community_documents_are_readable_by_every_key_they_govern() {
             owner.public_key().to_bytes().to_vec(),
         );
         async move {
-            sqlx::query("INSERT INTO users (community_id,pubkey,agent_owner_pubkey) VALUES ($1,$2,$3) ON CONFLICT (community_id,pubkey) DO UPDATE SET agent_owner_pubkey=EXCLUDED.agent_owner_pubkey")
-                .bind(cid).bind(agent).bind(owner).execute(pool).await.unwrap();
+            {
+                sqlx::query(
+                    "INSERT INTO users (community_id, pubkey) SELECT $1, $2::bytea
+                 WHERE $2 IS NOT NULL ON CONFLICT (community_id, pubkey) DO NOTHING",
+                )
+                .bind(cid)
+                .bind(owner)
+                .execute(pool)
+                .await
+                .expect("provision the recorded owner in the fixture");
+                sqlx::query("INSERT INTO users (community_id,pubkey,agent_owner_pubkey) VALUES ($1,$2,$3) ON CONFLICT (community_id,pubkey) DO UPDATE SET agent_owner_pubkey=EXCLUDED.agent_owner_pubkey")
+                .bind(cid).bind(agent).bind(owner).execute(pool).await.unwrap()
+            };
         }
     };
     let guest = Keys::generate();
@@ -1564,8 +1577,19 @@ async fn restricted_governance_requires_recorded_owner_admission() {
         .execute(state.db.pool())
         .await
         .unwrap();
-    sqlx::query("INSERT INTO users (community_id,pubkey,agent_owner_pubkey) VALUES ($1,$2,$3) ON CONFLICT (community_id,pubkey) DO UPDATE SET agent_owner_pubkey=EXCLUDED.agent_owner_pubkey")
-        .bind(tenant.community().as_uuid()).bind(agent.public_key().as_bytes()).bind(owner.public_key().as_bytes()).execute(state.db.pool()).await.unwrap();
+    {
+        sqlx::query(
+            "INSERT INTO users (community_id, pubkey) SELECT $1, $2::bytea
+                 WHERE $2 IS NOT NULL ON CONFLICT (community_id, pubkey) DO NOTHING",
+        )
+        .bind(tenant.community().as_uuid())
+        .bind(owner.public_key().as_bytes())
+        .execute(state.db.pool())
+        .await
+        .expect("provision the recorded owner in the fixture");
+        sqlx::query("INSERT INTO users (community_id,pubkey,agent_owner_pubkey) VALUES ($1,$2,$3) ON CONFLICT (community_id,pubkey) DO UPDATE SET agent_owner_pubkey=EXCLUDED.agent_owner_pubkey")
+        .bind(tenant.community().as_uuid()).bind(agent.public_key().as_bytes()).bind(owner.public_key().as_bytes()).execute(state.db.pool()).await.unwrap()
+    };
     let rules = command(&tenant, &agent, &format!("rules:{}", subject.repo), RULES);
     let next = create_channel(&state, &tenant, &agent, &[]).await;
     let bind = command(

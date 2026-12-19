@@ -120,7 +120,7 @@ pub const NOT_DELETED: &[i32] = &[
 /// Kinds users can publish that are kept outside `events`: reports go to
 /// `moderation_reports`, and product feedback to `product_feedback`, which
 /// account cleanup deletes.
-pub const STORED_ELSEWHERE: &[i32] = &[1984, 42000];
+pub const STORED_ELSEWHERE: &[i32] = &[1984, 9060, 9061, 9062, 42000];
 
 /// Ephemeral kinds (NIP-01: 20000–29999). The relay never stores them.
 pub const NOT_STORED: &[i32] = &[
@@ -137,8 +137,8 @@ pub const LEGACY: &[i32] = &[
 /// Kinds only the relay signs; the relay rejects them from users.
 pub const RELAY_SIGNED: &[i32] = &[
     41, 8000, 8001, 9009, 13534, 30623, 39000, 39001, 39002, 39003, 39005, 39006, 39007, 39008,
-    39009, 40099, 40901, 40902, 41001, 44100, 44101, 45011, 46001, 46002, 46003, 46004, 46005,
-    46006, 46007, 46010, 46011, 46012, 48001, 48104, 49001,
+    39009, 39010, 40099, 40901, 40902, 41001, 44100, 44101, 45011, 46001, 46002, 46003, 46004,
+    46005, 46006, 46007, 46010, 46011, 46012, 48001, 48104, 49001,
     // Content cleanup follows the author's schedule row to its relay-signed status.
     30361,
 ];
