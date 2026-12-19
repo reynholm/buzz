@@ -562,6 +562,10 @@ pub struct Config {
     /// recovery/status remain available (`BUZZ_NIP_FI_CHANGES`).
     pub nip_fi_changes: bool,
 
+    /// Accept new (active) NIP-OA kind:30181 agent role grants; retirements are always accepted (`BUZZ_AGENT_BINDINGS`).
+    /// Default off (see `docs/agent-role-grant-deployment.md`).
+    pub agent_bindings: bool,
+
     /// Database resolver bounds (`BUZZ_NIP_FI_RESOLVER_*`,
     /// `BUZZ_NIP_FI_SNAPSHOT_*`). Validated in every mode, so a bad value
     /// fails the deploy that sets it, not the later switch to shadow.
@@ -1782,6 +1786,13 @@ impl Config {
         };
 
         let nip_fi = crate::nip_fi_config::NipFiRelayConfig::from_env()?;
+        let agent_bindings = parse_bool("BUZZ_AGENT_BINDINGS", false)?;
+        if agent_bindings && nip_fi.mode.evaluates() && !nip_fi.postgres_command_store {
+            return Err(ConfigError::InvalidValue(
+                "BUZZ_AGENT_BINDINGS requires the PostgreSQL command store when NIP-FI evaluates"
+                    .into(),
+            ));
+        }
         let nip_fi_provision_binding = crate::nip_fi_config::parse_provision_binding()?;
         let nip_fi_resolver_bounds =
             crate::nip_fi_resolver::ResolverBounds::from_env(db_pool_size)?;
@@ -1898,6 +1909,7 @@ impl Config {
             serve_git_web_gui,
             nip_fi_provision_binding,
             nip_fi_changes: parse_bool("BUZZ_NIP_FI_CHANGES", false)?,
+            agent_bindings,
             nip_fi_resolver_bounds,
             nip_fi,
         };
@@ -2354,6 +2366,13 @@ mod tests {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let cfg = ENV_MUTEX.lock().unwrap();
         (fi, cfg)
+    }
+
+    #[test]
+    fn agent_bindings_are_default_off() {
+        let (_fi, _cfg) = env_guards();
+        std::env::remove_var("BUZZ_AGENT_BINDINGS");
+        assert!(!Config::from_env().unwrap().agent_bindings);
     }
 
     #[test]

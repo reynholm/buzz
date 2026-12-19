@@ -3475,6 +3475,7 @@ mod postgres_tests {
             "nip_fi_disconnects",
             "reactions",
             "scheduled_sends",
+            "agent_grant_admissions",
         ] {
             assert_eq!(
                 columns(&desired, table).await,

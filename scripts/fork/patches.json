@@ -6197,7 +6197,7 @@
         {
           "caller_path": "crates/buzz-relay/src/handlers/ingest.rs",
           "callee_symbol": "enforce_write_restriction_with_authority",
-          "invocation": "enforce_write_restriction_with_authority(\n        state,\n        tenant,\n        kind_u32,\n        auth.pubkey(),\n        fresh_managed_authority,\n    )\n    .await?;",
+          "invocation": "enforce_write_restriction_with_authority(\n        state,\n        tenant,\n        allowed_during_timeout,\n        auth.pubkey(),\n        fresh_managed_authority,\n    )\n    .await?;",
           "behavior_test": "managed_retries_read_current_owner_ban",
           "verification_command": "scripts/postgres-test-run.sh"
         },
@@ -28726,6 +28726,106 @@
       "invocation_seams": [],
       "verification_commands": [
         "just migration-lint"
+      ]
+    },
+    {
+      "path": "crates/buzz-core/src/nip_fi.rs",
+      "responsibility": "Adapt owner-signed agent role grants with tenant admission, durable disconnects, and compatibility with fork membership.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-core"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/agent_grant.rs",
+      "responsibility": "Adapt owner-signed agent role grants with tenant admission, durable disconnects, and compatibility with fork membership.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/agent_grant/admission.rs",
+      "responsibility": "Adapt owner-signed agent role grants with tenant admission, durable disconnects, and compatibility with fork membership.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/agent_grant_postgres_tests.rs",
+      "responsibility": "Adapt owner-signed agent role grants with tenant admission, durable disconnects, and compatibility with fork membership.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/handlers/agent_grant.rs",
+      "responsibility": "Adapt owner-signed agent role grants with tenant admission, durable disconnects, and compatibility with fork membership.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/handlers/agent_grant_postgres_tests.rs",
+      "responsibility": "Adapt owner-signed agent role grants with tenant admission, durable disconnects, and compatibility with fork membership.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
+    },
+    {
+      "path": "docs/agent-role-grant-deployment.md",
+      "responsibility": "Adapt owner-signed agent role grants with tenant admission, durable disconnects, and compatibility with fork membership.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "python3 scripts/fork/sync.py validate"
+      ]
+    },
+    {
+      "path": "docs/nips/NIP-OA.md",
+      "responsibility": "Adapt owner-signed agent role grants with tenant admission, durable disconnects, and compatibility with fork membership.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "python3 scripts/fork/sync.py validate"
+      ]
+    },
+    {
+      "path": "migrations/20261219080426_agent_grant_admissions.sql",
+      "responsibility": "Adapt owner-signed agent role grants with tenant admission, durable disconnects, and compatibility with fork membership.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "python3 scripts/fork/sync.py validate"
+      ]
+    },
+    {
+      "path": "schema/tables/public/agent_grant_admissions.sql",
+      "responsibility": "Adapt owner-signed agent role grants with tenant admission, durable disconnects, and compatibility with fork membership.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "python3 scripts/fork/sync.py validate"
       ]
     }
   ],

@@ -101,14 +101,14 @@ pub(crate) use runtime::{
     sweep_admitted_communities, LiveHistoryRoute, ReadSessionInner, RouteDecision, RoutePredicate,
 };
 pub use store::{
-    activity, admin_moderation, allowlist, api_token, archived_identities, artifact, artifact_sync,
-    audit_log, backfill, channel, channel_members, community, community_auth, deletion, dm,
-    entity_deletion, event, feed, git_repo, group_discovery, leader_lock, media, media_backfill,
-    membership_snapshot, moderation, nip_fi_binding, nip_fi_disconnect, operator_listener, outbox,
-    partition, personal_read, pins, product_feedback, push, reaction, read_state,
-    relay_admin_actions, relay_invite, relay_members, relay_operators, reminder, replaceable,
-    scheduled_send, search_backfill, search_index, search_outbox, storage_accounting, thread,
-    thread_window, user, user_deletion, user_deletion_fences, user_mentions, workflow,
+    activity, admin_moderation, agent_grant, allowlist, api_token, archived_identities, artifact,
+    artifact_sync, audit_log, backfill, channel, channel_members, community, community_auth,
+    deletion, dm, entity_deletion, event, feed, git_repo, group_discovery, leader_lock, media,
+    media_backfill, membership_snapshot, moderation, nip_fi_binding, nip_fi_disconnect,
+    operator_listener, outbox, partition, personal_read, pins, product_feedback, push, reaction,
+    read_state, relay_admin_actions, relay_invite, relay_members, relay_operators, reminder,
+    replaceable, scheduled_send, search_backfill, search_index, search_outbox, storage_accounting,
+    thread, thread_window, user, user_deletion, user_deletion_fences, user_mentions, workflow,
 };
 
 pub use allowlist::AllowlistEntry;

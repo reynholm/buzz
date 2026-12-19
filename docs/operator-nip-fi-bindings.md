@@ -439,10 +439,29 @@ configured issuers.
    expire before anything relies on the store.
 3. Deploy `BUZZ_NIP_FI_MODE=enforce` with
    `BUZZ_NIP_FI_ACCEPT_SHADOW_DISCONNECTS=true`.
-4. Keep the setting until both hold:
+4. Keep the setting until all hold:
    - the last shadow pod has been gone for at least `L`;
-   - `ZCOUNT buzz:nip-fi:shadow-deny:<sha256(iss)> (<now_ms> +inf` is `0` for
-     every configured issuer.
+   - on Redis, `ZCOUNT buzz:nip-fi:shadow-deny:<sha256(iss)> (<now_ms> +inf`
+     is `0` for every configured issuer;
+   - on PostgreSQL, the active `mode = 'shadow'` count in
+     `nip_fi_disconnects` is `0` for every configured issuer;
+   - when PostgreSQL-backed agent grants were issued, the following also holds:
+   - no enabled grant admission is still fenced by a `mode = 'shadow'`
+     disconnect. Without the setting, placement and the grant sweep read only
+     `mode = 'enforce'`, so such a grant would authorize placement again. The
+     sweep disables these while the setting is on; wait for this count to
+     reach `0`:
+
+     ```sql
+     SELECT COUNT(DISTINCT a.event_id)
+     FROM agent_grant_admissions a
+     JOIN nip_fi_disconnects d
+       ON d.mode = 'shadow' AND a.issuer = d.issuer AND a.owner = d.target_pubkey
+      AND (d.revoke_through IS NULL OR (a.iat_secs, a.iat_nanos) <= (d.revoke_through, 0))
+      AND ((a.admitted_at_secs, a.admitted_at_nanos) <= (d.recorded_at_secs, d.recorded_at_nanos)
+        OR (a.admitted_at_secs, a.admitted_at_nanos) < (d.until_secs, d.until_nanos))
+     WHERE NOT a.disabled;
+     ```
 5. Deploy without the setting.
 
 ## Assertion policy ID change

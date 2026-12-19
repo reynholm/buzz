@@ -3709,7 +3709,7 @@ New module: `false`.
 - Invocation: `crates/buzz-relay/src/handlers/ingest.rs` → `enforce_write_restriction_with_authority`; exact call `enforce_write_restriction_with_authority(
         state,
         tenant,
-        kind_u32,
+        allowed_during_timeout,
         auth.pubkey(),
         fresh_managed_authority,
     )
@@ -20867,3 +20867,83 @@ Stage the per-user mentions index behind durable activation with fork-compatible
 New module: `true`.
 
 - Verify: `just migration-lint`
+
+## `crates/buzz-core/src/nip_fi.rs`
+
+Adapt owner-signed agent role grants with tenant admission, durable disconnects, and compatibility with fork membership.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-core`
+
+## `crates/buzz-db/src/store/agent_grant.rs`
+
+Adapt owner-signed agent role grants with tenant admission, durable disconnects, and compatibility with fork membership.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/agent_grant/admission.rs`
+
+Adapt owner-signed agent role grants with tenant admission, durable disconnects, and compatibility with fork membership.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/agent_grant_postgres_tests.rs`
+
+Adapt owner-signed agent role grants with tenant admission, durable disconnects, and compatibility with fork membership.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-relay/src/handlers/agent_grant.rs`
+
+Adapt owner-signed agent role grants with tenant admission, durable disconnects, and compatibility with fork membership.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/handlers/agent_grant_postgres_tests.rs`
+
+Adapt owner-signed agent role grants with tenant admission, durable disconnects, and compatibility with fork membership.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `docs/agent-role-grant-deployment.md`
+
+Adapt owner-signed agent role grants with tenant admission, durable disconnects, and compatibility with fork membership.
+
+New module: `true`.
+
+- Verify: `python3 scripts/fork/sync.py validate`
+
+## `docs/nips/NIP-OA.md`
+
+Adapt owner-signed agent role grants with tenant admission, durable disconnects, and compatibility with fork membership.
+
+New module: `false`.
+
+- Verify: `python3 scripts/fork/sync.py validate`
+
+## `migrations/20261219080426_agent_grant_admissions.sql`
+
+Adapt owner-signed agent role grants with tenant admission, durable disconnects, and compatibility with fork membership.
+
+New module: `true`.
+
+- Verify: `python3 scripts/fork/sync.py validate`
+
+## `schema/tables/public/agent_grant_admissions.sql`
+
+Adapt owner-signed agent role grants with tenant admission, durable disconnects, and compatibility with fork membership.
+
+New module: `true`.
+
+- Verify: `python3 scripts/fork/sync.py validate`

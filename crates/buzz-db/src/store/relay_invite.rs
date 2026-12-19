@@ -734,8 +734,7 @@ pub async fn claim_relay_invite_with_owner(
             record_join_policy_acceptance(tx.conn(), community, claimer_pubkey, version).await?;
         }
         let owner =
-            claim_owner::persist_claim_owner(tx.conn(), community, claimer_pubkey, verified_owner)
-                .await?;
+            claim_owner::persist_claim_owner(&mut tx, claimer_pubkey, verified_owner).await?;
         tx.commit().await?;
         log_claim_outcome(
             community,
@@ -791,8 +790,7 @@ pub async fn claim_relay_invite_with_owner(
 
     if !inserted {
         let owner =
-            claim_owner::persist_claim_owner(tx.conn(), community, claimer_pubkey, verified_owner)
-                .await?;
+            claim_owner::persist_claim_owner(&mut tx, claimer_pubkey, verified_owner).await?;
         tx.commit().await?;
         log_claim_outcome(
             community,
@@ -819,9 +817,7 @@ pub async fn claim_relay_invite_with_owner(
         .execute(tx.conn())
         .await?;
 
-    let owner =
-        claim_owner::persist_claim_owner(tx.conn(), community, claimer_pubkey, verified_owner)
-            .await?;
+    let owner = claim_owner::persist_claim_owner(&mut tx, claimer_pubkey, verified_owner).await?;
     let snapshot = write_nip43_membership_snapshot(&mut tx, relay_keypair).await?;
     tx.commit().await?;
 

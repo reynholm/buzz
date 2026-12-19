@@ -78,6 +78,8 @@ use Status::{Handled, Keep, NotUserData, Partial, Pending};
 pub const TABLE_POLICIES: &[TableEntry] = &[
     t("_operator_global_tables", NotUserData, &[],
         "Migration-lint registry of operator-global table names and scoping reasons."),
+    t("agent_grant_admissions", Handled, &[PurgeContent],
+        "Remove admission metadata with the erased owner-signed grant."),
     t("api_tokens", Handled, &[PurgeAccount],
         "Delete tokens the user owns; clear revoked_by on other people's tokens."),
     t("archived_identities", Handled, &[PurgeAccount, PurgeProfile],

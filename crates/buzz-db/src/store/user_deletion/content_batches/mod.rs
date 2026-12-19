@@ -356,6 +356,7 @@ async fn plan(
 /// table would not fail the registry check.
 #[cfg(test)]
 const REPAIRED_TABLES: &[&str] = &[
+    "agent_grant_admissions",
     "thread_metadata",
     "channel_heads",
     "thread_heads",
