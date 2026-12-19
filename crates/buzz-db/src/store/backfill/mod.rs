@@ -439,10 +439,10 @@ impl BackfillStore {
             Ok(Ok(bound)) => bound.as_ref().map(encode).transpose(),
             Ok(Err(error)) => Err(error),
             Err(_) => {
-                // Drop the transaction; SQLx rolls it back when the connection
-                // returns to the pool. Record the attempt in a new pooled
-                // transaction, fenced to the row and generation as read.
-                drop(tx);
+                // Release the capture's row lock before starting the fresh
+                // transaction. Fence the recorded attempt to the generation
+                // observed by the capture.
+                tx.tx.rollback().await?;
                 let error = StepError::retryable("bound capture exceeded its time bound");
                 let mut fresh = self.begin(request).await?;
                 set_batch_timeouts(&mut fresh, limits).await?;
