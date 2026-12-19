@@ -21531,3 +21531,99 @@ Validate virtual issuer assertions and serialize community allowlist changes.
 New module: `true`.
 
 - Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-relay/src/api/nip_fi_allowlist.rs`
+
+Integrate virtual issuer admission, roster management, and grant revocation with the fork relay.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-relay -p buzz-db -p buzz-pubsub`
+
+## `crates/buzz-relay/src/api/operator/nip_fi_allowlist.rs`
+
+Integrate virtual issuer admission, roster management, and grant revocation with the fork relay.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-relay -p buzz-db -p buzz-pubsub`
+
+## `crates/buzz-relay/src/api/operator/postgres_tests/nip_fi_allowlist_trace_postgres_tests.rs`
+
+Integrate virtual issuer admission, roster management, and grant revocation with the fork relay.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-relay -p buzz-db -p buzz-pubsub`
+
+## `crates/buzz-relay/src/conformance/nip_fi.rs`
+
+Integrate virtual issuer admission, roster management, and grant revocation with the fork relay.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-relay -p buzz-db -p buzz-pubsub`
+
+## `crates/buzz-relay/src/conformance/nip_fi/breakpoint.rs`
+
+Integrate virtual issuer admission, roster management, and grant revocation with the fork relay.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-relay -p buzz-db -p buzz-pubsub`
+
+## `crates/buzz-relay/src/conformance/nip_fi/tests.rs`
+
+Integrate virtual issuer admission, roster management, and grant revocation with the fork relay.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-relay -p buzz-db -p buzz-pubsub`
+
+## `crates/buzz-relay/src/handlers/event_virtual_fanout_postgres_tests.rs`
+
+Integrate virtual issuer admission, roster management, and grant revocation with the fork relay.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-relay -p buzz-db -p buzz-pubsub`
+
+## `crates/buzz-relay/src/handlers/scheduled_release_ungranted_postgres_tests.rs`
+
+Integrate virtual issuer admission, roster management, and grant revocation with the fork relay.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-relay -p buzz-db -p buzz-pubsub`
+
+## `crates/buzz-relay/src/nip_fi_nostr_policy.rs`
+
+Integrate virtual issuer admission, roster management, and grant revocation with the fork relay.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-relay -p buzz-db -p buzz-pubsub`
+
+## `crates/buzz-relay/src/nip_fi_virtual_trust.rs`
+
+Integrate virtual issuer admission, roster management, and grant revocation with the fork relay.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-relay -p buzz-db -p buzz-pubsub`
+
+## `crates/buzz-relay/src/nip_fi_virtual_trust/audio_batch.rs`
+
+Integrate virtual issuer admission, roster management, and grant revocation with the fork relay.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-relay -p buzz-db -p buzz-pubsub`
+
+## `crates/buzz-relay/src/router/tests/nip_fi_admission_trace_postgres_tests.rs`
+
+Integrate virtual issuer admission, roster management, and grant revocation with the fork relay.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-relay -p buzz-db -p buzz-pubsub`

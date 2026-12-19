@@ -199,6 +199,14 @@ impl GitAuth {
         )
         .await?;
 
+        if admission
+            .assertion()
+            .is_some_and(|assertion| assertion.is_virtual_issuer())
+        {
+            return Err(crate::nip_fi_core::http_denial(
+                buzz_auth::DenialClass::AuthorizationDenied,
+            ));
+        }
         let pubkey = *admission.proven_pubkey();
         // Git reuses one signed token per session, so there is no replay
         // step: the membership and ban gates below make the final decision.
@@ -239,7 +247,7 @@ impl GitAuth {
             pubkey.as_bytes(),
             auth_tag,
             Some(signed_auth_created_at),
-            token_owner,
+            token_owner.map(|owner| owner.key),
         )
         .await
         {
@@ -274,7 +282,7 @@ impl GitAuth {
             &pubkey,
             auth_tag,
             Some(signed_auth_created_at),
-            token_owner,
+            token_owner.map(|owner| owner.key),
         )
         .await
         .map_err(|denial| {
@@ -291,7 +299,7 @@ impl GitAuth {
 
         // Record the verified owner after admission, as on other HTTP
         // paths. An assertion takes precedence over an attached NIP-OA tag.
-        let owner = token_owner.or_else(|| {
+        let owner = token_owner.map(|owner| owner.key).or_else(|| {
             crate::api::relay_members::extract_nip_oa_owner(
                 pubkey.as_bytes(),
                 auth_tag,
@@ -302,7 +310,7 @@ impl GitAuth {
             use crate::api::relay_members::{link_agent_owner, OwnerLink};
             match link_agent_owner(state, &tenant, &pubkey, &owner).await {
                 OwnerLink::Linked => {}
-                OwnerLink::Conflict => {
+                OwnerLink::Conflict | OwnerLink::Revoked => {
                     if token_owner.is_some() {
                         crate::nip_fi_http::owner_refused(
                             buzz_auth::DenialClass::AuthorizationDenied,

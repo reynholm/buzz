@@ -201,6 +201,14 @@ async fn authenticate(
         ),
     )
     .await?;
+    if admission
+        .assertion()
+        .is_some_and(|assertion| assertion.is_virtual_issuer())
+    {
+        return Err(crate::nip_fi_core::http_denial(
+            buzz_auth::DenialClass::AuthorizationDenied,
+        ));
+    }
     let mut caller = bridge::ProvenCaller::new(admission, slot, &tenant);
     let (pubkey, signed_created_at, token_owner) =
         (caller.pubkey, caller.signed_at, caller.token_owner);
@@ -230,7 +238,7 @@ async fn authenticate(
         &pubkey,
         tag,
         signed_created_at,
-        token_owner,
+        token_owner.map(|owner| owner.key),
     )
     .await;
     caller
