@@ -1118,6 +1118,11 @@ mod postgres_tests {
             .sql
             .as_str()
             .contains("ADD COLUMN platform TEXT NOT NULL DEFAULT 'ios'"));
+        let outbox_migration = migrations
+            .iter()
+            .find(|migration| migration.version == 20261219005258)
+            .expect("transactional outbox migration");
+        assert!(outbox_migration.sql.as_str().contains("CREATE TABLE outbox"));
         for (index, migration) in migrations.iter().take(91).enumerate() {
             assert_eq!(migration.version, (index + 1) as i64);
         }
@@ -3387,6 +3392,7 @@ mod postgres_tests {
             "search_index_generations",
             "backfills",
             "backfill_audit",
+            "outbox",
         ] {
             assert_eq!(
                 columns(&desired, table).await,

@@ -7,6 +7,7 @@ pub mod migration;
 pub(crate) mod observability;
 mod probe_task;
 pub mod replica_fence;
+mod scope;
 
 pub use admitted_tx::AdmittedTx;
 pub use cold_start::ColdStartError;
@@ -15,6 +16,7 @@ pub(crate) use connection_observability::{
     CONNECTION_DURATION_STEPS, CONNECTION_RAW_SERIES_PER_POD, CONNECTION_STARTED_STEPS,
     CONNECTION_TERMINALS,
 };
+pub use scope::{Scope, WriteScope, HOME_CHANNEL_ID};
 
 use crate::{deletion, event, DbError, EventQuery, Result};
 use buzz_datastore_tracing::datastore_span;
@@ -1965,7 +1967,7 @@ impl Db {
         })
     }
 
-    /// Begin an event-write transaction admitted for `community`.
+    /// Begin an event-write transaction admitted for a community or a narrower write scope.
     ///
     /// This is the only `Db` constructor for event-write transactions. It takes
     /// the shared community admission lock before returning, so callers that use
@@ -1978,15 +1980,20 @@ impl Db {
     /// the only commit path; see [`AdmittedTx`] for the in-crate limit.
     pub async fn begin_event_write_transaction(
         &self,
-        community: CommunityId,
+        scope: impl Into<WriteScope>,
     ) -> Result<AdmittedTx> {
-        let tx = begin_community_event_write_transaction_with_legacy_metrics(
+        let connection = observability::acquire_writer_with_legacy_metrics(
             &self.pool,
-            community,
             observability::WriterOperation::EventWrite,
         )
         .await?;
-        Ok(tx)
+        let tx = sqlx::Transaction::begin(connection, None).await?;
+        AdmittedTx::admit_scoped(
+            tx,
+            &deletion::DeletionStore::new(self.pool.clone()),
+            scope.into(),
+        )
+        .await
     }
 
     /// Insert an event while holding and validating an admitted serving-write

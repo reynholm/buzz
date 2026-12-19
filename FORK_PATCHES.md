@@ -19273,3 +19273,83 @@ Port managed data backfills with existing fork trust, cleanup, and shutdown sema
 New module: `true`.
 
 - Verify: `just migration-lint`
+
+## `crates/buzz-db/src/runtime/scope.rs`
+
+Integrate the scoped transactional outbox while preserving fork community admission and deletion.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/outbox.rs`
+
+Integrate the scoped transactional outbox while preserving fork community admission and deletion.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/outbox_postgres_tests.rs`
+
+Integrate the scoped transactional outbox while preserving fork community admission and deletion.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-outbox/Cargo.toml`
+
+Integrate the scoped transactional outbox while preserving fork community admission and deletion.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-outbox`
+
+## `crates/buzz-outbox/src/lib.rs`
+
+Integrate the scoped transactional outbox while preserving fork community admission and deletion.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-outbox`
+
+## `crates/buzz-outbox/src/policy.rs`
+
+Integrate the scoped transactional outbox while preserving fork community admission and deletion.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-outbox`
+
+## `crates/buzz-outbox/src/worker.rs`
+
+Integrate the scoped transactional outbox while preserving fork community admission and deletion.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-outbox`
+
+## `crates/buzz-outbox/src/worker_tests.rs`
+
+Integrate the scoped transactional outbox while preserving fork community admission and deletion.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-outbox`
+
+## `migrations/20261219005258_outbox.sql`
+
+Integrate the scoped transactional outbox while preserving fork community admission and deletion.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `schema/tables/public/outbox.sql`
+
+Integrate the scoped transactional outbox while preserving fork community admission and deletion.
+
+New module: `true`.
+
+- Verify: `just migration-lint`

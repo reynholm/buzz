@@ -71,7 +71,7 @@ use crate::Result;
 #[must_use = "dropping an AdmittedTx rolls it back; call commit()"]
 pub struct AdmittedTx {
     tx: Transaction<'static, Postgres>,
-    community: CommunityId,
+    scope: super::WriteScope,
     /// Channels whose TTL deadline [`AdmittedTx::commit`] refreshes.
     ttl_refresh_channels: BTreeSet<Uuid>,
 }
@@ -79,14 +79,22 @@ pub struct AdmittedTx {
 impl AdmittedTx {
     /// Take the shared community admission lock on `tx` and wrap it.
     pub(crate) async fn admit(
-        mut tx: Transaction<'static, Postgres>,
+        tx: Transaction<'static, Postgres>,
         store: &DeletionStore,
         community: CommunityId,
     ) -> Result<Self> {
-        store.guard_transaction(&mut tx, community).await?;
+        Self::admit_scoped(tx, store, community.into()).await
+    }
+
+    pub(super) async fn admit_scoped(
+        mut tx: Transaction<'static, Postgres>,
+        store: &DeletionStore,
+        scope: super::WriteScope,
+    ) -> Result<Self> {
+        store.guard_transaction(&mut tx, scope.community()).await?;
         Ok(Self {
             tx,
-            community,
+            scope,
             ttl_refresh_channels: BTreeSet::new(),
         })
     }
@@ -103,14 +111,19 @@ impl AdmittedTx {
             .await?;
         Ok(Self {
             tx,
-            community: lease.community_id,
+            scope: lease.community_id.into(),
             ttl_refresh_channels: BTreeSet::new(),
         })
     }
 
     /// The community this transaction was admitted for.
     pub fn community(&self) -> CommunityId {
-        self.community
+        self.scope.community()
+    }
+
+    /// The scope the event writer requested at admission.
+    pub fn scope(&self) -> super::WriteScope {
+        self.scope
     }
 
     /// The admitted connection, for statements inside this crate.
@@ -140,7 +153,7 @@ impl AdmittedTx {
         if !self.ttl_refresh_channels.is_empty() {
             crate::store::event_follow_up::refresh_channel_ttls(
                 &mut self.tx,
-                self.community,
+                self.scope.community(),
                 &self.ttl_refresh_channels,
             )
             .await?;
@@ -159,7 +172,7 @@ impl AdmittedTx {
 impl std::fmt::Debug for AdmittedTx {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("AdmittedTx")
-            .field("community", &self.community)
+            .field("community", &self.community())
             .finish_non_exhaustive()
     }
 }

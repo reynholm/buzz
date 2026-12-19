@@ -26734,6 +26734,106 @@
       "verification_commands": [
         "just migration-lint"
       ]
+    },
+    {
+      "path": "crates/buzz-db/src/runtime/scope.rs",
+      "responsibility": "Integrate the scoped transactional outbox while preserving fork community admission and deletion.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/outbox.rs",
+      "responsibility": "Integrate the scoped transactional outbox while preserving fork community admission and deletion.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/outbox_postgres_tests.rs",
+      "responsibility": "Integrate the scoped transactional outbox while preserving fork community admission and deletion.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-outbox/Cargo.toml",
+      "responsibility": "Integrate the scoped transactional outbox while preserving fork community admission and deletion.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-outbox"
+      ]
+    },
+    {
+      "path": "crates/buzz-outbox/src/lib.rs",
+      "responsibility": "Integrate the scoped transactional outbox while preserving fork community admission and deletion.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-outbox"
+      ]
+    },
+    {
+      "path": "crates/buzz-outbox/src/policy.rs",
+      "responsibility": "Integrate the scoped transactional outbox while preserving fork community admission and deletion.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-outbox"
+      ]
+    },
+    {
+      "path": "crates/buzz-outbox/src/worker.rs",
+      "responsibility": "Integrate the scoped transactional outbox while preserving fork community admission and deletion.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-outbox"
+      ]
+    },
+    {
+      "path": "crates/buzz-outbox/src/worker_tests.rs",
+      "responsibility": "Integrate the scoped transactional outbox while preserving fork community admission and deletion.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-outbox"
+      ]
+    },
+    {
+      "path": "migrations/20261219005258_outbox.sql",
+      "responsibility": "Integrate the scoped transactional outbox while preserving fork community admission and deletion.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
+    },
+    {
+      "path": "schema/tables/public/outbox.sql",
+      "responsibility": "Integrate the scoped transactional outbox while preserving fork community admission and deletion.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"
