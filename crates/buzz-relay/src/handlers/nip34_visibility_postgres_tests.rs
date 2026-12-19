@@ -836,7 +836,7 @@ async fn nip34_mixed_ancestry_waits_for_parents_and_retains_tombstones() {
     let scope = tenant.community();
     assert!(state
         .db
-        .soft_delete_event_and_update_thread(scope.clone(), root.id.as_bytes(), None, None)
+        .soft_delete_event_and_update_thread(scope, root.id.as_bytes(), None, None)
         .await
         .unwrap());
     assert!(state
@@ -890,7 +890,7 @@ async fn nip34_ref_state_keeps_repository_audience_after_rotation() {
     let home = tenant.community();
     before
         .db
-        .reserve_repo_name(home.clone(), "rotating", &member.public_key().to_hex())
+        .reserve_repo_name(home, "rotating", &member.public_key().to_hex())
         .await
         .unwrap();
     let repo = buzz_core::governance::RepoCoordinate {

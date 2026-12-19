@@ -376,7 +376,7 @@ mod postgres_tests {
         let removed = f
             .state
             .db
-            .nip_fi_virtual_grant(scope.clone(), keys[0].public_key().as_bytes())
+            .nip_fi_virtual_grant(scope, keys[0].public_key().as_bytes())
             .await
             .unwrap()
             .expect("listed");

@@ -6558,7 +6558,7 @@ mod sec005_postgres_tests {
                     &f.owner_hex,
                     &f.repo,
                     true,
-                    false,
+                    true,
                 )
             };
             assert!(read().await.is_err(), "nothing pinned, nothing read");
@@ -6582,7 +6582,7 @@ mod sec005_postgres_tests {
                 &f.owner_hex,
                 &f.repo,
                 true,
-                false,
+                true,
             )
         };
         assert!(

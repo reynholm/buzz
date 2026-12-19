@@ -1102,9 +1102,9 @@ printf '%s' "$HMAC_INPUT" | openssl dgst -sha256 -hmac "{secret}" -hex 2>/dev/nu
 
     const TEST_DB_URL: &str = "postgres://buzz:buzz_dev@localhost:5432/buzz"; // sadscan:disable np.postgres.1
 
-    async fn policy_test_state(governed: bool) -> Arc<AppState> {
+    async fn governed_policy_test_state() -> Arc<AppState> {
         let mut config = crate::config::Config::for_test(); // [FI-TRACE-ENV-RACE]
-        config.git_governance_enabled = governed;
+        config.git_governance_enabled = true;
         config.require_relay_membership = false;
         config.redis_url = "redis://127.0.0.1:1".to_string();
         config.database_url = std::env::var("BUZZ_TEST_DATABASE_URL")
@@ -1234,7 +1234,7 @@ printf '%s' "$HMAC_INPUT" | openssl dgst -sha256 -hmac "{secret}" -hex 2>/dev/nu
     async fn push_gate_denies_owner_through_broken_binding() {
         use nostr::{Keys, Tag};
 
-        let state = policy_test_state(true).await;
+        let state = governed_policy_test_state().await;
         let host = format!("policy-{}.example", uuid::Uuid::new_v4().simple());
         let community = state
             .db
@@ -1294,7 +1294,7 @@ printf '%s' "$HMAC_INPUT" | openssl dgst -sha256 -hmac "{secret}" -hex 2>/dev/nu
         use buzz_core::channel::MemberRole;
         use nostr::{Keys, Tag};
 
-        let state = policy_test_state(false).await;
+        let state = governed_policy_test_state().await;
         let host = format!("policy-{}.example", uuid::Uuid::new_v4().simple());
         let community = state
             .db

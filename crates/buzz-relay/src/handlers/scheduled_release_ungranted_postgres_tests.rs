@@ -23,7 +23,7 @@ async fn setup_virtual_allowlist(b: &Bench) -> (buzz_core::CommunityId, Keys, St
         b.f.state
             .db
             .add_relay_member(
-                scope.clone(),
+                scope,
                 &owner.public_key().to_hex(),
                 "owner",
                 None,
@@ -35,7 +35,7 @@ async fn setup_virtual_allowlist(b: &Bench) -> (buzz_core::CommunityId, Keys, St
     );
     b.f.state
         .db
-        .set_nip_fi_allowlist_enabled(scope.clone(), b.f.tenant.host(), true)
+        .set_nip_fi_allowlist_enabled(scope, b.f.tenant.host(), true)
         .await
         .expect("enable virtual allowlist")
         .expect("active community");

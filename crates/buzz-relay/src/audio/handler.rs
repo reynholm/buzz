@@ -8552,12 +8552,12 @@ mod tests {
             let scope = community.id;
             state
                 .db
-                .set_nip_fi_allowlist_enabled(scope.clone(), &host, true)
+                .set_nip_fi_allowlist_enabled(scope, &host, true)
                 .await
                 .expect("enable allowlist");
             let now = chrono::Utc::now().timestamp() as u64;
             let edit = |key: nostr::PublicKey, id: u8, add: bool| {
-                let (state, scope, owner) = (Arc::clone(&state), scope.clone(), owner);
+                let (state, scope, owner) = (Arc::clone(&state), scope, owner);
                 async move {
                     let (_, outcome) = state
                         .db
@@ -8575,7 +8575,7 @@ mod tests {
                 }
             };
             let gate = |key: nostr::PublicKey| {
-                let (state, issuer, scope) = (Arc::clone(&state), issuer.clone(), scope.clone());
+                let (state, issuer, scope) = (Arc::clone(&state), issuer.clone(), scope);
                 async move {
                     let generation = state
                         .db
@@ -8744,12 +8744,12 @@ mod tests {
             let scope = community.id;
             state
                 .db
-                .set_nip_fi_allowlist_enabled(scope.clone(), &host, true)
+                .set_nip_fi_allowlist_enabled(scope, &host, true)
                 .await
                 .expect("enable allowlist");
             let now = chrono::Utc::now().timestamp() as u64;
             let edit = |id: u8, add: bool| {
-                let (state, scope) = (Arc::clone(&state), scope.clone());
+                let (state, scope) = (Arc::clone(&state), scope);
                 async move {
                     let (_, outcome) = state
                         .db
@@ -8769,7 +8769,7 @@ mod tests {
             edit(1, true).await;
             let generation = state
                 .db
-                .nip_fi_virtual_grant(scope.clone(), listener.as_bytes())
+                .nip_fi_virtual_grant(scope, listener.as_bytes())
                 .await
                 .unwrap()
                 .unwrap();

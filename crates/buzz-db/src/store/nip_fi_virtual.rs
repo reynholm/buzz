@@ -662,7 +662,6 @@ mod postgres_tests {
         let fresh = [0xf5u8; 32];
         let now = Utc::now().timestamp() as u64;
         let apply = |target: [u8; 32], id: [u8; 32], add| {
-            let scope = scope;
             let db = &db;
             async move {
                 db.mutate_nip_fi_allowlist(scope, owner.as_bytes(), &target, &id, now, add)

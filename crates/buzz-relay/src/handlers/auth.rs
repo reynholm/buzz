@@ -2757,7 +2757,7 @@ pub(super) mod tests {
             for user in [key, f.owner.public_key()] {
                 f.state
                     .db
-                    .ensure_user(scope.clone(), user.as_bytes())
+                    .ensure_user(scope, user.as_bytes())
                     .await
                     .unwrap();
             }

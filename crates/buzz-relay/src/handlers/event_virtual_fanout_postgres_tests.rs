@@ -117,7 +117,7 @@ impl PgFanoutFixture {
         let scope = community.id;
         state
             .db
-            .set_nip_fi_allowlist_enabled(scope.clone(), &host, true)
+            .set_nip_fi_allowlist_enabled(scope, &host, true)
             .await
             .expect("enable allowlist");
         let channel = state
