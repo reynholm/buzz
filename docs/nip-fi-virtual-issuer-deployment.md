@@ -85,6 +85,11 @@ older release can run against the database.
    `BUZZ_GIT_GOVERNANCE_ENABLED=true` so ref changes use the same grant
    through their final commit. Enable Git governance according to the [Git
    rollout and rollback guide](git-grants-rollback.md).
+   Keep Send Later off during the fleet upgrade. A community that also uses
+   external JWT issuers needs the [PostgreSQL command
+   store](operator-nip-fi-bindings.md#postgresql-command-store) before enabling
+   Send Later. Virtual-only deployments use the allowlist for deferred
+   revocations.
 5. Switch a community on with a NIP-98 signed
    `POST /operator/communities/nip-fi-allowlist` from the deployment operator:
 

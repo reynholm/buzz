@@ -392,8 +392,10 @@ depend on PostgreSQL disconnect history are pending.
 A new deployment with no command history can start all relays with
 PostgreSQL directly. The `nip_fi_disconnects` and
 `nip_fi_command_replays` migrations and the scheduled-send tables must be
-present first. Selecting the PostgreSQL backend does not enable Send Later
-for NIP-FI sessions.
+present first. Select the PostgreSQL backend on every relay before enabling
+Send Later for communities that accept external JWT issuers. The community's
+Send Later switches continue to control acceptance and release. Virtual-only
+communities use their PostgreSQL allowlist for deferred revocations.
 
 ### Disconnect responses
 

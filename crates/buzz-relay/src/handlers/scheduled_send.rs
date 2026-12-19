@@ -79,10 +79,14 @@ pub(crate) fn deferred_disconnect_modes(
 }
 
 /// Whether this relay process meets the process-level prerequisites to run
-/// Send Later: a configured NIP-11 `self` key (so statuses verify across pods
-/// and restarts).
+/// Send Later: a stable NIP-11 `self` key and durable revocations for
+/// any external NIP-FI issuers. Virtual grants already live in PostgreSQL.
 pub fn relay_can_run_send_later(state: &AppState) -> bool {
-    state.config.relay_private_key.is_some() && !state.config.nip_fi.mode.evaluates()
+    let federation = &state.config.nip_fi;
+    state.config.relay_private_key.is_some()
+        && (!federation.mode.evaluates()
+            || federation.postgres_command_store
+            || federation.is_virtual_only())
 }
 
 /// Whether send later is enabled (releasing pending sends) in `community`.

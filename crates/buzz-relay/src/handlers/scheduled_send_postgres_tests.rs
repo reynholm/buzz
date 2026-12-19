@@ -555,6 +555,16 @@ async fn an_active_instruction_meets_every_check_before_it_is_stored() {
 #[tokio::test]
 #[ignore = "requires Postgres and Redis"]
 async fn nip_fi_ingress_keeps_live_messages_and_refuses_schedules() {
+    check_nip_fi_schedule_ingress(false).await;
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres and Redis"]
+async fn nip_fi_ingress_accepts_schedules_with_durable_revocations() {
+    check_nip_fi_schedule_ingress(true).await;
+}
+
+async fn check_nip_fi_schedule_ingress(postgres_command_store: bool) {
     use crate::api::nip_fi::route_integration_tests::{
         jwks_config, test_jwks, TEST_KID, TEST_PRIVATE_KEY_PEM,
     };
@@ -585,6 +595,7 @@ async fn nip_fi_ingress_keeps_live_messages_and_refuses_schedules() {
         let mut cfg = (*state.config).clone();
         cfg.require_relay_membership = false;
         cfg.nip_fi.mode = buzz_auth::NipFiMode::Enforce;
+        cfg.nip_fi.postgres_command_store = postgres_command_store;
         cfg.nip_fi.max_connection_lifetime_secs = 3600;
         let contract = buzz_auth::JwksSourceContract::new(
             format!("{issuer_for_cfg}/.well-known/jwks.json"),
@@ -736,11 +747,16 @@ async fn nip_fi_ingress_keeps_live_messages_and_refuses_schedules() {
         }
     }
 
-    let schedule = b.active(&new_address(), 1, now + 3600, now);
-    assert_eq!(
-        send_event_and_read_ok(&mut socket, &schedule).await,
-        (false, "restricted: send later disabled".to_owned())
-    );
+    let websocket_schedule = b.active(&new_address(), 1, now + 3600, now);
+    let websocket_result = send_event_and_read_ok(&mut socket, &websocket_schedule).await;
+    if postgres_command_store {
+        assert!(websocket_result.0, "{websocket_result:?}");
+    } else {
+        assert_eq!(
+            websocket_result,
+            (false, "restricted: send later disabled".to_owned())
+        );
+    }
     assert!(send_event_and_read_ok(&mut socket, &b.message(now)).await.0);
     let _ = socket.close(None).await;
 
@@ -760,15 +776,23 @@ async fn nip_fi_ingress_keeps_live_messages_and_refuses_schedules() {
             .expect("HTTP request");
         async move { router.oneshot(request).await.expect("HTTP response") }
     };
-    let refusal = send_http(schedule).await;
-    assert_eq!(refusal.status(), StatusCode::BAD_REQUEST);
-    let body = axum::body::to_bytes(refusal.into_body(), 4096)
-        .await
-        .unwrap();
-    let reply: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(reply["error"], "restricted: send later disabled");
+    let http_schedule = b.active(&new_address(), 1, now + 3600, now);
+    let response = send_http(http_schedule.clone()).await;
+    if postgres_command_store {
+        assert_eq!(response.status(), StatusCode::OK);
+        let instructions = b.instructions().await;
+        assert!(instructions.contains(&websocket_schedule.id.to_hex()));
+        assert!(instructions.contains(&http_schedule.id.to_hex()));
+    } else {
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let body = axum::body::to_bytes(response.into_body(), 4096)
+            .await
+            .unwrap();
+        let reply: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(reply["error"], "restricted: send later disabled");
+        assert!(b.instructions().await.is_empty());
+    }
     assert_eq!(send_http(b.message(now + 1)).await.status(), StatusCode::OK);
-    assert!(b.instructions().await.is_empty());
 
     server.abort();
 }
