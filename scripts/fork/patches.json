@@ -28957,6 +28957,736 @@
       "verification_commands": [
         "cargo run --locked --quiet -p buzz-migration-lint"
       ]
+    },
+    {
+      "path": "bin/.verus-0.2026.10.04.426d8b0.pkg",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "bin/cargo-verus",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "bin/hermit.hcl",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "bin/packages/verus.hcl",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "bin/verus",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-audit/src/action.rs",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-cli/src/commands/governance.rs",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-cli/src/commands/repo_grant.rs",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-cli/src/commands/repos.rs",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-cli/src/credentials.rs",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-cli/tests/repo_bind.rs",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-cli/tests/repo_grant.rs",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/src/git_land.rs",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/src/git_land/tests.rs",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/src/lib.rs",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/git_land_bad_expiry_at_read.jsonl",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/git_land_bad_land_without_receipt.jsonl",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/git_land_bad_pointer_out_of_band.jsonl",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/git_land_bad_unlocked_read.jsonl",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/git_land_row.jsonl",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/git_land_fixtures.rs",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/audit.rs",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/git_evidence.rs",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/git_grants.rs",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/git_land.rs",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/git_land/postgres_tests.rs",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/git_receipts.rs",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/git_repo.rs",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/git_visibility.rs",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/governance.rs",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/governance/authority_lock_tests.rs",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/governance/document_bytes_tests.rs",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/governance/postgres_tests.rs",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-git-gate/Cargo.toml",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-git-gate/src/lib.rs",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-git-gate/src/tests.rs",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/api/bridge/git_effective.rs",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/api/bridge/git_grants.rs",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/api/bridge/git_receipts.rs",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/api/bridge/governance.rs",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/api/git/authority.rs",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/api/git/binding.rs",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/api/git/gate.rs",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/api/git/gate_tests.rs",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/api/git/hydrate.rs",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/api/git/introducers.rs",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/api/git/land.rs",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/api/git/manifest.rs",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/api/git/manifest_event.rs",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/api/git/reads.rs",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/api/git/scan.rs",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/handlers/git_grant_postgres_tests.rs",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/handlers/governance.rs",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/handlers/governance_postgres_tests.rs",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/handlers/nip34_visibility_postgres_tests.rs",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-test-client/tests/e2e_git.rs",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-test-client/tests/e2e_git/membership_or_grant.rs",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-test-client/tests/e2e_git/owner_boundaries.rs",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/git-credential-nostr/README.md",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "docs/git-governance.md",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "docs/git-grants-rollback.md",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "docs/git-on-object-storage.md",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "docs/spec/GitCache.qnt",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "docs/spec/GitGovernance.tla",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "docs/spec/GitGovernanceLand.cfg",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "docs/spec/GitGovernanceLand.tla",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "docs/spec/GitPushPath.qnt",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "docs/spec/MCGitGovernance.cfg",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "docs/spec/MCGitGovernance.tla",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "docs/spec/MCGitGovernanceLand.cfg",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "docs/spec/MCGitGovernanceLand.tla",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "docs/spec/check.sh",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "scripts/verify-git-gate.sh",
+      "responsibility": "Apply governed Git operations with a compatible rollout for existing repository clients.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"
