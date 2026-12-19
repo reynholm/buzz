@@ -6,6 +6,9 @@ pub(crate) struct RetirementReturn {
     pub report: TerminationReport,
     pub retained: Option<OwnedAgent>,
     pub crash_recovery: bool,
+    /// Set for a crashed worker kept only because its process could not be
+    /// confirmed reaped: the departure its sessions get once it is.
+    pub reap_departure: Option<crate::session_store::Departure>,
 }
 
 struct RetirementGuard {
@@ -34,6 +37,7 @@ impl RetirementGuard {
                 report,
                 retained: self.agent.take(),
                 crash_recovery: self.crash_recovery,
+                reap_departure: None,
             }),
         };
         match self.tx.try_send(message) {
@@ -206,6 +210,10 @@ pub(crate) fn drive(
             };
             Some(agent)
         };
+        if let Some(agent) = &agent {
+            // Its neighbours' records stay live until the process is stopped.
+            agent.state.note_departing(&scopes);
+        }
         // This is a deliberate replacement, never a circuit-breaker crash.
         circuits[index].respawn_in_flight = true;
         controls.retirement_started(index);
@@ -250,6 +258,53 @@ pub(crate) fn drive(
             guard.send(result, report);
         });
     }
+}
+
+/// Remember a crashed worker that comes back retained because its process
+/// could not be confirmed reaped. Call before [`finish`] parks it.
+pub(crate) fn note_unreaped(
+    awaiting_reap: &mut HashMap<usize, crate::session_store::Departure>,
+    result: &RespawnResult,
+) {
+    if let Some(departure) = result
+        .retirement
+        .as_ref()
+        .and_then(|retirement| retirement.reap_departure)
+    {
+        awaiting_reap.insert(result.index, departure);
+    }
+}
+
+/// Check, without blocking, whether a parked crashed worker whose stop was
+/// unconfirmed has exited since. Once its process is reaped, its sessions
+/// depart and its slot is released to the ordinary refill. A worker that a
+/// checked retirement took over is left to that retirement.
+pub(crate) fn reap_unreaped(
+    parked: &mut HashMap<usize, Option<OwnedAgent>>,
+    awaiting_reap: &mut HashMap<usize, crate::session_store::Departure>,
+    controls: &session_controls::SessionControlRuntime,
+    circuits: &mut [SlotCircuit],
+) {
+    awaiting_reap.retain(|index, departure| {
+        if controls.owns_retirement(*index) {
+            return false;
+        }
+        let Some(Some(agent)) = parked.get_mut(index) else {
+            return false;
+        };
+        if !agent.acp.try_reaped() {
+            return true;
+        }
+        if let Some(Some(mut agent)) = parked.remove(index) {
+            tracing::info!(
+                agent = *index,
+                "retained crashed worker was reaped; releasing its slot"
+            );
+            agent.depart_after_stop(*departure);
+        }
+        circuits[*index].respawn_in_flight = false;
+        false
+    });
 }
 
 pub(crate) fn finish(

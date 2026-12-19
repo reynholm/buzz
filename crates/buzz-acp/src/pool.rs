@@ -297,6 +297,21 @@ impl SessionState {
         count
     }
 
+    /// Tell the store that this worker's process is about to be stopped:
+    /// every record it leases, except the `retired` scopes, is departing
+    /// until the stop settles, so another worker waits for it instead of
+    /// starting a second session. Memory is untouched.
+    pub(crate) fn note_departing(&self, retired: &HashSet<SessionScope>) {
+        let Some(store) = &self.store else {
+            return;
+        };
+        for (scope, lease) in &self.leases {
+            if !retired.contains(scope) {
+                store.departure_started(scope, *lease);
+            }
+        }
+    }
+
     /// Forget every session in memory only, before the worker's process is
     /// stopped. The durable records and this state's leases are kept: the
     /// old adapter process may still hold the provider sessions, so they are
@@ -306,11 +321,7 @@ impl SessionState {
     /// knows these records as departing, so another worker can wait for them
     /// instead of starting a second session.
     pub(crate) fn release_all(&mut self) {
-        if let Some(store) = &self.store {
-            for (scope, lease) in &self.leases {
-                store.departure_started(scope, *lease);
-            }
-        }
+        self.note_departing(&HashSet::new());
         self.retire_all_status();
         self.sessions.clear();
         self.background_rotation_pending.clear();

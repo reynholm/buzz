@@ -111,6 +111,19 @@ fn provider_errors() -> Vec<PromptOutcome> {
         error(-32001, "llm auth: invalid api key", false),
         // ACP quota exceeded.
         error(-32003, "Quota exceeded", false),
+        // A plain internal error of an adapter without structured failure
+        // data, naming an overload or a rate limit.
+        error(
+            -32603,
+            r#"Internal error: API Error: 529 {"type":"error","error":{"type":"overloaded_error"}}"#,
+            false,
+        ),
+        error(
+            -32603,
+            "Internal error: 429 Too Many Requests: rate limit exceeded",
+            false,
+        ),
+        error(-32603, "Internal error: Rate limited, retry later", false),
         // The buzz agent after retrying a rate limit or a server error.
         error(
             -32000,
@@ -701,6 +714,80 @@ async fn unconfirmed_stop_with_an_open_circuit_keeps_the_session_and_the_slot() 
 }
 
 #[tokio::test]
+async fn retained_crashed_worker_departs_and_frees_its_slot_once_reaped() {
+    let fixture = Fixture::new();
+    let scope = scope();
+    let (agent, pid) = unreapable_owner(&fixture, &scope).await;
+    let mut circuits = vec![slot()];
+    let (tx, mut rx) = tokio::sync::mpsc::channel(2);
+    let mut tasks = tokio::task::JoinSet::new();
+    crate::spawn_respawn_task(
+        agent,
+        &replacement_config(),
+        &mut circuits[0],
+        &tx,
+        &mut tasks,
+        None,
+        Departure::WorkerCrash,
+    );
+    let mut result = tokio::time::timeout(Duration::from_secs(10), rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    tasks.shutdown().await;
+    let controls = SessionControlRuntime::new(None);
+    let mut pool = AgentPool::from_slots(vec![None]);
+    let mut parked = HashMap::new();
+    let mut awaiting_reap = HashMap::new();
+    crate::worker_retirement::note_unreaped(&mut awaiting_reap, &result);
+    assert!(crate::worker_retirement::finish(
+        &mut pool,
+        &controls,
+        &mut parked,
+        &mut result
+    ));
+    crate::worker_retirement::reap_unreaped(
+        &mut parked,
+        &mut awaiting_reap,
+        &controls,
+        &mut circuits,
+    );
+    assert!(process_alive(pid));
+    assert!(parked.contains_key(&0), "a running process stays parked");
+    assert!(circuits[0].respawn_in_flight, "its slot is not refilled");
+    assert_eq!(fixture.record(&scope).live.unwrap().departed, None);
+
+    nix::sys::signal::killpg(
+        nix::unistd::Pid::from_raw(pid as i32),
+        nix::sys::signal::Signal::SIGKILL,
+    )
+    .unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while parked.contains_key(&0) {
+            crate::worker_retirement::reap_unreaped(
+                &mut parked,
+                &mut awaiting_reap,
+                &controls,
+                &mut circuits,
+            );
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the exited process is reaped on a maintenance tick");
+    assert!(awaiting_reap.is_empty());
+    assert!(!circuits[0].respawn_in_flight);
+    assert!(
+        circuits[0].can_refill(),
+        "the ordinary refill respawns the slot"
+    );
+    assert_eq!(
+        fixture.record(&scope).live.unwrap().departed,
+        Some(Departure::WorkerCrash)
+    );
+}
+
+#[tokio::test]
 async fn unconfirmed_stop_before_sleep_keeps_the_session_pinned() {
     let fixture = Fixture::new();
     let scope = scope();
@@ -758,6 +845,7 @@ fn adapter_errors_are_classified_by_what_they_say_about_the_session() {
         (error(-32002, "Resource not found"), "ACP sessionNotFound"),
         (error(-32002, "Session s-1 not found"), "codex-acp"),
         (error(-32002, "Session not found: s-1"), "session index"),
+        (error(-32002, "unknown session s-1"), "unknown session"),
         (
             error(-32602, "session/prompt: unknown session"),
             "buzz agent",
@@ -778,8 +866,35 @@ fn adapter_errors_are_classified_by_what_they_say_about_the_session() {
             error(-32002, "Resource not found: file:///a"),
             "a missing file",
         ),
+        (
+            error(
+                -32002,
+                "Resource not found: file:///work/.agent/sessions/s-1.jsonl",
+            ),
+            "a missing file under a sessions directory",
+        ),
+        (
+            error(-32002, "Session store entry for model x not found"),
+            "a sentence that is not the session shape",
+        ),
         (error(-32602, "Invalid params: bad prompt"), "a bad request"),
         (error(-32603, "Internal error: boom"), "an adapter failure"),
+        (
+            error(-32603, "Internal error: rate limiter config missing"),
+            "a rate limiter, not a rate limit",
+        ),
+        (
+            error(-32603, "Internal error: the method is overloaded"),
+            "an overloaded method",
+        ),
+        (
+            error(-32603, "Internal error: read 429 rows, wrote 529"),
+            "numbers without HTTP wording",
+        ),
+        (
+            error(-32602, "Invalid params: rate limited"),
+            "not an internal error",
+        ),
         (
             error(-32000, "llm: mcp: tool failed"),
             "a buzz agent failure",

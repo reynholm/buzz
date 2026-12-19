@@ -629,3 +629,40 @@ fn invalid_identity_disables_store_instead_of_sharing_a_namespace() {
     }
     assert!(SessionStore::open(root.path().into(), "wss://relay.example", "invalid-key").is_err());
 }
+
+#[test]
+fn stale_lease_release_keeps_the_pending_stop_of_the_holder() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = open_store(dir.path().to_path_buf()).unwrap();
+    let scope = thread("d");
+    let lease = store
+        .claim(&scope, &Expect::Missing, live(&store, "s-1"))
+        .unwrap();
+    let bound = Duration::from_secs(30);
+    store.departure_started(&scope, lease);
+    let since = store
+        .departure_pending(&scope, tokio::time::Instant::now(), bound)
+        .unwrap();
+    store.departure_started(&scope, Uuid::new_v4());
+    assert_eq!(
+        store.departure_pending(&scope, tokio::time::Instant::now(), bound),
+        Some(since),
+        "the holder's stop is still pending"
+    );
+}
+
+#[test]
+fn release_of_the_current_lease_replaces_a_settled_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = open_store(dir.path().to_path_buf()).unwrap();
+    let scope = thread("e");
+    let stale = Uuid::new_v4();
+    store.departure_started(&scope, stale);
+    let lease = store
+        .claim(&scope, &Expect::Missing, live(&store, "s-1"))
+        .unwrap();
+    store.departure_started(&scope, lease);
+    assert!(store
+        .departure_pending(&scope, tokio::time::Instant::now(), Duration::from_secs(30))
+        .is_some());
+}

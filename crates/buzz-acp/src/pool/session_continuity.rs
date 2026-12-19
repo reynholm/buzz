@@ -211,6 +211,8 @@ const AUTH_REQUIRED: i64 = -32000;
 const QUOTA_EXCEEDED: i64 = -32003;
 /// The buzz agent's provider sign-in failure (`llm auth: …`).
 const LLM_AUTH: i64 = -32001;
+/// JSON-RPC "internal error", an adapter's answer for any failed turn.
+const INTERNAL_ERROR: i64 = -32603;
 
 /// Classify the error a turn failed with; see [`TurnErrorClass`].
 fn classify_turn_error(error: &AcpError) -> TurnErrorClass {
@@ -237,21 +239,35 @@ fn classify_turn_error(error: &AcpError) -> TurnErrorClass {
 
 /// Whether an adapter's error says it does not know the session: ACP's
 /// `sessionNotFound` (`-32002 Resource not found`, claude-agent-acp), a
-/// `-32002` that names the session (`Session <id> not found`, codex-acp), or
+/// `-32002` in one of the known shapes that name the session (`Session <id>
+/// not found`, codex-acp; `Session not found: <id>`; `unknown session`), or
 /// invalid params naming an unknown session (`session/prompt: unknown
-/// session`, the buzz agent). A `-32002` for a missing model is not one.
+/// session`, the buzz agent). Any other missing resource, such as a model
+/// or a file, is not one.
 fn session_lost(code: i64, message: &str) -> bool {
     let message = message.to_ascii_lowercase();
     match code {
-        RESOURCE_NOT_FOUND => {
-            !message.contains("model not found")
-                && (message == "resource not found" || message.contains("session"))
-        }
+        RESOURCE_NOT_FOUND => message == "resource not found" || names_lost_session(&message),
         INVALID_PARAMS => {
             message.contains("unknown session") || message.contains("session not found")
         }
         _ => false,
     }
+}
+
+/// Whether a lowercase `-32002` message has a known shape that names an
+/// unknown session, optionally after the `resource not found: ` prefix.
+fn names_lost_session(message: &str) -> bool {
+    let message = message
+        .strip_prefix("resource not found: ")
+        .unwrap_or(message)
+        .trim();
+    message.starts_with("session not found")
+        || message.contains("unknown session")
+        || message
+            .strip_prefix("session ")
+            .and_then(|rest| rest.strip_suffix(" not found"))
+            .is_some_and(|id| !id.is_empty() && !id.contains(char::is_whitespace))
 }
 
 /// Whether a JSON-RPC error of an adapter is a provider failure: ACP's
@@ -268,8 +284,33 @@ fn provider_rpc_error(code: i64, message: &str) -> bool {
         }
         QUOTA_EXCEEDED => true,
         LLM_AUTH => message.starts_with("llm auth: "),
+        INTERNAL_ERROR => provider_overload(message),
         _ => false,
     }
+}
+
+/// Whether an internal error of an adapter without structured failure data
+/// reports a provider overload or rate limit in one of its known wordings
+/// (Anthropic and OpenAI error types, HTTP 429/529).
+fn provider_overload(message: &str) -> bool {
+    const SHAPES: [&str; 14] = [
+        "overloaded_error",
+        "temporarily overloaded",
+        "rate_limit_error",
+        "rate_limit_exceeded",
+        "rate limit exceeded",
+        "rate limit reached",
+        "rate limited",
+        "too many requests",
+        "api error: 429",
+        "api error: 529",
+        "http 429",
+        "http 529",
+        "status 429",
+        "status 529",
+    ];
+    let message = message.to_ascii_lowercase();
+    SHAPES.iter().any(|shape| message.contains(shape))
 }
 
 /// What a failed turn ended with, for the session log.

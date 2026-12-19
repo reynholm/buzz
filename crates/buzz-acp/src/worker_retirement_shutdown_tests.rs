@@ -55,6 +55,7 @@ async fn retirement_shutdown_retries_original_parked_after_snapshot_failure() {
             crash_recovery: false,
             report: TerminationReport::Unverified,
             retained: Some(agent),
+            reap_departure: None,
         }),
     };
     assert!(finish(&mut pool, &controls, &mut parked, &mut result));

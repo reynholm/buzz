@@ -493,7 +493,7 @@ fn decision_departed_resumes_with_departure_reason() {
 }
 
 #[test]
-fn decision_same_slot_unmarked_resumes_as_worker_crash() {
+fn decision_same_slot_resumes_only_with_the_workers_own_lease() {
     let lease = Uuid::from_u128(7);
     let mut ctx = me(ME);
     ctx.lease = Some(lease);

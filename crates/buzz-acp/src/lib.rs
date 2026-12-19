@@ -2483,13 +2483,15 @@ impl RespawnGuard {
 
     /// Hand back a crashed worker whose process could not be confirmed
     /// reaped. The main loop parks it like an unverified checked retirement:
-    /// its sessions stay leased and its slot is not refilled.
-    fn retain(self, agent: OwnedAgent) {
+    /// its sessions stay leased and its slot is not refilled until the
+    /// maintenance tick sees the process reaped.
+    fn retain(self, agent: OwnedAgent, departure: session_store::Departure) {
         self.deliver(
             Some(worker_retirement::RetirementReturn {
                 report: acp::TerminationReport::Unverified,
                 retained: Some(agent),
                 crash_recovery: true,
+                reap_departure: Some(departure),
             }),
             Err(anyhow::anyhow!("crashed worker stop unconfirmed")),
         );
@@ -2500,10 +2502,15 @@ impl RespawnGuard {
         retirement: Option<worker_retirement::RetirementReturn>,
         result: Result<(AcpClient, u32, String)>,
     ) {
-        // Invariant: try_send succeeds because the channel capacity equals the
-        // slot count, and respawn_in_flight guarantees at most one outstanding
-        // result per slot. If this ever fails, the channel sizing or the
-        // respawn_in_flight guard has drifted — that's a bug, not a transient.
+        // The channel capacity equals the slot count. A respawn or refill holds
+        // respawn_in_flight, so it is the only result outstanding for its
+        // slot. The stop of a crashed worker under an open circuit does not
+        // hold it and sends a result only when the stop is unconfirmed; a
+        // refill after the circuit closes may overlap that stop, so a slot can
+        // then briefly have two results outstanding. try_send can therefore
+        // fail only if that overlap meets a full channel, or if the sizing or
+        // the respawn_in_flight guard has drifted. A failed send drops the
+        // retained worker; Drop then tries to report a failure for the slot.
         match self.tx.try_send(RespawnResult {
             index: self.index,
             retirement,
@@ -3401,6 +3408,8 @@ async fn run_harness(
     // JoinSet for respawn tasks so shutdown can abort them.
     let mut respawn_tasks: tokio::task::JoinSet<()> = tokio::task::JoinSet::new();
     let mut parked_retirements = HashMap::new();
+    // Parked crashed workers whose stop is unconfirmed, until they are reaped.
+    let mut awaiting_reap = HashMap::new();
     let (control_tx, mut control_rx) =
         mpsc::unbounded_channel::<pool::compaction::ControlTaskResult>();
     let mut result_publications = tokio::task::JoinSet::new();
@@ -3564,6 +3573,12 @@ async fn run_harness(
         if pool_ready && last_maintenance.elapsed() >= maintenance_interval {
             last_maintenance = std::time::Instant::now();
             queue.compact_expired_state();
+            worker_retirement::reap_unreaped(
+                &mut parked_retirements,
+                &mut awaiting_reap,
+                &ctx.session_controls,
+                &mut crash_history,
+            );
 
             // Slot refill: spawn background tasks for empty slots whose
             // circuit breaker allows it. spawn_and_init runs off the main
@@ -4269,6 +4284,7 @@ async fn run_harness(
             Some(PoolEvent::Recovery(wake)) => {
                 match wake {
                     recovery_wake::RecoveryWake::Respawn(mut rr) => {
+                        worker_retirement::note_unreaped(&mut awaiting_reap, &rr);
                         if worker_retirement::finish(
                             &mut pool,
                             &ctx.session_controls,
@@ -7049,7 +7065,7 @@ fn spawn_respawn_task(
             let tx = respawn_tx.clone();
             respawn_tasks.spawn(async move {
                 if let Some(retained) = old_agent.shut_down_and_depart(departure).await {
-                    RespawnGuard::new(index, tx).retain(retained);
+                    RespawnGuard::new(index, tx).retain(retained, departure);
                 }
             });
             return false;
@@ -7077,7 +7093,7 @@ fn spawn_respawn_task(
         // sessions be resumed elsewhere. A process that may still run keeps
         // its slot: no replacement starts there.
         if let Some(retained) = old_agent.shut_down_and_depart(departure).await {
-            guard.retain(retained);
+            guard.retain(retained, departure);
             return;
         }
 

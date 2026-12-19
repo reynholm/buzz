@@ -895,6 +895,11 @@ impl AcpClient {
         self.is_kimi()
     }
 
+    /// Whether the child process has exited and was reaped, without waiting.
+    pub(crate) fn try_reaped(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(Some(_)))
+    }
+
     /// OS pid of the worker, while it is still running.
     pub fn process_id(&self) -> Option<u32> {
         self.child.id()

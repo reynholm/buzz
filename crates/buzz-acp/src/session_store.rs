@@ -664,16 +664,31 @@ impl SessionStore {
     /// The worker holding `lease` released the scope and its process is
     /// being stopped: the record departs once the stop is confirmed. The
     /// first release of a lease keeps its time.
+    ///
+    /// A pending stop of the worker that holds the record now is kept: a
+    /// stale lease released elsewhere must not end that wait early.
     pub(crate) fn departure_started(&self, scope: &SessionScope, lease: Uuid) {
-        if let Ok(mut departing) = self.departing.lock() {
-            let now = tokio::time::Instant::now();
-            match departing.get(scope) {
-                Some((held, _)) if *held == lease => {}
-                _ => {
-                    departing.insert(scope.clone(), (lease, now));
-                }
-            }
+        let pending = self
+            .departing
+            .lock()
+            .ok()
+            .and_then(|departing| departing.get(scope).map(|(held, _)| *held));
+        if pending.is_some_and(|held| held == lease || self.live_under(scope, held)) {
+            return;
         }
+        if let Ok(mut departing) = self.departing.lock() {
+            departing.insert(scope.clone(), (lease, tokio::time::Instant::now()));
+        }
+    }
+
+    /// Whether the scope's record is live under `lease` and not departed.
+    fn live_under(&self, scope: &SessionScope, lease: Uuid) -> bool {
+        matches!(
+            self.load(scope),
+            LoadOutcome::Found(record) if record.live.as_ref().is_some_and(|live| {
+                live.lease == lease && live.departed.is_none()
+            })
+        )
     }
 
     /// When the worker holding the scope's record began departing, while
@@ -688,13 +703,7 @@ impl SessionStore {
         bound: Duration,
     ) -> Option<tokio::time::Instant> {
         let (lease, since) = *self.departing.lock().ok()?.get(scope)?;
-        let held = now.saturating_duration_since(since) < bound
-            && matches!(
-                self.load(scope),
-                LoadOutcome::Found(record) if record.live.as_ref().is_some_and(|live| {
-                    live.lease == lease && live.departed.is_none()
-                })
-            );
+        let held = now.saturating_duration_since(since) < bound && self.live_under(scope, lease);
         if held {
             return Some(since);
         }
