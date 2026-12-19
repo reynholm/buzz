@@ -143,7 +143,7 @@ pub(crate) async fn insert_mentions_in_transaction(
 /// deletion lock before any serving mutation.
 async fn begin_community_write_transaction_with_metric_population(
     pool: &PgPool,
-    community: CommunityId,
+    scope: WriteScope,
     operation: observability::WriterOperation,
     metric_population: CommunityEventWriteMetricPopulation,
 ) -> Result<AdmittedTx> {
@@ -156,7 +156,7 @@ async fn begin_community_write_transaction_with_metric_population(
         }
     };
     let tx = sqlx::Transaction::begin(connection, None).await?;
-    AdmittedTx::admit(tx, &deletion::DeletionStore::new(pool.clone()), community).await
+    AdmittedTx::admit_scoped(tx, &deletion::DeletionStore::new(pool.clone()), scope).await
 }
 
 #[derive(Clone, Copy)]
@@ -172,7 +172,7 @@ pub(crate) async fn begin_community_event_write_transaction(
 ) -> Result<AdmittedTx> {
     begin_community_write_transaction_with_metric_population(
         pool,
-        community,
+        community.into(),
         operation,
         CommunityEventWriteMetricPopulation::TypedOnly,
     )
@@ -181,12 +181,12 @@ pub(crate) async fn begin_community_event_write_transaction(
 
 pub(crate) async fn begin_community_event_write_transaction_with_legacy_metrics(
     pool: &PgPool,
-    community: CommunityId,
+    scope: impl Into<WriteScope>,
     operation: observability::WriterOperation,
 ) -> Result<AdmittedTx> {
     begin_community_write_transaction_with_metric_population(
         pool,
-        community,
+        scope.into(),
         operation,
         CommunityEventWriteMetricPopulation::LegacyCompatibility,
     )
@@ -202,7 +202,7 @@ pub(crate) async fn begin_community_write_transaction(
 ) -> Result<AdmittedTx> {
     begin_community_write_transaction_with_metric_population(
         pool,
-        community,
+        community.into(),
         operation,
         CommunityEventWriteMetricPopulation::TypedOnly,
     )
@@ -1982,16 +1982,10 @@ impl Db {
         &self,
         scope: impl Into<WriteScope>,
     ) -> Result<AdmittedTx> {
-        let connection = observability::acquire_writer_with_legacy_metrics(
+        begin_community_event_write_transaction_with_legacy_metrics(
             &self.pool,
+            scope,
             observability::WriterOperation::EventWrite,
-        )
-        .await?;
-        let tx = sqlx::Transaction::begin(connection, None).await?;
-        AdmittedTx::admit_scoped(
-            tx,
-            &deletion::DeletionStore::new(self.pool.clone()),
-            scope.into(),
         )
         .await
     }

@@ -91,7 +91,8 @@ impl AdmittedTx {
         store: &DeletionStore,
         scope: super::WriteScope,
     ) -> Result<Self> {
-        store.guard_transaction(&mut tx, scope.community()).await?;
+        let community = scope.community();
+        store.guard_transaction(&mut tx, community).await?;
         Ok(Self {
             tx,
             scope,
