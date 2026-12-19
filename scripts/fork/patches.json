@@ -28144,6 +28144,56 @@
       "verification_commands": [
         "cargo test --locked -p buzz-db"
       ]
+    },
+    {
+      "path": "crates/buzz-scope-lint/Cargo.toml",
+      "responsibility": "Provides the upstream SQL tenancy analyzer using the current community-deletion catalog.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-scope-lint"
+      ]
+    },
+    {
+      "path": "crates/buzz-scope-lint/src/lib.rs",
+      "responsibility": "Provides the upstream SQL tenancy analyzer using the current community-deletion catalog.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-scope-lint"
+      ]
+    },
+    {
+      "path": "crates/buzz-scope-lint/src/main.rs",
+      "responsibility": "Provides the upstream SQL tenancy analyzer using the current community-deletion catalog.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-scope-lint"
+      ]
+    },
+    {
+      "path": "crates/buzz-scope-lint/src/source.rs",
+      "responsibility": "Provides the upstream SQL tenancy analyzer using the current community-deletion catalog.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-scope-lint"
+      ]
+    },
+    {
+      "path": "crates/buzz-scope-lint/src/sql.rs",
+      "responsibility": "Provides the upstream SQL tenancy analyzer using the current community-deletion catalog.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-scope-lint"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

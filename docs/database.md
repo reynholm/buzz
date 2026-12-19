@@ -60,6 +60,14 @@ entry when its object retires.
 These rules apply to every change, starting now, including changes that touch
 only one table.
 
+### Inspecting tenant predicates
+
+Run `cargo run --locked -p buzz-scope-lint -- crates/buzz-db` to inspect
+tenant predicates in the Rust data store. The analyzer takes table names
+from the community-deletion catalog and reports the source location of
+each statement it cannot verify. Existing runtime checks and PostgreSQL
+tests still enforce the migration and authorization behavior.
+
 ### 1. No new triggers or functions
 
 A change MUST NOT add `CREATE TRIGGER`, `CREATE FUNCTION`, `CREATE PROCEDURE`,

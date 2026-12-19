@@ -20401,3 +20401,43 @@ Keeps audit log SQL, tenant admission and chain appends behind the database stor
 New module: `true`.
 
 - Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-scope-lint/Cargo.toml`
+
+Provides the upstream SQL tenancy analyzer using the current community-deletion catalog.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-scope-lint`
+
+## `crates/buzz-scope-lint/src/lib.rs`
+
+Provides the upstream SQL tenancy analyzer using the current community-deletion catalog.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-scope-lint`
+
+## `crates/buzz-scope-lint/src/main.rs`
+
+Provides the upstream SQL tenancy analyzer using the current community-deletion catalog.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-scope-lint`
+
+## `crates/buzz-scope-lint/src/source.rs`
+
+Provides the upstream SQL tenancy analyzer using the current community-deletion catalog.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-scope-lint`
+
+## `crates/buzz-scope-lint/src/sql.rs`
+
+Provides the upstream SQL tenancy analyzer using the current community-deletion catalog.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-scope-lint`
