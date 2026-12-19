@@ -1271,7 +1271,7 @@ async fn apply_people(
             WHERE e.community_id = $1 AND e.created_at = t.parent_at AND e.id = t.parent \
                 AND e.channel_id = $2)) AS actor) r \
          WHERE r.actor IS NOT NULL \
-            AND EXISTS (SELECT 1 FROM channels c WHERE c.community_id = $1 AND c.id = $2) \
+            AND EXISTS (SELECT 1 FROM channels c WHERE c.community_id = $1 AND c.id = $2 AND c.deleted_at IS NULL) \
             AND (t.read_at IS NOT NULL OR EXISTS (SELECT 1 FROM channel_members m \
                 WHERE m.community_id = $1 AND m.channel_id = $2 AND m.pubkey = r.actor \
                     AND m.removed_at IS NULL)) \

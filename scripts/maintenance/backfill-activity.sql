@@ -1,5 +1,5 @@
 -- Backfill what GET /buzz/v1/me/activity reads from rows written before the
--- relay that keeps them (migration 0118). See docs/buzz-v1-activity.md.
+-- relay that keeps them (the activity cache migration). See docs/buzz-v1-activity.md.
 --
 -- For messages created within the last 30 days it fills:
 --   * event_mentions.received_at and root_id, so the mention is in the feed;
@@ -108,6 +108,8 @@ BEGIN
                     AND tm.depth >= 1 AND octet_length(tm.root_event_id) = 32
                     AND tm.root_event_id <> tm.event_id
                     AND e.kind = ANY(eligible) AND e.deleted_at IS NULL
+                    AND EXISTS (SELECT 1 FROM channels ch WHERE ch.community_id = tm.community_id
+                        AND ch.id = tm.channel_id AND ch.deleted_at IS NULL)
             ), people AS (
                 SELECT r.pubkey AS actor, r.channel_id, r.root_id,
                     r.received_at AS engaged_at, r.received_at AS read_at, r.id AS read_id
@@ -180,7 +182,7 @@ BEGIN
             JOIN personal_read_accounts a ON a.community_id = community AND a.actor = p.actor
             -- The channel may have been deleted since the first transaction.
             WHERE EXISTS (SELECT 1 FROM channels c
-                WHERE c.community_id = community AND c.id = p.channel_id)
+                WHERE c.community_id = community AND c.id = p.channel_id AND c.deleted_at IS NULL)
             -- The relay's writer locks one channel at a time in channel order,
             -- then (person, root) within it. Keep that order, or a backfill
             -- window and a live write can deadlock.
@@ -222,7 +224,7 @@ SELECT
             AND e.kind = ANY(ARRAY[9, 40002, 45001, 45003]) AND e.deleted_at IS NULL
         WHERE c.deletion_state = 'active' AND c.deleted_at IS NULL
             AND EXISTS (SELECT 1 FROM channels ch
-                WHERE ch.community_id = tm.community_id AND ch.id = tm.channel_id)
+                WHERE ch.community_id = tm.community_id AND ch.id = tm.channel_id AND ch.deleted_at IS NULL)
             AND NOT EXISTS (SELECT 1 FROM personal_read_frontiers f
                 WHERE f.community_id = tm.community_id AND f.actor = e.pubkey
                     AND f.channel_id = tm.channel_id

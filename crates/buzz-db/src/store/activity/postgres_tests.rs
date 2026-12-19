@@ -1609,8 +1609,8 @@ async fn activity_backfill_restores_history_from_before_the_tables() {
     assert!(stale.rows.iter().all(|row| row.kind != RowKind::Thread));
     let marker = stale.marker.expect("marker");
 
-    // A reply in a channel whose row is gone since, its messages not yet
-    // purged: the backfill skips it, so the validation must not count it.
+    // A soft-deleted channel still has its thread metadata under the
+    // existing foreign keys. Neither backfill nor validation counts it.
     let gone = f.channel().await;
     let gone_root = f.event(&f.other, 9, "gone root", 50, vec![]);
     f.store(&gone_root, gone, None).await;
@@ -1631,7 +1631,7 @@ async fn activity_backfill_restores_history_from_before_the_tables() {
         .await
         .expect("forget the channel");
     }
-    sqlx::query("DELETE FROM channels WHERE community_id = $1 AND id = $2")
+    sqlx::query("UPDATE channels SET deleted_at = now() WHERE community_id = $1 AND id = $2")
         .bind(f.community.as_uuid())
         .bind(gone)
         .execute(&f.pool)
