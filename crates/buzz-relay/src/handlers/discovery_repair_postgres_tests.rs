@@ -197,7 +197,7 @@ async fn the_sweep_republishes_recent_channels_missing_any_discovery_kind() {
     for channel in [partial, bare, healthy] {
         backdate(&state, &tenant, channel, 10).await;
     }
-    backdate(&state, &tenant, too_old, 120).await;
+    backdate(&state, &tenant, too_old, 60 * 24 * 400).await;
 
     // Deleted rows don't count as live.
     soft_delete_discovery(&state, &tenant, partial, &[39001, 39002]).await;
@@ -235,4 +235,14 @@ async fn the_sweep_republishes_recent_channels_missing_any_discovery_kind() {
             "{channel} is outside the window"
         );
     }
+
+    reconcile_missing_channel_discovery_paged(&state, chrono::Duration::MAX, 1)
+        .await
+        .expect("a wide sweep covers old channels");
+    assert!(live_discovery(&state, &tenant, too_old)
+        .await
+        .contains_key(&39002));
+    assert!(!live_discovery(&state, &tenant, in_flight)
+        .await
+        .contains_key(&39002));
 }

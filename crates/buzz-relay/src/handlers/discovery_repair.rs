@@ -69,7 +69,10 @@ pub(crate) async fn reconcile_missing_channel_discovery_paged(
 ) -> anyhow::Result<ReconcileSummary> {
     let relay_pubkey = state.relay_keypair.public_key().to_bytes();
     let now = Utc::now();
-    let created_since = now - lookback;
+    let created_since = now
+        .checked_sub_signed(lookback)
+        .unwrap_or(DateTime::UNIX_EPOCH)
+        .max(DateTime::UNIX_EPOCH);
     let created_before = now - IN_FLIGHT_GRACE;
     let mut cursor: Option<(DateTime<Utc>, Uuid)> = None;
     let mut summary = ReconcileSummary::default();

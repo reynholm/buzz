@@ -1164,6 +1164,8 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
         "missing channel discovery startup repair configured"
     );
     if discovery_lookback_hours > 0 {
+        let lookback =
+            chrono::Duration::try_hours(discovery_lookback_hours).unwrap_or(chrono::Duration::MAX);
         let repair_state = Arc::clone(&state);
         let worker = state.deployment_worker("channel-discovery-repair");
         tokio::spawn(async move {
@@ -1171,7 +1173,7 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
                 .batch(
                     buzz_relay::handlers::discovery_repair::reconcile_missing_channel_discovery(
                         &repair_state,
-                        chrono::Duration::hours(discovery_lookback_hours),
+                        lookback,
                     ),
                 )
                 .await
@@ -1787,7 +1789,7 @@ fn discovery_repair_lookback_hours(value: Result<String, std::env::VarError>) ->
             "invalid discovery repair lookback; using default"
         );
     }
-    parsed.unwrap_or(72).min(24 * 366)
+    parsed.unwrap_or(72)
 }
 
 fn log_discovery_repair_result(
@@ -1856,7 +1858,8 @@ mod env_filter_tests {
             (Some("336"), 336, false),
             (Some("0"), 0, false),
             (Some("-1"), -1, false),
-            (Some("999999"), 24 * 366, false),
+            (Some("999999"), 999_999, false),
+            (Some("9223372036854775807"), i64::MAX, false),
             (Some("336h"), 72, true),
             (Some(""), 72, true),
             (Some(" 72"), 72, true),
