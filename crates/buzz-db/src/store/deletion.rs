@@ -10311,16 +10311,16 @@ DROP FUNCTION protect_community_deletion_manifest_keys();
 
         // The fence lands between the scan and the claim.
         store.approve(request.id, "approver", None).await.expect("approve");
-        let claim = store
+        let deletion = store
             .claim_specific(request.id, "executor", DEFAULT_LEASE_DURATION)
             .await
             .expect("claim")
             .expect("won claim");
-        store.begin_quiescing(&claim.lease).await.expect("quiesce");
-        let generation = store.fence(&claim.lease).await.expect("fence");
+        store.begin_quiescing(&deletion.lease).await.expect("quiesce");
+        let generation = store.fence(&deletion.lease).await.expect("fence");
         let token = LeaseToken {
             fence_generation: Some(generation),
-            ..claim.lease
+            ..deletion.lease
         };
         store.freeze_destructive_storage_manifest(&token, &inventory.storage)
             .await
