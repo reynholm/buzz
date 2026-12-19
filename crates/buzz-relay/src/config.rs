@@ -363,16 +363,26 @@ pub struct Config {
 
     /// OpenSearch cluster for message search (`BUZZ_OPENSEARCH_URL`, with
     /// optional `BUZZ_OPENSEARCH_USERNAME` and `BUZZ_OPENSEARCH_PASSWORD`, or
-    /// `BUZZ_OPENSEARCH_AWS_SIGV4_SERVICE` and `BUZZ_OPENSEARCH_AWS_REGION`).
+    /// `BUZZ_OPENSEARCH_AWS_SIGV4_SERVICE` and `BUZZ_OPENSEARCH_AWS_REGION`,
+    /// and the settings of new indexes: `BUZZ_OPENSEARCH_INDEX_SHARDS`,
+    /// `BUZZ_OPENSEARCH_INDEX_REPLICAS`, `BUZZ_OPENSEARCH_INDEX_REFRESH_INTERVAL`).
     /// When set, admitted messages are queued in the search outbox and the
     /// indexer keeps the index up to date; searches still use Postgres.
     pub opensearch: Option<buzz_search::opensearch::OpenSearchConfig>,
 
     /// Search indexer workers on the lease-holding instance
-    /// (`BUZZ_SEARCH_INDEXER_WORKERS`, default 1): how many bulk requests,
-    /// each holding a database connection, it keeps in flight. Workers can
-    /// share one community's queue.
+    /// (`BUZZ_SEARCH_INDEXER_WORKERS`, 1 to 32, default 1): how many bulk
+    /// requests, each holding a database connection, it keeps in flight.
+    /// Workers can share one community's queue. Their connections come from
+    /// the indexer's own pool of workers + 2, not `BUZZ_DB_POOL_SIZE`, and
+    /// only the lease holder opens any.
     pub search_indexer_workers: usize,
+
+    /// Outbox rows claimed per search indexer batch
+    /// (`BUZZ_SEARCH_INDEXER_BATCH_SIZE`, 1 to 10000, default 2000): how many
+    /// documents each worker sends per bulk cycle and how many keys each
+    /// backfill step queues.
+    pub search_indexer_batch_size: i64,
 
     /// Allow NIP-OA owner attestation for relay membership.
     ///
@@ -1212,13 +1222,19 @@ impl Config {
             aws_region,
         )
         .map_err(ConfigError::InvalidValue)?;
+        let opensearch = buzz_search::opensearch::OpenSearchConfig::with_index_settings(
+            opensearch,
+            optional_utf8_env("BUZZ_OPENSEARCH_INDEX_SHARDS")?,
+            optional_utf8_env("BUZZ_OPENSEARCH_INDEX_REPLICAS")?,
+            optional_utf8_env("BUZZ_OPENSEARCH_INDEX_REFRESH_INTERVAL")?,
+        )
+        .map_err(ConfigError::InvalidValue)?;
         let search_indexer_workers =
             parse_search_indexer_workers(optional_utf8_env("BUZZ_SEARCH_INDEXER_WORKERS")?)
                 .map_err(ConfigError::InvalidValue)?;
-        if opensearch.is_some() {
-            check_indexer_workers_fit_pool(search_indexer_workers, db_pool_size)
+        let search_indexer_batch_size =
+            parse_search_indexer_batch_size(optional_utf8_env("BUZZ_SEARCH_INDEXER_BATCH_SIZE")?)
                 .map_err(ConfigError::InvalidValue)?;
-        }
         if !operator_listener_delivery_urls.is_empty() && relay_operator_api_origin.is_none() {
             error!(
                 "BUZZ_OPERATOR_LISTENERS is set but RELAY_OPERATOR_API_ORIGIN is not — operator-listener registration requests will reject every request until RELAY_OPERATOR_API_ORIGIN is set"
@@ -1782,6 +1798,7 @@ impl Config {
             storage_usage_delivery_url,
             opensearch,
             search_indexer_workers,
+            search_indexer_batch_size,
             allow_nip_oa_auth,
             klipy,
             media,
@@ -1891,19 +1908,6 @@ fn parse_search_indexer_workers(value: Option<String>) -> Result<usize, String> 
         .ok_or_else(|| "BUZZ_SEARCH_INDEXER_WORKERS must be a whole number from 1 to 32".into())
 }
 
-/// Each indexer worker holds a database connection for the length of a bulk
-/// request, so more workers than half the pool can leave the relay's own
-/// requests waiting for a connection whenever the cluster is slow.
-fn check_indexer_workers_fit_pool(workers: usize, pool_size: u32) -> Result<(), String> {
-    if workers.saturating_mul(2) <= pool_size as usize {
-        return Ok(());
-    }
-    Err(format!(
-        "BUZZ_SEARCH_INDEXER_WORKERS ({workers}) must be at most half of BUZZ_DB_POOL_SIZE \
-         ({pool_size}): each worker holds a database connection while it writes to OpenSearch"
-    ))
-}
-
 /// Parse the OpenSearch settings via `buzz_search`, adding the relay's
 /// `BUZZ_OPENSEARCH_PREVIEW` opt-in gate.
 fn parse_opensearch_config(
@@ -1917,6 +1921,26 @@ fn parse_opensearch_config(
         return Err("BUZZ_OPENSEARCH_URL needs BUZZ_OPENSEARCH_PREVIEW=true: OpenSearch indexing is still in preview (see known gaps for late writes and Postgres failover)".into());
     }
     Ok(config)
+}
+
+/// Parse the search indexer batch size: a whole number from 1 to
+/// [`buzz_search::indexer::MAX_BATCH_SIZE`], default
+/// [`buzz_search::indexer::DEFAULT_BATCH_SIZE`].
+fn parse_search_indexer_batch_size(value: Option<String>) -> Result<i64, String> {
+    let Some(value) = value.filter(|value| !value.trim().is_empty()) else {
+        return Ok(buzz_search::indexer::DEFAULT_BATCH_SIZE);
+    };
+    value
+        .trim()
+        .parse::<i64>()
+        .ok()
+        .filter(|rows| (1..=buzz_search::indexer::MAX_BATCH_SIZE).contains(rows))
+        .ok_or_else(|| {
+            format!(
+                "BUZZ_SEARCH_INDEXER_BATCH_SIZE must be a whole number from 1 to {}",
+                buzz_search::indexer::MAX_BATCH_SIZE
+            )
+        })
 }
 
 #[cfg(test)]
@@ -1967,8 +1991,6 @@ mod tests {
                 "{invalid}"
             );
         }
-        assert!(check_indexer_workers_fit_pool(8, 16).is_ok());
-        assert!(check_indexer_workers_fit_pool(8, 15).is_err());
     }
 
     #[test]
@@ -2102,6 +2124,134 @@ mod tests {
                 "{why}"
             );
         }
+    }
+
+    #[test]
+    fn search_indexer_batch_size_defaults_to_2000_and_is_bounded() {
+        let some = |value: &str| Some(value.to_string());
+        assert_eq!(parse_search_indexer_batch_size(None), Ok(2000));
+        assert_eq!(parse_search_indexer_batch_size(some(" ")), Ok(2000));
+        assert_eq!(parse_search_indexer_batch_size(some("500")), Ok(500));
+        assert_eq!(
+            parse_search_indexer_batch_size(some("10000")),
+            Ok(buzz_search::indexer::MAX_BATCH_SIZE)
+        );
+        for invalid in ["0", "10001", "-1", "big"] {
+            assert!(
+                parse_search_indexer_batch_size(some(invalid)).is_err(),
+                "{invalid}"
+            );
+        }
+    }
+
+    #[test]
+    fn opensearch_index_settings_keep_the_preview_guard() {
+        let _guards = env_guards();
+        let vars = [
+            "BUZZ_OPENSEARCH_URL",
+            "BUZZ_OPENSEARCH_PREVIEW",
+            "BUZZ_OPENSEARCH_USERNAME",
+            "BUZZ_OPENSEARCH_PASSWORD",
+            "BUZZ_OPENSEARCH_AWS_SIGV4_SERVICE",
+            "BUZZ_OPENSEARCH_AWS_REGION",
+            "BUZZ_OPENSEARCH_INDEX_SHARDS",
+            "BUZZ_OPENSEARCH_INDEX_REPLICAS",
+            "BUZZ_OPENSEARCH_INDEX_REFRESH_INTERVAL",
+            "BUZZ_DB_POOL_SIZE",
+            "BUZZ_SEARCH_INDEXER_WORKERS",
+            "BUZZ_SEARCH_INDEXER_BATCH_SIZE",
+        ];
+        let saved: Vec<(&str, Option<std::ffi::OsString>)> = vars
+            .iter()
+            .map(|&name| (name, std::env::var_os(name)))
+            .collect();
+        for &name in &vars {
+            std::env::remove_var(name);
+        }
+
+        let unset = Config::from_env();
+        std::env::set_var("BUZZ_OPENSEARCH_URL", "http://localhost:9200");
+        let missing_preview = Config::from_env();
+        std::env::set_var("BUZZ_OPENSEARCH_PREVIEW", "true");
+        let with_url = Config::from_env();
+        // The indexer has a pool of its own, so its workers need no share of
+        // the serving pool.
+        std::env::set_var("BUZZ_DB_POOL_SIZE", "4");
+        std::env::set_var("BUZZ_SEARCH_INDEXER_WORKERS", "32");
+        std::env::set_var("BUZZ_SEARCH_INDEXER_BATCH_SIZE", "1000");
+        let many_workers = Config::from_env();
+        std::env::set_var("BUZZ_OPENSEARCH_INDEX_SHARDS", "3");
+        std::env::set_var("BUZZ_OPENSEARCH_INDEX_REPLICAS", "1");
+        std::env::set_var("BUZZ_OPENSEARCH_INDEX_REFRESH_INTERVAL", "5s");
+        let with_index_settings = Config::from_env();
+        std::env::set_var("BUZZ_OPENSEARCH_INDEX_SHARDS", "0");
+        let zero_shards = Config::from_env();
+        // Serverless manages shards and replicas itself; the check sees the
+        // signing service because signing is read first.
+        std::env::set_var("BUZZ_OPENSEARCH_INDEX_SHARDS", "3");
+        std::env::set_var("BUZZ_OPENSEARCH_AWS_SIGV4_SERVICE", "aoss");
+        std::env::set_var("BUZZ_OPENSEARCH_AWS_REGION", "us-east-1");
+        let serverless_shards = Config::from_env();
+        std::env::remove_var("BUZZ_OPENSEARCH_INDEX_SHARDS");
+        std::env::remove_var("BUZZ_OPENSEARCH_INDEX_REPLICAS");
+        let serverless = Config::from_env();
+        std::env::set_var("BUZZ_OPENSEARCH_INDEX_REFRESH_INTERVAL", "-1");
+        let refresh_off = Config::from_env();
+
+        for (name, value) in saved {
+            match value {
+                Some(value) => std::env::set_var(name, value),
+                None => std::env::remove_var(name),
+            }
+        }
+
+        assert!(unset.expect("config without URL").opensearch.is_none());
+        assert!(missing_preview.is_err());
+        let opensearch = with_url
+            .expect("config with preview enabled")
+            .opensearch
+            .expect("opensearch enabled");
+        assert_eq!(opensearch.url, "http://localhost:9200/");
+        assert!(opensearch.basic_auth.is_none());
+        assert!(opensearch.aws_sigv4.is_none());
+        assert_eq!(
+            opensearch.index_settings,
+            buzz_search::opensearch::IndexSettings::default()
+        );
+        let index_settings = with_index_settings
+            .expect("config with index settings")
+            .opensearch
+            .expect("opensearch enabled")
+            .index_settings;
+        assert_eq!(
+            index_settings,
+            buzz_search::opensearch::IndexSettings {
+                shards: Some(3),
+                replicas: Some(1),
+                refresh_interval: "5s".into(),
+            }
+        );
+        assert!(zero_shards.is_err(), "zero shards is a startup error");
+        assert!(
+            serverless_shards.is_err(),
+            "shards with aoss signing is a startup error"
+        );
+        let serverless = serverless
+            .expect("aoss signing with a refresh interval alone")
+            .opensearch
+            .expect("opensearch enabled")
+            .index_settings;
+        assert_eq!(
+            (serverless.shards, serverless.replicas),
+            (None, None),
+            "Serverless takes no counts"
+        );
+        assert_eq!(serverless.refresh_interval, "5s");
+        assert!(refresh_off.is_err(), "refresh -1 is a startup error");
+        let many_workers = many_workers.expect("config with more workers than the serving pool");
+        assert_eq!(many_workers.search_indexer_workers, 32);
+        assert_eq!(many_workers.search_indexer_batch_size, 1000);
+        assert_eq!(many_workers.db_pool_size, 4);
     }
 
     #[test]

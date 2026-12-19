@@ -57,9 +57,9 @@ async fn connect_audit_pool(
 /// [`buzz_search::outbox_metrics::SAMPLE_INTERVAL`], starting at a random
 /// point in the first interval so a fleet restart does not sample in step.
 /// Only while `leading`: the relay holding the indexer lease samples for
-/// the fleet.
+/// the fleet, over the indexer's pool, so other relays never connect to it.
 async fn sample_search_outbox(
-    pool: sqlx::PgPool,
+    outbox: buzz_db::search_outbox::SearchOutboxStore,
     leading: std::sync::Arc<std::sync::atomic::AtomicBool>,
 ) {
     let interval = buzz_search::outbox_metrics::SAMPLE_INTERVAL;
@@ -71,7 +71,7 @@ async fn sample_search_outbox(
         if !leading.load(std::sync::atomic::Ordering::Relaxed) {
             continue;
         }
-        if let Err(error) = buzz_search::outbox_metrics::record(&pool).await {
+        if let Err(error) = buzz_search::outbox_metrics::record(&outbox).await {
             warn!(error_kind = %error.kind(), "search outbox sample failed");
         }
     }
@@ -761,10 +761,24 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
         opensearch = search_index.is_some(),
         "Search service ready"
     );
-    let search_indexer = search_index.map(|index| {
-        buzz_search::indexer::Indexer::new(db.clone(), index)
-            .with_workers(config.search_indexer_workers)
-    });
+    // The indexer's claim transactions stay open across each bulk request,
+    // so they get a writer pool of their own; it connects only on the relay
+    // that holds the indexer lease. It is sized from the startup worker
+    // count, which the indexer's flags can lower but never raise.
+    let search_indexer = match search_index {
+        Some(index) => {
+            let pool =
+                buzz_db::SearchIndexerPool::connect(&db_config, config.search_indexer_workers)
+                    .map_err(|e| anyhow::anyhow!("Search indexer DB URL is invalid: {e}"))?;
+            let indexer = buzz_search::indexer::Indexer::new(db.clone(), index)
+                .with_pool(&pool)
+                .with_batch_size(config.search_indexer_batch_size)
+                .with_flags(feature_flags.shared_evaluator());
+            Some((indexer, pool))
+        }
+        None => None,
+    };
+    let search_indexer_metrics_pool = search_indexer.as_ref().map(|(_, pool)| pool.clone());
 
     let workflow_config = buzz_workflow::WorkflowConfig {
         agent_mentions: config.workflow_agent_mentions,
@@ -1277,7 +1291,7 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
         );
     }
 
-    if let Some(indexer) = search_indexer {
+    if let Some((indexer, pool)) = search_indexer {
         let leading = indexer.leading();
         let cancel = CancellationToken::new();
         let stop = cancel.clone();
@@ -1290,7 +1304,7 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
             }),
             cancel,
         );
-        runtime_dependencies.spawn_reader(sample_search_outbox(state.db.pool().clone(), leading));
+        runtime_dependencies.spawn_reader(sample_search_outbox(pool.search_outbox_store(), leading));
         info!("search indexer started");
     }
 
@@ -1494,6 +1508,9 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
                                 .map(buzz_db::DbPoolStats::from_pool),
                             search: buzz_db::DbPoolStats::from_pool(&search_metrics_pool),
                             host_policy: pool_state.db.host_policy_pool_stats(),
+                            search_indexer: search_indexer_metrics_pool
+                                .as_ref()
+                                .map(buzz_db::SearchIndexerPool::pool_stats),
                         });
                         pool_state.db.refresh_pool_waiter_metrics();
 

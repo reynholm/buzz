@@ -19353,3 +19353,43 @@ Integrate the scoped transactional outbox while preserving fork community admiss
 New module: `true`.
 
 - Verify: `just migration-lint`
+
+## `crates/buzz-db/src/runtime/connection_observability.rs`
+
+Adapt independent OpenSearch indexing and runtime controls while preserving PostgreSQL defaults and fork guards.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-feature-flags/README.md`
+
+Adapt independent OpenSearch indexing and runtime controls while preserving PostgreSQL defaults and fork guards.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-feature-flags`
+
+## `crates/buzz-feature-flags/src/launchdarkly.rs`
+
+Adapt independent OpenSearch indexing and runtime controls while preserving PostgreSQL defaults and fork guards.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-feature-flags`
+
+## `crates/buzz-feature-flags/src/lib.rs`
+
+Adapt independent OpenSearch indexing and runtime controls while preserving PostgreSQL defaults and fork guards.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-feature-flags`
+
+## `crates/buzz-search/src/indexer/visibility.rs`
+
+Adapt independent OpenSearch indexing and runtime controls while preserving PostgreSQL defaults and fork guards.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-search`

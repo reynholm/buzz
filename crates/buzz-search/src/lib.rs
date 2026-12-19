@@ -50,9 +50,10 @@ pub mod query;
 /// Which physical index searches read.
 pub mod target;
 
-pub use backend::{BackendSetting, SEARCH_BACKEND_FLAG};
+pub use backend::{BackendSetting, SEARCH_BACKEND_FLAG, SHADOW_SAMPLE_PERCENT_FLAG};
 pub use buzz_core::CommunityId;
 pub use error::SearchError;
+pub use indexer::{BACKFILL_ENABLED_FLAG, INDEXER_ENABLED_FLAG, INDEXER_WORKERS_FLAG};
 pub use query::{
     search, search_profile_names, AuthorFilter, AuthorKind, ChannelScope, ScoreParts, ScoredHit,
     ScoredResult, SearchHit, SearchMode, SearchQuery, SearchResult, SearchSort,
@@ -111,7 +112,8 @@ impl SearchService {
 
     /// Build a search service that chooses Postgres, shadow or OpenSearch
     /// for the whole relay from [`SEARCH_BACKEND_FLAG`] in `flags`, read on every
-    /// search; see [`backend`].
+    /// search, sampling shadow searches by [`SHADOW_SAMPLE_PERCENT_FLAG`]; see
+    /// [`backend`].
     pub fn with_opensearch_switch(
         pool: PgPool,
         index: opensearch::SearchIndex,

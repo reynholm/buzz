@@ -26834,6 +26834,56 @@
       "verification_commands": [
         "just migration-lint"
       ]
+    },
+    {
+      "path": "crates/buzz-db/src/runtime/connection_observability.rs",
+      "responsibility": "Adapt independent OpenSearch indexing and runtime controls while preserving PostgreSQL defaults and fork guards.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-feature-flags/README.md",
+      "responsibility": "Adapt independent OpenSearch indexing and runtime controls while preserving PostgreSQL defaults and fork guards.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-feature-flags"
+      ]
+    },
+    {
+      "path": "crates/buzz-feature-flags/src/launchdarkly.rs",
+      "responsibility": "Adapt independent OpenSearch indexing and runtime controls while preserving PostgreSQL defaults and fork guards.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-feature-flags"
+      ]
+    },
+    {
+      "path": "crates/buzz-feature-flags/src/lib.rs",
+      "responsibility": "Adapt independent OpenSearch indexing and runtime controls while preserving PostgreSQL defaults and fork guards.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-feature-flags"
+      ]
+    },
+    {
+      "path": "crates/buzz-search/src/indexer/visibility.rs",
+      "responsibility": "Adapt independent OpenSearch indexing and runtime controls while preserving PostgreSQL defaults and fork guards.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-search"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

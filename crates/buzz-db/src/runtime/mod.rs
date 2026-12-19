@@ -644,16 +644,20 @@ pub enum DbPoolRole {
     Search,
     /// Dedicated pool for host-policy leases.
     HostPolicy,
+    /// Optional writer pool the OpenSearch indexer uses while it holds the
+    /// indexer lease (see [`crate::SearchIndexerPool`]).
+    SearchIndexer,
 }
 
 impl DbPoolRole {
     /// Every physical pool role, in stable metrics-contract order.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Writer,
         Self::Reader,
         Self::Audit,
         Self::Search,
         Self::HostPolicy,
+        Self::SearchIndexer,
     ];
 
     /// Stable low-cardinality metrics label for this role.
@@ -664,6 +668,7 @@ impl DbPoolRole {
             Self::Audit => "audit",
             Self::Search => "search",
             Self::HostPolicy => "host_policy",
+            Self::SearchIndexer => "search_indexer",
         }
     }
 }
@@ -766,8 +771,10 @@ pub struct DbConfig {
     pub default_transaction_read_only: bool,
     /// `pool_role` label for metrics of the pool [`Db::connect_writer_pool`]
     /// builds from this config. Defaults to [`DbPoolRole::Writer`]; the
-    /// relay's audit pool sets [`DbPoolRole::Audit`] so its connection
-    /// retirements do not count as the serving writer's.
+    /// relay's audit and search indexer pools set [`DbPoolRole::Audit`] and
+    /// [`DbPoolRole::SearchIndexer`] so their connection retirements do not
+    /// count as the serving writer's. Connection setup is counted under
+    /// `connection_observability::setup_role` of it.
     pub writer_pool_role: DbPoolRole,
 }
 
@@ -920,7 +927,8 @@ impl Db {
     /// isolation assertion must remain in this single closure. Registering a
     /// second hook replaces the first and silently disarms the floor trigger.
     /// Additional writer pools, including the relay audit pool, must use this
-    /// constructor so they inherit the timeout, floor-guard, and isolation
+    /// constructor (or [`Db::connect_lazy_writer_pool`], as the search
+    /// indexer pool does) so they inherit the timeout, floor-guard, and isolation
     /// policy installed by [`Db::new`].
     ///
     /// The replica probe uses a dedicated single-connection pool so serving
@@ -930,7 +938,41 @@ impl Db {
     /// short timeouts to fail promptly under load.
     pub async fn connect_writer_pool(config: &DbConfig) -> Result<PgPool> {
         use connection_observability::{
-            classify_pool_outcome, record_milestone, DbConnectionStep, DbConnectionStepAttempt,
+            classify_pool_outcome, DbConnectionStep, DbConnectionStepAttempt,
+        };
+
+        let options = Self::writer_pool_options(config);
+        let pool_attempt =
+            DbConnectionStepAttempt::start(DbPoolRole::Writer, DbConnectionStep::WriterPool);
+        match options.connect(&config.database_url).await {
+            Ok(pool) => {
+                pool_attempt.succeed();
+                Ok(pool)
+            }
+            Err(error) => {
+                let outcome = classify_pool_outcome(&error);
+                if outcome == connection_observability::DbConnectionOutcome::TimedOut {
+                    pool_attempt.time_out();
+                } else {
+                    pool_attempt.fail();
+                }
+                Err(error.into())
+            }
+        }
+    }
+
+    /// [`Db::connect_writer_pool`] without dialing: the pool opens its first
+    /// connection on its first acquire. With `min_connections` 0, a pool
+    /// that is never used never connects.
+    pub(crate) fn connect_lazy_writer_pool(config: &DbConfig) -> Result<PgPool> {
+        Ok(Self::writer_pool_options(config).connect_lazy(&config.database_url)?)
+    }
+
+    /// The writer pool options shared by [`Db::connect_writer_pool`] and
+    /// [`Db::connect_lazy_writer_pool`], with their single session hook.
+    fn writer_pool_options(config: &DbConfig) -> PgPoolOptions {
+        use connection_observability::{
+            record_milestone, DbConnectionStep, DbConnectionStepAttempt,
         };
 
         let push_enabled = config.push_enabled;
@@ -949,7 +991,8 @@ impl Db {
         let default_transaction_read_only = config.default_transaction_read_only;
         let lifetime = config.connection_lifetime();
         let pool_role = config.writer_pool_role;
-        let options = PgPoolOptions::new()
+        let setup_role = connection_observability::setup_role(pool_role);
+        PgPoolOptions::new()
             .max_connections(config.max_connections)
             .min_connections(config.min_connections)
             .acquire_timeout(Duration::from_secs(config.acquire_timeout_secs))
@@ -964,11 +1007,11 @@ impl Db {
                     // SQLx 0.9 exposes no callback immediately before each raw
                     // physical dial. Entering `after_connect` is the truthful
                     // point at which DNS/network/TLS/authentication succeeded.
-                    record_milestone(DbPoolRole::Writer, DbConnectionStep::PhysicalConnect);
+                    record_milestone(setup_role, DbConnectionStep::PhysicalConnect);
 
                     // `SET` cannot take bind parameters; `set_config` can.
                     let floor = DbConnectionStepAttempt::start(
-                        DbPoolRole::Writer,
+                        setup_role,
                         DbConnectionStep::CreatedAtFloor,
                     );
                     if let Err(error) =
@@ -992,7 +1035,7 @@ impl Db {
                     // reset lock and statement timeouts before their intentional
                     // long wait (see `with_exclusive_schema_destruction_lock`).
                     let timeouts = DbConnectionStepAttempt::start(
-                        DbPoolRole::Writer,
+                        setup_role,
                         DbConnectionStep::SessionTimeouts,
                     );
                     if let Err(error) = sqlx::query(
@@ -1023,7 +1066,7 @@ impl Db {
                     timeouts.succeed();
 
                     let isolation_step = DbConnectionStepAttempt::start(
-                        DbPoolRole::Writer,
+                        setup_role,
                         DbConnectionStep::Isolation,
                     );
                     let isolation: String = match sqlx::query_scalar("SHOW transaction_isolation")
@@ -1046,28 +1089,10 @@ impl Db {
                         ));
                     }
                     isolation_step.succeed();
-                    record_milestone(DbPoolRole::Writer, DbConnectionStep::Ready);
+                    record_milestone(setup_role, DbConnectionStep::Ready);
                     Ok(())
                 })
-            });
-
-        let pool_attempt =
-            DbConnectionStepAttempt::start(DbPoolRole::Writer, DbConnectionStep::WriterPool);
-        match options.connect(&config.database_url).await {
-            Ok(pool) => {
-                pool_attempt.succeed();
-                Ok(pool)
-            }
-            Err(error) => {
-                let outcome = classify_pool_outcome(&error);
-                if outcome == connection_observability::DbConnectionOutcome::TimedOut {
-                    pool_attempt.time_out();
-                } else {
-                    pool_attempt.fail();
-                }
-                Err(error.into())
-            }
-        }
+            })
     }
 
     /// Reader acquire timeout — deliberately far below the writer's
@@ -2326,7 +2351,14 @@ mod pool_role_tests {
     fn database_pool_role_vocabulary_is_exact() {
         assert_eq!(
             DbPoolRole::ALL.map(DbPoolRole::as_str),
-            ["writer", "reader", "audit", "search", "host_policy"]
+            [
+                "writer",
+                "reader",
+                "audit",
+                "search",
+                "host_policy",
+                "search_indexer"
+            ]
         );
     }
 
