@@ -170,3 +170,137 @@ fn persona_edit_rewrites_linked_instances_in_the_store() {
     assert_eq!(find(&tracking).parallelism, 32, "tracking instance");
     assert_eq!(find(&custom).parallelism, 4, "customised instance");
 }
+
+/// A seeded store: persona `one` at parallelism 10 with one instance that
+/// tracks it and one the user customised.
+struct Seeded {
+    _dir: tempfile::TempDir,
+    app: tauri::App<tauri::test::MockRuntime>,
+    store: std::path::PathBuf,
+    tracking: String,
+    custom: String,
+}
+
+fn seeded_store() -> Seeded {
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(dir.path());
+    let (mut raw, _) = records();
+    raw[0].share_across_devices = Some(true);
+    raw[0].definition_parallelism = Some(10);
+    raw[1].parallelism = 10;
+    let mut customised = raw[1].clone();
+    customised.pubkey = nostr::Keys::generate().public_key().to_hex();
+    customised.parallelism = 4;
+    raw.push(customised);
+    let base = crate::managed_agents::managed_agents_base_dir(app.handle()).unwrap();
+    write(&base, &raw);
+    Seeded {
+        store: base.join("managed-agents.json"),
+        tracking: raw[1].pubkey.clone(),
+        custom: raw[2].pubkey.clone(),
+        _dir: dir,
+        app,
+    }
+}
+
+fn save_parallelism_32(
+    seeded: &Seeded,
+    retain: impl FnOnce(
+        &tauri::AppHandle<tauri::test::MockRuntime>,
+        &AppState,
+        &AgentDefinition,
+    ) -> Result<(), String>,
+) -> Result<(), String> {
+    let state = seeded.app.state::<AppState>();
+    let input: UpdatePersonaRequest = serde_json::from_value(serde_json::json!({
+        "id": "one",
+        "displayName": "One",
+        "systemPrompt": "Test",
+        "namePool": [],
+        "behavior": { "parallelism": 32 },
+    }))
+    .unwrap();
+    update_persona_locked_with(
+        input,
+        seeded.app.handle(),
+        &state,
+        retain,
+        |_, _| Ok(context(EvidenceReadiness::Ready)),
+        |_| Ok(Some(nostr::Keys::generate())),
+        |_, _, _| {},
+        || {},
+        |_| Ok(()),
+    )
+    .map(|_| ())
+}
+
+/// The persona definition's parallelism and each instance's, as stored.
+fn stored_parallelism(seeded: &Seeded) -> (Option<u32>, u32, u32) {
+    let after =
+        crate::managed_agents::persona_device_view::read_policy_records(&seeded.store).unwrap();
+    let find = |pubkey: &str| after.iter().find(|r| r.pubkey == pubkey).unwrap();
+    let definition = after
+        .iter()
+        .find(|r| r.pubkey.is_empty() && r.slug.as_deref() == Some("one"))
+        .unwrap();
+    (
+        definition.to_definition_view().unwrap().parallelism,
+        find(&seeded.tracking).parallelism,
+        find(&seeded.custom).parallelism,
+    )
+}
+
+/// A failure after the save must not leave the definition at 32 with the
+/// instances still at 10: the next save would see the definition already at 32
+/// and skip the propagation for good.
+#[test]
+fn failure_after_the_save_does_not_split_definition_and_instances() {
+    let seeded = seeded_store();
+
+    let failed = save_parallelism_32(&seeded, |_, _, _| Err("retain failed".into()));
+
+    assert_eq!(failed.unwrap_err(), "retain failed");
+    assert_eq!(
+        stored_parallelism(&seeded),
+        (Some(32), 32, 4),
+        "definition and tracking instance move together; customised one stays"
+    );
+    save_parallelism_32(&seeded, |_, _, _| Ok(())).unwrap();
+    assert_eq!(
+        stored_parallelism(&seeded),
+        (Some(32), 32, 4),
+        "retry is stable"
+    );
+}
+
+/// A failed write leaves the old snapshot whole, and the retry propagates.
+#[cfg(unix)]
+#[test]
+fn failed_write_keeps_the_old_snapshot_and_the_retry_propagates() {
+    use std::os::unix::fs::PermissionsExt;
+    let seeded = seeded_store();
+    let directory = seeded.store.parent().unwrap().to_path_buf();
+    let writable = std::fs::metadata(&directory).unwrap().permissions();
+    std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o500)).unwrap();
+    // Root ignores directory permissions, so the injection would not bite.
+    let injected = std::fs::File::create(directory.join(".probe")).is_err();
+
+    let failed = save_parallelism_32(&seeded, |_, _, _| Ok(()));
+    std::fs::set_permissions(&directory, writable).unwrap();
+    if !injected {
+        return;
+    }
+
+    assert!(failed.is_err(), "the store write must fail");
+    assert_eq!(
+        stored_parallelism(&seeded),
+        (Some(10), 10, 4),
+        "neither definition nor instances changed"
+    );
+    save_parallelism_32(&seeded, |_, _, _| Ok(())).unwrap();
+    assert_eq!(
+        stored_parallelism(&seeded),
+        (Some(32), 32, 4),
+        "the retry propagates"
+    );
+}

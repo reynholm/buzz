@@ -415,6 +415,20 @@ pub(crate) fn save_restore_records_with<R: tauri::Runtime>(
     persist: impl FnOnce(&mut [ManagedAgentRecord]),
 ) -> Result<(), String> {
     let mut raw = load_agent_store(app)?;
+    apply_restore_updates(&mut raw, records, key_targets, persist);
+    let bytes = serde_json::to_vec_pretty(&raw)
+        .map_err(|e| format!("failed to serialize restore store: {e}"))?;
+    atomic_write_json_restricted(&managed_agents_store_path(app)?, &bytes)
+}
+
+/// Overwrite the stored instance rows matching `records` by pubkey. Rows with
+/// no match, and every inline secret outside `key_targets`, stay as they are.
+fn apply_restore_updates(
+    raw: &mut [ManagedAgentRecord],
+    records: &[ManagedAgentRecord],
+    key_targets: &std::collections::HashSet<String>,
+    persist: impl FnOnce(&mut [ManagedAgentRecord]),
+) {
     let mut keyed_updates: Vec<_> = records
         .iter()
         .filter(|r| key_targets.contains(&r.pubkey))
@@ -433,9 +447,29 @@ pub(crate) fn save_restore_records_with<R: tauri::Runtime>(
             .map(|r| r.private_key_nsec.clone())
             .unwrap_or(inline);
     }
-    let bytes = serde_json::to_vec_pretty(&raw)
-        .map_err(|e| format!("failed to serialize restore store: {e}"))?;
-    atomic_write_json_restricted(&managed_agents_store_path(app)?, &bytes)
+}
+
+/// Replace the definitions and apply instance updates in one atomic store
+/// write, so a definition edit and the instance values propagated from it
+/// reach disk together or not at all. Instance rows are updated as in
+/// [`save_restore_records_with`] (no key targets): unmatched rows and inline
+/// secrets are untouched.
+pub(crate) fn save_definitions_with_instance_updates<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+    definitions: &[ManagedAgentRecord],
+    instance_updates: &[ManagedAgentRecord],
+) -> Result<(), String> {
+    let mut instances = load_agent_store(app)?;
+    instances.retain(|record| !record.pubkey.is_empty());
+    apply_restore_updates(
+        &mut instances,
+        instance_updates,
+        &std::collections::HashSet::new(),
+        |_| {},
+    );
+    let mut definitions = definitions.to_vec();
+    definitions.retain(|record| record.pubkey.is_empty());
+    write_agent_store(app, definitions, instances)
 }
 
 /// Save the key-less agent *definitions*, preserving the keyed instances —

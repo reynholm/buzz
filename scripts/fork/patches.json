@@ -2956,11 +2956,12 @@
     },
     {
       "path": "desktop/src-tauri/src/commands/personas/update.rs",
-      "responsibility": "Task7: Allow definition edit while skipping unauthorized linked instance rename, key resolution, head and profile publication. Propagate a persona parallelism edit to linked instances that still track the definition value, so the value takes effect on the next restart. An updated instance's own copy of the definition value follows, so its portable export matches what it runs.",
+      "responsibility": "Task7: Allow definition edit while skipping unauthorized linked instance rename, key resolution, head and profile publication. Propagate a persona parallelism edit to linked instances that still track the definition value, so the value takes effect on the next restart. An updated instance's own copy of the definition value follows, so its portable export matches what it runs. The definition and the propagated instance values are persisted in one store write, so a failed save never leaves the definition ahead of its instances.",
       "is_new": false,
       "required_symbols": [
         "fn propagate_persona_parallelism(",
-        "record.definition_parallelism = Some(new_value);"
+        "record.definition_parallelism = Some(new_value);",
+        "save_personas_with_instances(app, &personas, records)"
       ],
       "invocation_seams": [
         {

@@ -1748,12 +1748,13 @@ New module: `false`.
 
 ## `desktop/src-tauri/src/commands/personas/update.rs`
 
-Task7: Allow definition edit while skipping unauthorized linked instance rename, key resolution, head and profile publication. Propagate a persona parallelism edit to linked instances that still track the definition value, so the value takes effect on the next restart. An updated instance's own copy of the definition value follows, so its portable export matches what it runs.
+Task7: Allow definition edit while skipping unauthorized linked instance rename, key resolution, head and profile publication. Propagate a persona parallelism edit to linked instances that still track the definition value, so the value takes effect on the next restart. An updated instance's own copy of the definition value follows, so its portable export matches what it runs. The definition and the propagated instance values are persisted in one store write, so a failed save never leaves the definition ahead of its instances.
 
 New module: `false`.
 
 - Required symbol: `fn propagate_persona_parallelism(`
 - Required symbol: `record.definition_parallelism = Some(new_value);`
+- Required symbol: `save_personas_with_instances(app, &personas, records)`
 - Invocation: `desktop/src-tauri/src/commands/personas/update.rs` → `authorize_instance_authority`; exact call `crate::managed_agents::device_authority::authorize_instance_authority(
                                 record,`; behavior test `remote_definition_rename_does_not_publish_copied_instance`; verify `cargo test --manifest-path desktop/src-tauri/Cargo.toml --lib remote_definition_rename_does_not_publish_copied_instance`
 - Invocation: `desktop/src-tauri/src/commands/personas/update.rs` → `propagate_persona_parallelism`; exact call `let updated = propagate_persona_parallelism(`; behavior test `persona_edit_rewrites_linked_instances_in_the_store`; verify `cargo test --manifest-path desktop/src-tauri/Cargo.toml --lib persona_edit_rewrites_linked_instances_in_the_store`

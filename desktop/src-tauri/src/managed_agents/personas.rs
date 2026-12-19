@@ -2,7 +2,10 @@ use std::fs;
 
 use tauri::AppHandle;
 
-use crate::{managed_agents::AgentDefinition, util::now_iso};
+use crate::{
+    managed_agents::{AgentDefinition, ManagedAgentRecord},
+    util::now_iso,
+};
 
 struct BuiltInPersona {
     id: &'static str,
@@ -417,6 +420,27 @@ pub fn save_personas<R: tauri::Runtime>(
         .map(|persona| persona.into_agent_record())
         .collect();
     crate::managed_agents::storage::save_agent_definitions(app, &definitions)
+}
+
+/// [`save_personas`] plus updates to linked instance rows, persisted in a
+/// single store write so a persona edit never lands without the instance
+/// values propagated from it (or the reverse).
+pub fn save_personas_with_instances<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+    records: &[AgentDefinition],
+    instance_updates: &[ManagedAgentRecord],
+) -> Result<(), String> {
+    let mut sorted = records.to_vec();
+    sort_personas(&mut sorted);
+    let definitions: Vec<_> = sorted
+        .into_iter()
+        .map(|persona| persona.into_agent_record())
+        .collect();
+    crate::managed_agents::storage::save_definitions_with_instance_updates(
+        app,
+        &definitions,
+        instance_updates,
+    )
 }
 
 #[cfg(test)]
