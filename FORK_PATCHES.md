@@ -19849,3 +19849,11 @@ Persist and discover mentionable group handles while preserving artifact access 
 New module: `true`.
 
 - Verify: `just migration-lint`
+
+## `crates/buzz-cli/src/commands/messages/group_mentions.rs`
+
+Add explicit CLI group mentions without replacing the existing people resolver or managed delivery path
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-cli`

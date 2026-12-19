@@ -27454,6 +27454,16 @@
       "verification_commands": [
         "just migration-lint"
       ]
+    },
+    {
+      "path": "crates/buzz-cli/src/commands/messages/group_mentions.rs",
+      "responsibility": "Add explicit CLI group mentions without replacing the existing people resolver or managed delivery path",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-cli"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

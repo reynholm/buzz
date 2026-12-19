@@ -1,4 +1,5 @@
 mod edit;
+mod group_mentions;
 
 use buzz_sdk::{DeleteMessageOptions, DiffMeta, ThreadRef, VoteDirection};
 use nostr::PublicKey;
@@ -627,6 +628,8 @@ pub struct SendMessageParams {
     pub broadcast: bool,
     pub files: Vec<String>,
     pub mentions: Vec<String>,
+    /// Handles of mentionable groups to mention with `g` tags.
+    pub mention_groups: Vec<String>,
     pub from_thread: Option<String>,
 }
 
@@ -672,6 +675,14 @@ fn sent_from_thread_tag_for_root(
 pub async fn cmd_send_message(client: &BuzzClient, p: SendMessageParams) -> Result<(), CliError> {
     let event = prepare_message(client, p, None).await?;
     let emitted_mentions = event_mention_pubkeys(&event);
+    let group_ids: Vec<String> = event
+        .tags
+        .iter()
+        .filter_map(|tag| match tag.as_slice() {
+            [kind, id] if kind == "g" => Some(id.clone()),
+            _ => None,
+        })
+        .collect();
     let resp = client.submit_event(event).await?;
     let mut output: serde_json::Value = serde_json::from_str(&normalize_write_response(&resp))
         .unwrap_or_else(|_| serde_json::json!({ "response": resp }));
@@ -680,6 +691,9 @@ pub async fn cmd_send_message(client: &BuzzClient, p: SendMessageParams) -> Resu
             "mention_pubkeys".into(),
             serde_json::json!(emitted_mentions),
         );
+        if !group_ids.is_empty() {
+            object.insert("mention_group_ids".into(), serde_json::json!(group_ids));
+        }
     }
     println!("{output}");
     Ok(())
@@ -708,21 +722,41 @@ pub(super) async fn prepare_message(
             "--from-thread only applies to kind 9 messages".into(),
         ));
     }
+    if let Some(k) = p.kind.filter(|k| !matches!(k, 9 | 45001 | 45003)) {
+        return Err(CliError::Usage(format!(
+            "--kind {k} is not supported (use 9, 45001, or 45003)"
+        )));
+    }
+    let explicit_mentions = normalize_explicit_mentions(&p.mentions)?;
+    let groups = if p.mention_groups.is_empty() {
+        Vec::new()
+    } else {
+        crate::commands::groups::resolve_mention_groups(client, &p.mention_groups).await?
+    };
+    p.content = group_mentions::with_group_handles(&p.content, &groups)?;
+    validate_content_size(&p.content)?;
+    let group_tags = group_mentions::group_mention_tags(&groups)?;
+    // People mentions are read from the text without its group mentions.
+    let people_content = group_mentions::without_group_mentions(&p.content, &groups);
     let sent_from_thread_tag = match p.from_thread.as_deref() {
         Some(root) => Some(resolve_sent_from_thread_tag(client, channel_uuid, root).await?),
         None => None,
     };
 
-    let explicit_mentions = normalize_explicit_mentions(&p.mentions)?;
-    let stripped = strip_code_regions(&p.content);
+    let stripped = strip_code_regions(&people_content);
     let uri_pubkeys = extract_nostr_uris(&stripped);
     // Supplying any identity explicitly authorizes unresolved or ambiguous @Name text
     // as presentation-only, matching Desktop's separate visible-label and p-tag model.
     // Uniquely resolvable member names still add their own p-tags; callers must supply
     // every intended identity whose visible label cannot be resolved uniquely.
     let has_explicit_mentions = !explicit_mentions.is_empty() || !uri_pubkeys.is_empty();
-    let (member_pubkeys, auto_resolved) =
-        resolve_content_mentions(client, &p.channel_id, &p.content, has_explicit_mentions).await?;
+    let (member_pubkeys, auto_resolved) = resolve_content_mentions(
+        client,
+        &p.channel_id,
+        &people_content,
+        has_explicit_mentions,
+    )
+    .await?;
     let mention_pubkeys = merge_message_mentions(&explicit_mentions, &uri_pubkeys, &auto_resolved)?;
 
     let missing = missing_members(&mention_pubkeys, &member_pubkeys);
@@ -813,6 +847,7 @@ pub(super) async fn prepare_message(
         }
     };
 
+    let builder = builder.tags(group_tags);
     let builder = if let Some(key) = delivery_key {
         builder.tag(
             nostr::Tag::parse(["buzz-delivery", key])
@@ -1012,6 +1047,7 @@ pub async fn dispatch(
             broadcast,
             files,
             mentions,
+            mention_groups,
             from_thread,
         } => {
             cmd_send_message(
@@ -1024,6 +1060,7 @@ pub async fn dispatch(
                     broadcast,
                     files,
                     mentions,
+                    mention_groups,
                     from_thread,
                 },
             )
@@ -1886,6 +1923,7 @@ mod tests {
             broadcast: false,
             files: vec![],
             mentions: vec![],
+            mention_groups: vec![],
             from_thread: None,
         }
     }
@@ -2261,5 +2299,301 @@ mod tests {
                 .any(|t| matches!(t[0].as_str(), Some("e" | "broadcast"))),
             "must be top-level: {tags:?}"
         );
+    }
+
+    type Published = StdArc<std::sync::Mutex<Vec<serde_json::Value>>>;
+
+    /// Fake relay for mention resolution: serves NIP-11 at `/`, answers
+    /// `/query` with the stored events of the filter's kind (and authors, at
+    /// most 128), keeps what `/events` publishes, and logs each NIP-11 read
+    /// and query filter.
+    async fn members_relay(
+        info: serde_json::Value,
+        events: Vec<serde_json::Value>,
+    ) -> (String, Published, Published) {
+        type S = StdArc<(
+            serde_json::Value,
+            Vec<serde_json::Value>,
+            Published,
+            Published,
+        )>;
+        let published = Published::default();
+        let requests = Published::default();
+        let app = AxumRouter::new()
+            .route(
+                "/",
+                axum::routing::get(|AxumState(s): AxumState<S>| async move {
+                    s.3.lock().unwrap().push(json!("GET /"));
+                    axum::Json(s.0.clone())
+                }),
+            )
+            .route(
+                "/info",
+                axum::routing::get(|AxumState(s): AxumState<S>| async move {
+                    s.3.lock().unwrap().push(json!("GET /info"));
+                    axum::Json(s.0.clone())
+                }),
+            )
+            .route(
+                "/query",
+                axum_post(|AxumState(s): AxumState<S>, body: AxumBytes| async move {
+                    let filters: Vec<serde_json::Value> = serde_json::from_slice(&body).unwrap();
+                    s.3.lock().unwrap().push(filters[0].clone());
+                    let kind = &filters[0]["kinds"][0];
+                    let authors = filters[0]["authors"].as_array();
+                    if authors.is_some_and(|a| a.len() > 128) {
+                        return Err(AxumStatusCode::BAD_REQUEST);
+                    }
+                    let found: Vec<&serde_json::Value> = s
+                        .1
+                        .iter()
+                        .filter(|e| {
+                            &e["kind"] == kind && authors.is_none_or(|a| a.contains(&e["pubkey"]))
+                        })
+                        .collect();
+                    Ok(axum::Json(json!(found)))
+                }),
+            )
+            .route(
+                "/events",
+                axum_post(|AxumState(s): AxumState<S>, body: AxumBytes| async move {
+                    s.2.lock()
+                        .unwrap()
+                        .push(serde_json::from_slice(&body).unwrap());
+                    axum::Json(json!({"event_id": "fake0000", "accepted": true}))
+                }),
+            )
+            .with_state(StdArc::new((
+                info,
+                events,
+                published.clone(),
+                requests.clone(),
+            )));
+        let listener = TokioTcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        (format!("http://{addr}"), published, requests)
+    }
+
+    /// `--mention-group` reaches the send path through parsing and dispatch.
+    /// Mutation: drop `mention_groups` from the `Send` dispatch arm → RED
+    /// (the send would go out with no group check).
+    #[tokio::test]
+    async fn mention_group_flag_reaches_send_through_dispatch() {
+        use clap::Parser;
+        let authority = Keys::generate();
+        let (url, published, _) = members_relay(advertising(&authority), vec![]).await;
+        let client = BuzzClient::new(
+            url,
+            crate::credentials::Credentials::from_keys(Keys::generate()),
+        )
+        .unwrap();
+        let cli = crate::Cli::try_parse_from([
+            "buzz",
+            "messages",
+            "send",
+            "--channel",
+            SEND_TEST_CHANNEL,
+            "--content",
+            "hi",
+            "--mention-group",
+            "design",
+        ])
+        .unwrap();
+        let crate::Cmd::Messages(cmd) = cli.command else {
+            panic!("not a messages command");
+        };
+        let error = super::dispatch(cmd, &client, &crate::OutputFormat::Json)
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("--mention-group"), "{error}");
+        assert!(published.lock().unwrap().is_empty());
+    }
+
+    /// `--mention-group` adds a `g` tag per group and `@handle` to the text
+    /// when it lacks one, reads people's mentions without the group's,
+    /// resolves handles among mentionable groups only, and refuses a handle
+    /// no current mentionable group has or several have, and a relay
+    /// without `buzz-mentionable-groups`. Mutation: drop
+    /// the `g` tags, the text handle, the masking, or the extension check → RED.
+    #[tokio::test]
+    async fn send_mentions_groups_by_handle() {
+        const DESIGN: &str = "0b5e7c1a-2f3d-4e5a-8b6c-7d8e9fa0b1c2";
+        let authority = Keys::generate();
+        let ada = Keys::generate();
+        let a = ada.public_key().to_hex();
+        let group = |id: &str, tags: &[&[&str]]| {
+            let mut all = vec![vec!["d", id], vec!["t", "group"]];
+            all.extend(tags.iter().map(|t| t.to_vec()));
+            signed(&authority, 39000, "", all)
+        };
+        let events = vec![
+            signed(
+                &authority,
+                39002,
+                "",
+                vec![vec!["d", SEND_TEST_CHANNEL], vec!["p", &a]],
+            ),
+            signed(&ada, 0, r#"{"name":"aquill"}"#, vec![]),
+            group(DESIGN, &[&["handle", "design"], &["mentionable"]]),
+            group(
+                "1c6f8d2b-3a4e-4f6b-9c7d-8e9fa0b1c2d3",
+                &[&["handle", "quiet"]],
+            ),
+            // An unedited old group whose name-derived handle repeats
+            // "design" does not make it ambiguous; two mentionable ones do.
+            group(
+                "3e8b0f4d-5c6a-4b8d-be9f-a0b1c2d3e4f5",
+                &[&["handle", "design"]],
+            ),
+            // A group from before handles has none until it is edited, so
+            // its name never resolves.
+            group(
+                "6b1e3c7a-8f9d-4eb0-a1c2-d3e4f5061728",
+                &[&["name", "legacy"], &["mentionable"]],
+            ),
+            group(
+                "4f9c1a5e-6d7b-4c9e-8fa0-b1c2d3e4f506",
+                &[&["handle", "twin"], &["mentionable"]],
+            ),
+            group(
+                "5a0d2b6f-7e8c-4daf-90b1-c2d3e4f50617",
+                &[&["handle", "twin"], &["mentionable"]],
+            ),
+            group(
+                "2d7a9e3c-4b5f-4a7c-ad8e-9fa0b1c2d3e4",
+                &[
+                    &["handle", "retired"],
+                    &["mentionable"],
+                    &["archived", "true"],
+                ],
+            ),
+        ];
+        let mut info = advertising(&authority);
+        info["supported_extensions"] = json!(["buzz-groups", "buzz-mentionable-groups"]);
+        let (url, published, requests) = members_relay(info, events.clone()).await;
+        let client = BuzzClient::new(
+            url,
+            crate::credentials::Credentials::from_keys(Keys::generate()),
+        )
+        .unwrap();
+        let send = |content: &str, groups: &[&str]| {
+            let mut params = send_params(content);
+            params.mention_groups = groups.iter().map(|g| g.to_string()).collect();
+            super::cmd_send_message(&client, params)
+        };
+        let tags = |event: &serde_json::Value, key: &str| -> Vec<String> {
+            event["tags"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|t| t[0] == key)
+                .map(|t| t[1].as_str().unwrap().to_string())
+                .collect()
+        };
+
+        send("@aquill see this", &["@Design"]).await.unwrap();
+        send("@design please look", &["design", "design"])
+            .await
+            .unwrap();
+        // An `@` right after the group mention is not a person mention.
+        send("@design@aquill hi", &["design"]).await.unwrap();
+        // Blanking the group keeps a list continuation's indentation, so the
+        // line is not read as code and the person is still tagged.
+        send("1. first\n   @design @aquill", &["design"])
+            .await
+            .unwrap();
+        // After a closed code block the handle goes on its own line.
+        send("```\ncode\n```", &["design"]).await.unwrap();
+        let sent = published.lock().unwrap().clone();
+        assert!(tags(&sent[2], "p").is_empty(), "{}", sent[2]);
+        assert_eq!(tags(&sent[3], "g"), vec![DESIGN]);
+        assert_eq!(tags(&sent[3], "p"), vec![a.clone()]);
+        assert_eq!(sent[4]["content"], "```\ncode\n```\n@design");
+        assert_eq!(tags(&sent[4], "g"), vec![DESIGN]);
+        let lookups: Vec<serde_json::Value> = requests
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|f| f["kinds"] == json!([39000]))
+            .cloned()
+            .collect();
+        assert!(!lookups.is_empty());
+        assert!(
+            lookups.iter().all(|f| f["consistency"] == "strong"),
+            "{lookups:?}"
+        );
+        assert_eq!(sent[0]["content"], "@aquill see this @design");
+        assert_eq!(tags(&sent[0], "g"), vec![DESIGN]);
+        assert_eq!(tags(&sent[0], "p"), vec![a.clone()]);
+        // `@design` is the group, not an unknown member, and no `p` tag.
+        assert_eq!(sent[1]["content"], "@design please look");
+        assert_eq!(tags(&sent[1], "g"), vec![DESIGN]);
+        assert!(tags(&sent[1], "p").is_empty());
+
+        for (handle, refusal) in [
+            ("quiet", "no mentionable group"),
+            ("retired", "no mentionable group"),
+            ("nobody", "no mentionable group"),
+            ("twin", "more than one"),
+            ("legacy", "no mentionable group"),
+            ("Not A Handle", "lowercase letters"),
+        ] {
+            let error = send("hi", &[handle]).await.unwrap_err();
+            assert!(error.to_string().contains(refusal), "{handle}: {error}");
+        }
+        // A person mention that would be refused is still refused.
+        let error = send("@nobody hi", &["design"]).await.unwrap_err();
+        assert!(matches!(error, CliError::Usage(_)), "{error:?}");
+        assert_eq!(published.lock().unwrap().len(), 5);
+
+        let (url, published, requests) = members_relay(advertising(&authority), events).await;
+        let client = BuzzClient::new(
+            url,
+            crate::credentials::Credentials::from_keys(Keys::generate()),
+        )
+        .unwrap();
+        let mut params = send_params("hi");
+        params.mention_groups = vec!["design".into()];
+        params.mentions = vec!["not-a-pubkey".into()];
+        let error = super::cmd_send_message(&client, params).await.unwrap_err();
+        assert!(error.to_string().contains("--mention"), "{error}");
+        assert!(
+            requests.lock().unwrap().is_empty(),
+            "no request before local checks"
+        );
+        let mut params = send_params("hi");
+        params.mention_groups = vec!["design".into()];
+        let error = super::cmd_send_message(&client, params).await.unwrap_err();
+        assert!(
+            error.to_string().contains("buzz-mentionable-groups"),
+            "{error}"
+        );
+        assert!(published.lock().unwrap().is_empty());
+        assert_eq!(
+            *requests.lock().unwrap(),
+            vec![json!("GET /info")],
+            "only the extension check, no query"
+        );
+    }
+
+    fn advertising(authority: &Keys) -> serde_json::Value {
+        json!({
+            "self": authority.public_key().to_hex(),
+            "federated_identity": {"public_profile": {"kind": 30382, "searchable": true}},
+        })
+    }
+
+    fn signed(keys: &Keys, kind: u16, content: &str, tags: Vec<Vec<&str>>) -> serde_json::Value {
+        let tags: Vec<nostr::Tag> = tags
+            .into_iter()
+            .map(|t| nostr::Tag::parse(t).unwrap())
+            .collect();
+        let event = nostr::EventBuilder::new(nostr::Kind::Custom(kind), content)
+            .tags(tags)
+            .custom_created_at(nostr::Timestamp::from(200))
+            .sign_with_keys(keys)
+            .unwrap();
+        serde_json::to_value(event).unwrap()
     }
 }
