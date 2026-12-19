@@ -19529,3 +19529,163 @@ Port owner-scoped agent frame delivery and prepare PostgreSQL storage for a late
 New module: `true`.
 
 - Verify: `just migration-lint`
+
+## `crates/buzz-db/src/store/activity/fill.rs`
+
+Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/activity/mod.rs`
+
+Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/activity/model.rs`
+
+Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/activity/postgres_tests.rs`
+
+Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/activity/read.rs`
+
+Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/activity/writer.rs`
+
+Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/legacy_channel_types_postgres_tests.rs`
+
+Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/personal_read/mod.rs`
+
+Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/personal_read/writes.rs`
+
+Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/activity_postgres_tests.rs`
+
+Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-relay/src/api/buzz_v1/postgres_tests.rs`
+
+Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `docs/buzz-v1-activity.md`
+
+Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `migrations/20261219015039_activity_cache.sql`
+
+Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `migrations/20261219015052_activity_mentions_index.sql`
+
+Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `schema/tables/public/channel_heads.sql`
+
+Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `schema/tables/public/event_mentions.sql`
+
+Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain
+
+New module: `false`.
+
+- Verify: `just migration-lint`
+
+## `schema/tables/public/personal_read_accounts.sql`
+
+Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain
+
+New module: `false`.
+
+- Verify: `just migration-lint`
+
+## `schema/tables/public/personal_read_frontiers.sql`
+
+Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain
+
+New module: `false`.
+
+- Verify: `just migration-lint`
+
+## `schema/tables/public/thread_heads.sql`
+
+Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `scripts/maintenance/backfill-activity.sql`
+
+Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain
+
+New module: `true`.
+
+- Verify: `just ci`

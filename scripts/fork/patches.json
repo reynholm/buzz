@@ -27054,6 +27054,206 @@
       "verification_commands": [
         "just migration-lint"
       ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/activity/fill.rs",
+      "responsibility": "Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/activity/mod.rs",
+      "responsibility": "Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/activity/model.rs",
+      "responsibility": "Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/activity/postgres_tests.rs",
+      "responsibility": "Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/activity/read.rs",
+      "responsibility": "Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/activity/writer.rs",
+      "responsibility": "Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/legacy_channel_types_postgres_tests.rs",
+      "responsibility": "Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/personal_read/mod.rs",
+      "responsibility": "Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/personal_read/writes.rs",
+      "responsibility": "Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/content_batches/activity_postgres_tests.rs",
+      "responsibility": "Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/api/buzz_v1/postgres_tests.rs",
+      "responsibility": "Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
+    },
+    {
+      "path": "docs/buzz-v1-activity.md",
+      "responsibility": "Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "migrations/20261219015039_activity_cache.sql",
+      "responsibility": "Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
+    },
+    {
+      "path": "migrations/20261219015052_activity_mentions_index.sql",
+      "responsibility": "Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
+    },
+    {
+      "path": "schema/tables/public/channel_heads.sql",
+      "responsibility": "Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
+    },
+    {
+      "path": "schema/tables/public/event_mentions.sql",
+      "responsibility": "Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
+    },
+    {
+      "path": "schema/tables/public/personal_read_accounts.sql",
+      "responsibility": "Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
+    },
+    {
+      "path": "schema/tables/public/personal_read_frontiers.sql",
+      "responsibility": "Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
+    },
+    {
+      "path": "schema/tables/public/thread_heads.sql",
+      "responsibility": "Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
+    },
+    {
+      "path": "scripts/maintenance/backfill-activity.sql",
+      "responsibility": "Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

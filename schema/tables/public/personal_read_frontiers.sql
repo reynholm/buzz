@@ -6,6 +6,15 @@ CREATE TABLE personal_read_frontiers (
     through_timestamp TIMESTAMPTZ NOT NULL,
     -- The message whose arrival is through_timestamp; NULL before 0058.
     through_message_id BYTEA CHECK (octet_length(through_message_id) = 32),
+    -- 'default' or 'muted'.
+    state TEXT NOT NULL DEFAULT 'default',
+    -- Manual unread; the next mark_through clears it.
+    marked_unread BOOLEAN NOT NULL DEFAULT false,
+    -- personal_read_accounts.seq at the actor's last write to this row.
+    seq BIGINT NOT NULL DEFAULT 0,
+    -- When the actor last posted here, was replied to or was tagged. A thread
+    -- in the default state goes quiet 30 days after it.
+    engaged_at TIMESTAMPTZ,
     PRIMARY KEY (community_id, actor, channel_id, root_id),
     FOREIGN KEY (community_id, actor)
         REFERENCES personal_read_accounts (community_id, actor) ON DELETE CASCADE,

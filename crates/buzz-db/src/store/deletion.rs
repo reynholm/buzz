@@ -105,6 +105,7 @@ pub const EXPECTED_SCOPED_TABLES: &[&str] = &[
     "artifact_heads",
     "artifact_revisions",
     "audit_log",
+    "channel_heads",
     "channel_members",
     "channels",
     "community_bans",
@@ -132,6 +133,7 @@ pub const EXPECTED_SCOPED_TABLES: &[&str] = &[
     "relay_members",
     "scheduled_workflow_fires",
     "subscriptions",
+    "thread_heads",
     "thread_metadata",
     "users",
     "workflow_approvals",
@@ -149,13 +151,11 @@ pub const EXPECTED_SCOPED_TABLES: &[&str] = &[
 /// [`EXPECTED_SCOPED_TABLES`] and [`PURGE_SCOPED_TABLES`]. These tables have
 /// no foreign keys, so purge order does not matter.
 pub const PENDING_SCOPED_TABLES: &[&str] = &[
-    "channel_heads",
     "identity_retirement_actions",
     "identity_retirement_holds",
     "identity_retirement_workflows",
     "search_backfill",
     "search_outbox",
-    "thread_heads",
 ];
 
 /// Tenant tables an expand migration may add between a deletion's approval
@@ -226,6 +226,8 @@ pub const PURGE_SCOPED_TABLES: &[&str] = &[
     "join_policy_acceptances",
     "media_uploaders",
     "media_publications",
+    "channel_heads",
+    "thread_heads",
     "moderation_reports",
     "subscriptions",
     "api_tokens",
@@ -916,6 +918,11 @@ impl Db {
 }
 
 impl DeletionStore {
+    /// The pool this store's admissions run on.
+    pub(crate) fn pool(&self) -> &PgPool {
+        &self.pool
+    }
+
     /// Construct from the writer pool used by [`crate::Db`].
     pub(crate) fn new(pool: PgPool) -> Self {
         Self { pool }
@@ -2467,11 +2474,14 @@ impl DeletionStore {
         let units = RELAY_ADMIN_TABLES
             .iter()
             .map(|(table, predicate)| (*table, *predicate, false, true))
-            .chain(
-                optional
-                    .iter()
-                    .map(|table| (*table, "community_id = $1", true, *table == "search_backfill")),
-            )
+            .chain(optional.iter().map(|table| {
+                (
+                    *table,
+                    "community_id = $1",
+                    true,
+                    *table == "search_backfill",
+                )
+            }))
             .chain(
                 PURGE_SCOPED_TABLES
                     .iter()
@@ -5386,7 +5396,11 @@ DROP FUNCTION community_write_fence_excluded_table(NAME);
     }
 
     async fn pending_test_tables(db: &Db) -> Vec<&'static str> {
-        let mut conn = db.pool.acquire().await.expect("connect to the fixture database");
+        let mut conn = db
+            .pool
+            .acquire()
+            .await
+            .expect("connect to the fixture database");
         live_pending_tables_on(&mut conn)
             .await
             .expect("read the fixture's pending tables")
@@ -9544,6 +9558,28 @@ DROP FUNCTION protect_community_deletion_manifest_keys();
         db.record_media_publications(request.community_id, vec![media_hash.clone()])
             .await
             .expect("publication boundary");
+        // A stored channel message leaves an activity row behind.
+        crate::store::activity::set_writer_enabled(true);
+        let head_channel = Uuid::new_v4();
+        let message = |text: &str| {
+            nostr::EventBuilder::new(nostr::Kind::Custom(9), text)
+                .sign_with_keys(&nostr::Keys::generate())
+                .expect("sign message")
+        };
+        db.insert_event(request.community_id, &message("before"), Some(head_channel))
+            .await
+            .expect("store channel message");
+        crate::store::activity::flush().await;
+        sqlx::query(
+            "INSERT INTO thread_heads (community_id, root_id, channel_id, updated_at) \
+             VALUES ($1, $2, $3, clock_timestamp())",
+        )
+        .bind(request.community_id.as_uuid())
+        .bind(vec![4_u8; 32])
+        .bind(head_channel)
+        .execute(&db.pool)
+        .await
+        .expect("insert thread activity row");
         store
             .approve(request.id, "approver", None)
             .await
@@ -9554,6 +9590,12 @@ DROP FUNCTION protect_community_deletion_manifest_keys();
             .expect("claim")
             .expect("won claim");
         store.begin_quiescing(&claim.lease).await.expect("quiesce");
+        // Activity rows are written only by admitted writers, refused from
+        // here.
+        assert!(db
+            .insert_event(request.community_id, &message("after"), Some(head_channel),)
+            .await
+            .is_err());
         assert!(db
             .record_media_upload(request.community_id, &media_hash, &[8; 32])
             .await
@@ -10850,7 +10892,10 @@ DROP FUNCTION protect_community_deletion_manifest_keys();
         .fetch_one(&db.pool)
         .await
         .expect("events checkpoint");
-        assert_eq!(detail, serde_json::json!({"rows": 7, "progress_generation": token.generation}));
+        assert_eq!(
+            detail,
+            serde_json::json!({"rows": 7, "progress_generation": token.generation})
+        );
         assert_eq!(
             store.get(request.id).await.expect("request").stage,
             DeletionStage::PostgresPurged
@@ -11282,7 +11327,6 @@ DROP FUNCTION protect_community_deletion_manifest_keys();
         assert_eq!(tombstone["events"], 7);
     }
 
-
     /// The final provenance check runs after the community lifecycle lock,
     /// so it sees a feedback row whose writer locked the community first.
     /// The writer here does what `product_feedback::insert` does: it writes
@@ -11396,7 +11440,6 @@ DROP FUNCTION protect_community_deletion_manifest_keys();
         );
         assert!(tombstone_detail(&db, request.id).await.is_none());
     }
-
 
     /// The `postgres_tombstone_committed` checkpoint's detail, if written.
     async fn tombstone_detail(db: &Db, request_id: Uuid) -> Option<serde_json::Value> {
@@ -11685,9 +11728,7 @@ DROP FUNCTION protect_community_deletion_manifest_keys();
         let (request, inventory) = inventoried_request(&db, &store).await;
         let community = request.community_id;
         let bystander = db
-            .ensure_configured_community(
-                &format!("bystander-{}.example", Uuid::new_v4().simple()),
-            )
+            .ensure_configured_community(&format!("bystander-{}.example", Uuid::new_v4().simple()))
             .await
             .expect("bystander community")
             .id;
@@ -11758,23 +11799,31 @@ DROP FUNCTION protect_community_deletion_manifest_keys();
         assert!(found.contains(&Scope::Home(community)), "{found:?}");
 
         // The fence lands between the scan and the claim.
-        store.approve(request.id, "approver", None).await.expect("approve");
+        store
+            .approve(request.id, "approver", None)
+            .await
+            .expect("approve");
         let deletion = store
             .claim_specific(request.id, "executor", DEFAULT_LEASE_DURATION)
             .await
             .expect("claim")
             .expect("won claim");
-        store.begin_quiescing(&deletion.lease).await.expect("quiesce");
+        store
+            .begin_quiescing(&deletion.lease)
+            .await
+            .expect("quiesce");
         let generation = store.fence(&deletion.lease).await.expect("fence");
         let token = LeaseToken {
             fence_generation: Some(generation),
             ..deletion.lease
         };
-        store.freeze_destructive_storage_manifest(&token, &inventory.storage)
+        store
+            .freeze_destructive_storage_manifest(&token, &inventory.storage)
             .await
             .expect("freeze destructive storage");
         store.mark_drained(&token).await.expect("drain");
-        store.mark_bindings_removed(&token, serde_json::json!({"keys": 0}))
+        store
+            .mark_bindings_removed(&token, serde_json::json!({"keys": 0}))
             .await
             .expect("bindings");
         assert!(matches!(

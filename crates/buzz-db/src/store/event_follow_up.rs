@@ -43,6 +43,7 @@ const SQLSTATE_LOCK_NOT_AVAILABLE: &str = "55P03";
 /// Call only when the INSERT affected a row, after releasing any savepoint
 /// that may roll it back. Use the signed creation time bound by the INSERT.
 /// Persists push and search work before commit and records TTL work.
+/// Records a committed change for the activity cache.
 pub(crate) async fn after_admitted_insert(
     tx: &mut AdmittedTx,
     event_id: &[u8],
@@ -54,6 +55,7 @@ pub(crate) async fn after_admitted_insert(
     enqueue_push_match(tx.conn(), tx_community, event_id, kind).await?;
     crate::search_outbox::enqueue_in_transaction(tx, event_id, created_at, kind).await?;
     tx.record_channel_event(channel_id, kind);
+    crate::store::activity::seen(tx, created_at, channel_id);
     Ok(())
 }
 

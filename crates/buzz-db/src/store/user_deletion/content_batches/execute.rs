@@ -81,6 +81,7 @@ async fn execute_session(
     for batch in &plan.batches {
         execute_owned_batch(session, options, &plan.start, batch, writer, stage).await?;
     }
+    forget_stale_previews(session, options, &plan.start, stage).await?;
     grouped::verify_remaining(&mut *session.acquire().await?, options, &plan.start).await?;
     plan.summary.record = "delete_complete";
     line(writer, &plan.summary)?;
@@ -124,6 +125,54 @@ pub(super) async fn execute_owned_batch(
 ) -> Result<()> {
     // A blocked or failed output must never hold a community write lock.
     line(writer, batch)?;
+    let mut tx = admitted(session, options, start, stage).await?;
+    grouped::execute(&mut tx, batch).await?;
+    if let Some((lease, _)) = stage {
+        crate::store::entity_deletion::lock_owned(tx.conn(), lease).await?;
+    }
+    tx.commit().await?;
+    line(
+        writer,
+        &json!({"record":"batch_committed", "number":batch["number"], "items":items(batch)?.len()}),
+    )?;
+    Ok(())
+}
+
+/// Clear the cached previews that still name a target once every batch has
+/// committed (see [`grouped::stale_previews`]), so a row that slipped past a
+/// batch does not keep every rerun refusing. Found without the lock; only a
+/// run that finds some takes it, admitted like a batch.
+async fn forget_stale_previews(
+    session: &sqlx::PgPool,
+    options: &ContentBatchOptions,
+    start: &Value,
+    stage: Option<(&EntityLease, Uuid)>,
+) -> Result<()> {
+    let targets = grouped::targets(start)?;
+    let stale =
+        grouped::stale_previews(&mut *session.acquire().await?, options.community, &targets)
+            .await?;
+    if stale.is_empty() {
+        return Ok(());
+    }
+    let mut tx = admitted(session, options, start, stage).await?;
+    grouped::forget_stale_previews(tx.conn(), options.community, &targets, &stale).await?;
+    if let Some((lease, _)) = stage {
+        crate::store::entity_deletion::lock_owned(tx.conn(), lease).await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Begin a transaction holding the community's exclusive deletion lock,
+/// with the plan's ownership and any stage's approved scope rechecked, and
+/// admit it for the community's writes.
+async fn admitted(
+    session: &sqlx::PgPool,
+    options: &ContentBatchOptions,
+    start: &Value,
+    stage: Option<(&EntityLease, Uuid)>,
+) -> Result<crate::AdmittedTx> {
     let community = options.community;
     let mut tx = session.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
@@ -167,20 +216,10 @@ pub(super) async fn execute_owned_batch(
             return Err(invalid("content stage differs from approved scope"));
         }
     }
-    let mut tx = crate::AdmittedTx::admit(
+    crate::AdmittedTx::admit(
         tx,
         &crate::deletion::DeletionStore::new(session.clone()),
         crate::CommunityId::from_uuid(community),
     )
-    .await?;
-    grouped::execute(&mut tx, batch).await?;
-    if let Some((lease, _)) = stage {
-        crate::store::entity_deletion::lock_owned(tx.conn(), lease).await?;
-    }
-    tx.commit().await?;
-    line(
-        writer,
-        &json!({"record":"batch_committed", "number":batch["number"], "items":items(batch)?.len()}),
-    )?;
-    Ok(())
+    .await
 }

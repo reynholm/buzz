@@ -1146,7 +1146,10 @@ mod postgres_tests {
             .iter()
             .find(|migration| migration.version == 20261219005258)
             .expect("transactional outbox migration");
-        assert!(outbox_migration.sql.as_str().contains("CREATE TABLE outbox"));
+        assert!(outbox_migration
+            .sql
+            .as_str()
+            .contains("CREATE TABLE outbox"));
         for (index, migration) in migrations.iter().take(91).enumerate() {
             assert_eq!(migration.version, (index + 1) as i64);
         }
@@ -2867,10 +2870,34 @@ mod postgres_tests {
             .sql
             .as_str();
         assert!(through_message.contains("DROP COLUMN threads_through_timestamp"));
+        // Activity caches extend the prior read-frontier contract.
+        let activity = MIGRATOR
+            .iter()
+            .find(|m| m.version == 20261219015039)
+            .expect("activity migration")
+            .sql
+            .as_str();
+        assert!(!activity.contains("ALTER COLUMN through_timestamp DROP NOT NULL"));
+        assert!(activity.contains("ADD COLUMN engaged_at TIMESTAMPTZ"));
+        let account_seq_column = "seq bigint not null default 0, ";
+        let frontier_columns = "state text not null default 'default', \
+            marked_unread boolean not null default false, \
+            seq bigint not null default 0, engaged_at timestamptz, ";
         for (table, definition) in personal.tables {
             let in_schema = schema.tables.get(&table).map(|schema_definition| {
                 if table == "personal_read_accounts" {
-                    schema_definition.replacen(started_at_column, "", 1)
+                    schema_definition
+                        .replacen(started_at_column, "", 1)
+                        .replacen(account_seq_column, "", 1)
+                } else if table == "personal_read_frontiers" {
+                    assert!(schema_definition.contains(frontier_columns));
+                    schema_definition
+                        .replacen(frontier_columns, "", 1)
+                        .replacen(
+                            "through_timestamp timestamptz, ",
+                            "through_timestamp timestamptz not null, ",
+                            1,
+                        )
                 } else {
                     schema_definition.clone()
                 }
@@ -3408,6 +3435,8 @@ mod postgres_tests {
             "entity_deletion_stage_history",
             "user_deletion_fences",
             "media_backfill_requests",
+            "channel_heads",
+            "thread_heads",
             "workflow_runs",
             "workflow_approvals",
             "scheduled_workflow_fires",
@@ -4462,7 +4491,9 @@ mod postgres_tests {
             .execute(&pool)
             .await
             .unwrap();
-        let error = run_migrations_through(&pool, 20261219011714).await.unwrap_err();
+        let error = run_migrations_through(&pool, 20261219011714)
+            .await
+            .unwrap_err();
         assert!(
             error.to_string().contains("invalid or wrong definition"),
             "{error}"

@@ -1,8 +1,9 @@
 //! Community-admitted write transactions.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use buzz_core::CommunityId;
+use chrono::{DateTime, Utc};
 use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
@@ -74,7 +75,20 @@ pub struct AdmittedTx {
     scope: super::WriteScope,
     /// Channels whose TTL deadline [`AdmittedTx::commit`] refreshes.
     ttl_refresh_channels: BTreeSet<Uuid>,
+    activity: BTreeMap<Uuid, crate::store::activity::Staged>,
+    arrivals: Vec<Arrival>,
+    pool: sqlx::PgPool,
 }
+
+/// Arrival time and thread for an event inserted on this transaction.
+#[derive(Clone, Copy)]
+pub(crate) struct Arrival {
+    pub(crate) event_id: [u8; 32],
+    pub(crate) received_at: DateTime<Utc>,
+    pub(crate) root: Option<[u8; 32]>,
+}
+
+const MAX_ARRIVALS: usize = 64;
 
 impl AdmittedTx {
     /// Take the shared community admission lock on `tx` and wrap it.
@@ -97,6 +111,9 @@ impl AdmittedTx {
             tx,
             scope,
             ttl_refresh_channels: BTreeSet::new(),
+            activity: BTreeMap::new(),
+            arrivals: Vec::new(),
+            pool: store.pool().clone(),
         })
     }
 
@@ -114,6 +131,9 @@ impl AdmittedTx {
             tx,
             scope: lease.community_id.into(),
             ttl_refresh_channels: BTreeSet::new(),
+            activity: BTreeMap::new(),
+            arrivals: Vec::new(),
+            pool: store.pool().clone(),
         })
     }
 
@@ -145,6 +165,27 @@ impl AdmittedTx {
         }
     }
 
+    pub(crate) fn channel_activity(
+        &mut self,
+        channel: Uuid,
+    ) -> &mut crate::store::activity::Staged {
+        self.activity.entry(channel).or_default()
+    }
+
+    pub(crate) fn record_arrival(&mut self, arrival: Arrival) {
+        if self.arrivals.len() < MAX_ARRIVALS {
+            self.arrivals.push(arrival);
+        }
+    }
+
+    pub(crate) fn arrival(&self, event_id: &[u8; 32]) -> Option<Arrival> {
+        self.arrivals
+            .iter()
+            .rev()
+            .find(|arrival| &arrival.event_id == event_id)
+            .copied()
+    }
+
     /// Commit the transaction. This is the only commit path for admitted
     /// writes.
     ///
@@ -160,6 +201,9 @@ impl AdmittedTx {
             .await?;
         }
         self.tx.commit().await?;
+        if !self.activity.is_empty() {
+            crate::store::activity::submit(&self.pool, self.scope.community(), self.activity);
+        }
         Ok(())
     }
 
