@@ -20385,3 +20385,11 @@ Checks bounded resource usage in production relay code while retaining synchrono
 New module: `true`.
 
 - Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/api/invites/postgres_tests/recovery_postgres_tests.rs`
+
+Keeps invitation recovery assertions on the same home directory scope as live auto-join.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-relay`
