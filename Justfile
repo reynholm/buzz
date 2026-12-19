@@ -547,6 +547,9 @@ test-unit:
         # contracts, and their fixtures. They live in an integration-test
         # binary, so `--lib` above does not run them.
         cargo nextest run -p buzz-db --test observability_source
+        # Export only typed datastore errors and fixed route labels.
+        cargo nextest run -p buzz-datastore-tracing
+        cargo nextest run -p buzz-relay --lib -E 'test(/^handlers::command_executor::span_tests::/)'
         # buzz-db `AdmittedTx` doctests. The `compile_fail` cases prove code
         # outside the crate can neither construct an admitted transaction nor
         # pass a raw `sqlx::Transaction` to an event-write helper; nextest

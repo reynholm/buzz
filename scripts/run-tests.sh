@@ -194,6 +194,10 @@ run_unit_tests() {
     cargo test -p buzz-db --lib -- --nocapture
   run_test_step "buzz-db source-policy tests" \
     cargo test -p buzz-db --test observability_source -- --nocapture
+  run_test_step "Datastore trace fields" \
+    cargo test -p buzz-datastore-tracing -- --nocapture
+  run_test_step "Command persistence datastore traces" \
+    cargo test -p buzz-relay --lib handlers::command_executor::span_tests -- --nocapture
 
   # buzz-search unit tests (no infra); its Postgres suite runs in the
   # PostgreSQL lane.

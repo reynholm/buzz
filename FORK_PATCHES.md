@@ -20153,3 +20153,67 @@ Generate tenant storage identifiers in Rust while preserving wire IDs used by ex
 New module: `true`.
 
 - Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-audit/src/error.rs`
+
+Record datastore route and typed errors while preserving existing client responses and tenant boundaries.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-audit`
+
+## `crates/buzz-audit/src/service.rs`
+
+Record datastore route and typed errors while preserving existing client responses and tenant boundaries.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-audit`
+
+## `crates/buzz-datastore-tracing/Cargo.toml`
+
+Record datastore route and typed errors while preserving existing client responses and tenant boundaries.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-datastore-tracing`
+
+## `crates/buzz-datastore-tracing/src/lib.rs`
+
+Record datastore route and typed errors while preserving existing client responses and tenant boundaries.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-datastore-tracing`
+
+## `crates/buzz-datastore-tracing/tests/runtime.rs`
+
+Record datastore route and typed errors while preserving existing client responses and tenant boundaries.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-datastore-tracing`
+
+## `crates/buzz-db/src/datastore_span.rs`
+
+Record datastore route and typed errors while preserving existing client responses and tenant boundaries.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/event_hydration.rs`
+
+Record datastore route and typed errors while preserving existing client responses and tenant boundaries.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/feed.rs`
+
+Record datastore route and typed errors while preserving existing client responses and tenant boundaries.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-db`

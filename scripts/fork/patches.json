@@ -27834,6 +27834,86 @@
       "verification_commands": [
         "cargo test --locked -p buzz-db"
       ]
+    },
+    {
+      "path": "crates/buzz-audit/src/error.rs",
+      "responsibility": "Record datastore route and typed errors while preserving existing client responses and tenant boundaries.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-audit"
+      ]
+    },
+    {
+      "path": "crates/buzz-audit/src/service.rs",
+      "responsibility": "Record datastore route and typed errors while preserving existing client responses and tenant boundaries.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-audit"
+      ]
+    },
+    {
+      "path": "crates/buzz-datastore-tracing/Cargo.toml",
+      "responsibility": "Record datastore route and typed errors while preserving existing client responses and tenant boundaries.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-datastore-tracing"
+      ]
+    },
+    {
+      "path": "crates/buzz-datastore-tracing/src/lib.rs",
+      "responsibility": "Record datastore route and typed errors while preserving existing client responses and tenant boundaries.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-datastore-tracing"
+      ]
+    },
+    {
+      "path": "crates/buzz-datastore-tracing/tests/runtime.rs",
+      "responsibility": "Record datastore route and typed errors while preserving existing client responses and tenant boundaries.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-datastore-tracing"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/datastore_span.rs",
+      "responsibility": "Record datastore route and typed errors while preserving existing client responses and tenant boundaries.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/event_hydration.rs",
+      "responsibility": "Record datastore route and typed errors while preserving existing client responses and tenant boundaries.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/feed.rs",
+      "responsibility": "Record datastore route and typed errors while preserving existing client responses and tenant boundaries.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"
