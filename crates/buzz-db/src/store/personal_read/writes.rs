@@ -168,18 +168,29 @@ async fn frontier(
     root: &[u8],
     msg: &Message,
 ) -> Result<()> {
+    // The account lock is already held by the caller. Stamp the explicit
+    // intent so a since read also sees marks through older messages.
+    let seq: i64 = sqlx::query_scalar(
+        "UPDATE personal_read_accounts SET seq=seq+1
+         WHERE community_id=$1 AND actor=$2 RETURNING seq",
+    )
+    .bind(community.as_uuid())
+    .bind(actor)
+    .fetch_one(tx.conn())
+    .await?;
     sqlx::query(
         "INSERT INTO personal_read_frontiers
-         (community_id, actor, channel_id, root_id, through_timestamp, through_message_id)
-         VALUES ($1,$2,$3,$4,$5,$6)
+         (community_id, actor, channel_id, root_id, through_timestamp, through_message_id, seq)
+         VALUES ($1,$2,$3,$4,$5,$6,$7)
          ON CONFLICT (community_id, actor, channel_id, root_id) DO UPDATE
          SET through_timestamp=GREATEST(personal_read_frontiers.through_timestamp, EXCLUDED.through_timestamp),
             through_message_id=CASE
                 WHEN EXCLUDED.through_timestamp
                     > COALESCE(personal_read_frontiers.through_timestamp, '-infinity')
-                THEN EXCLUDED.through_message_id ELSE personal_read_frontiers.through_message_id END",
+                THEN EXCLUDED.through_message_id ELSE personal_read_frontiers.through_message_id END,
+            marked_unread=false, seq=EXCLUDED.seq",
     ).bind(community.as_uuid()).bind(actor).bind(target.channel_id).bind(root)
-        .bind(msg.received_at).bind(&msg.id)
+        .bind(msg.received_at).bind(&msg.id).bind(seq)
         .execute(tx.conn()).await?;
     Ok(())
 }

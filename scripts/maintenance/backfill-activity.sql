@@ -173,7 +173,8 @@ BEGIN
 
             INSERT INTO personal_read_frontiers AS f (community_id, actor, channel_id, root_id,
                 through_timestamp, through_message_id, engaged_at, seq)
-            SELECT community, p.actor, p.channel_id, p.root_id, p.read_at, p.read_id,
+            SELECT community, p.actor, p.channel_id, p.root_id,
+                COALESCE(p.read_at, a.started_at, 'epoch'::timestamptz), p.read_id,
                 p.engaged_at, a.seq
             FROM activity_backfill_people p
             JOIN personal_read_accounts a ON a.community_id = community AND a.actor = p.actor

@@ -19689,3 +19689,35 @@ Bring in the activity storage and mention arrival foundation while retaining the
 New module: `true`.
 
 - Verify: `just ci`
+
+## `crates/buzz-db/src/store/activity/test_hooks.rs`
+
+Serve the additive activity reading endpoints and preserve old sidebar semantics during cache repair
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-relay/src/api/buzz_v1/activity.rs`
+
+Serve the additive activity reading endpoints and preserve old sidebar semantics during cache repair
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/api/buzz_v1/auth.rs`
+
+Serve the additive activity reading endpoints and preserve old sidebar semantics during cache repair
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/api/buzz_v1/mod.rs`
+
+Serve the additive activity reading endpoints and preserve old sidebar semantics during cache repair
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-relay`

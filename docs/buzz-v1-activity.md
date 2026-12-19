@@ -1,13 +1,229 @@
-# Activity storage for /buzz/v1
+# Activity and mentions in /buzz/v1
 
 `BUZZ_V1_ENABLED=true` opts into `/buzz/v1`; it is disabled by default.
 Conversation history, live events, edits and deletion remain Nostr-authoritative.
-These tables hold the per-person activity list: conversations, threads and
-mentions with their unread state. This version stores and repairs them and
-reads them through `Db::activity`; no HTTP route serves them yet, and
-`GET /buzz/v1/me/sidebar` keeps working as documented in
-[buzz-v1-read-state.md](buzz-v1-read-state.md). Legacy NIP-RS continues
-unchanged and is never read by the relay.
+These tables hold the per-person activity list for conversations, threads and
+mentions with their unread state. The relay continues to advertise and serve
+the existing sidebar and read-state write contract documented in
+[buzz-v1-read-state.md](buzz-v1-read-state.md). Legacy NIP-RS is independent. NIP-11 lists the read endpoints in `supported_extensions` as `buzz-v1-activity-read` on community hosts with the API enabled.
+
+Every API request requires NIP-98, including on development relays. Sign the
+exact externally addressed URL, including the encoded query, and method. POST
+also requires the SHA-256 payload tag for the exact body bytes. Each retry needs
+fresh authorization; replay protection is shared with the bridge. Applicable
+NIP-FI admission is enforced and its asserted key must match the request signer.
+The host chooses the community; the signer chooses `/me`. NIP-OA admission does
+not grant access to the owner's personal state. Relay membership, bans and
+resource access are enforced; moderation timeouts do not prohibit reading.
+
+Responses produced by the v1 handlers are `Cache-Control: private, no-store`.
+Application errors (including NIP-98 failures with NIP-FI Off or Shadow) use
+`{"error":{"code":"invalid_request","request_id":"..."}}`, with 400 invalid,
+401 unauthorized/replay, 403 forbidden, 404 unavailable capability/host/path,
+429 rate limited or 503 temporarily unavailable. Application 429/503 errors
+include `Retry-After`. When NIP-FI restricts (Enforce or DenyProtected),
+admission failures instead preserve
+the shared [NIP-FI HTTP denial contract](nips/NIP-FI.md): status, fixed plaintext
+body, `Content-Type` and (for 401) `WWW-Authenticate: Nostr`. The v1 handler adds
+`private, no-store` without changing those fields, unlike the bridge's direct
+passthrough. Denials from the outer shared router middleware use its common
+response policy, not the v1 handler's cache or JSON policy.
+Unknown request fields are rejected. Never turn a transport failure into read.
+
+## The list
+
+`GET /buzz/v1/me/activity` returns one person's conversations and threads as
+rows of one shape, newest first. It
+is what a sidebar, an inbox and a threads view read. Mentions are a feed of
+their own, `GET /buzz/v1/me/mentions` (below). A row carries only what
+those views draw; filter and re-sort the rows on the client.
+
+| Parameter | Meaning |
+|---|---|
+| `kinds` | Comma-separated: any of `channel`, `dm`, `solo`, `thread`. Default: all four. |
+| `limit` | Rows per page, 1–500, default 100. A view that shows the whole list asks for 500. |
+| `before` | The `next` cursor of the previous page. Valid only with the `kinds` it came from. |
+| `since` | The `marker` of an earlier read: only what changed. Not combinable with `before` or `limit`. |
+
+```json
+{"rows":[{"kind":"thread","id":"<root id>","channel_id":"<uuid>","root_id":"<root id>",
+   "at":1731550000,
+   "preview":{"id":"<64-hex>","pubkey":"<64-hex>","created_at":1731549990,
+     "text":"first 256 characters"},
+   "unread":true,"state":"default"}],
+ "removed":[{"kind":"channel","id":"<uuid>"}],
+ "totals":{"channel":2,"dm":0,"solo":0,"thread":1,"mention":1},
+ "next":"<cursor>|null","marker":"<opaque>|null","reset":false}
+```
+
+### Rows
+
+| `kind` | `id` | Listed when | `preview` |
+|---|---|---|---|
+| `channel`, `dm`, `solo` | channel UUID | you are a current member of the channel. `dm` is a DM channel, `solo` a channel labelled `buzz.solo`, `channel` the rest | newest top-level message |
+| `thread` | root event id | the thread has a reply, its channel is one you are in, and you are part of it: you replied, someone replied to your message, a reply tagged you, within the last 30 days; or you muted it or flagged it unread | newest reply |
+| `mention` | the mentioning event id | a message of an eligible kind in a channel you are in tags you with `p`, arrived within `retention_seconds`, is not deleted and is not yours | the message itself |
+
+`root_id` is present on thread rows and on mentions inside a thread. Names,
+types, membership lists and archived state come from Nostr channel metadata,
+not this API.
+
+- **`preview`** is what to show. For a conversation it follows the channel
+  window's rule: a message with no parent, or a depth-1 reply broadcast to the
+  channel. A message tagged `["audience","agents"]` is never a conversation's
+  preview; a thread's preview is its newest reply, whatever its audience. The
+  latest edit of a conversation's preview is applied to its text; a thread's
+  preview is the reply as stored. `preview.created_at` is the author's time,
+  for display only. A deleted message is never returned: the row falls back to
+  the previous one, or `preview` is null.
+- **`at`** is the sort key: the relay's arrival time, in Unix seconds, of the
+  message in `preview`. A conversation with no such message carries its
+  creation time. A reply inside a thread moves the thread's row, not its
+  conversation's. To also move a conversation up when one of your threads in
+  it gets a reply, take the later of its `at` and its thread rows' `at`;
+  thread rows carry `channel_id`.
+- **`unread`**
+  - conversation: its preview is someone else's and arrived after your read
+    position, or you flagged it unread. A reply that is not broadcast never
+    makes a conversation unread.
+  - thread: its newest reply is someone else's and arrived after your read
+    position, and you were last part of it (posted, were replied to, were
+    tagged) within 30 days. Or you
+    flagged it unread.
+  - mention: it arrived after the read position of the channel timeline or
+    thread it is in. Marking that scope read reads its mentions.
+  - A `muted` conversation or thread is never unread. A mention row inside it
+    is still unread and still counted: a mention gets through a mute.
+- **`state`** is `default` or `muted`.
+
+A row has no mention count. To mark a conversation or thread as holding an
+unread mention, look at the unread mention rows: each carries `channel_id`, and
+`root_id` when it is inside a thread.
+
+Nothing is unread before your account starts. Your first request to this API
+starts it; every read position is floored at that moment, so a scope you never
+marked counts only what arrived afterwards.
+
+### Order and paging
+
+Rows sort by `at` descending (compared at microsecond resolution),
+then conversations before threads, then `id`. `next` is null on
+the last page. A page is cut short of `limit` when it would exceed the response
+size; follow `next`.
+
+Pages are separate snapshots: a row that moves up while you page can be missed
+or seen twice. Page to fill a view; use `since` to stay current.
+
+### Mentions
+
+`GET /buzz/v1/me/mentions` is the mention feed: rows of the list's shape with
+`kind` `mention`, newest first by arrival.
+
+| Parameter | Meaning |
+|---|---|
+| `limit` | Rows per page, 1–500, default 100. |
+| `before` | The `next` cursor of the previous page. Valid only with the `unread` it came from. |
+| `unread` | `true`: only unread mentions. |
+
+```json
+{"rows":[{"kind":"mention","id":"<event id>","channel_id":"<uuid>", ... }],
+ "next":"<cursor>|null"}
+```
+
+The feed is read when a person opens it, and paged as they scroll. It has no
+`marker`, no `totals` and no `since`. A mention is a message, and a
+connected client already receives it as an event; whether it is unread changes
+only when a read position moves, which the client that moved it knows and
+other devices learn from their next `since` read. To refresh the feed, read
+its first page again.
+
+A page examines at most 2,000 of the person's mentions. With `unread=true`, or
+when many of them cannot be shown (deleted, or in a channel the person left),
+a page can come back short, or empty, with a `next`: follow it. `next` is null
+only at the end of the feed.
+
+### Totals
+
+`totals` is the number of unread rows of each kind over the whole set,
+whatever the filter and page. `totals.mention` is your unread mentions, and
+stops at 99. It comes with a first page of the list (no `before`) and with a
+`since` read that found a change, a newly arrived mention included. It is null otherwise: keep the numbers you have.
+
+### Staying current
+
+A first page and every `since` read return a `marker`. `GET
+/me/activity?since=<marker>` returns the rows that changed since then, the rows
+that left (`removed`), fresh `totals` when anything changed, and a new marker.
+Replace rows by `(kind, id)`. A `since` read may repeat a row that did not
+change (rows changed in the 30 seconds before the marker are sent again).
+
+`since` covers:
+
+- every change you made: marks, manual unread, state changes, and the read
+  position your own post moved;
+- a new preview: a top-level message in a conversation, a reply in a thread,
+  or an edit of a conversation's preview;
+- joining or leaving a channel. Joining returns the conversation's row however
+  old its last message is, and with it your thread rows in that
+  channel. The join itself is not pushed: read `since` after
+  it succeeds. `removed` names a conversation you left; drop its thread and
+  mention rows with it (they carry `channel_id`).
+- a thread your own change took off the list (a state set back to `default`
+  or a flag cleared on a thread you are not otherwise part of). `removed`
+  names the thread.
+
+It returns no mention rows. A mention that arrived since the marker brings
+fresh `totals`, and nothing else: the feed is read on its own.
+
+It does not report a deletion that changes only a count, or a row whose only
+change is that it aged out. `reset: true` means the marker is older than 30
+days, more than 1,000 rows changed (conversations of every type if `kinds`
+names any, plus threads if it names them, counted together), or the changes
+would not fit in a 1 MiB response: discard the list and read page one.
+
+`kinds` filters `rows` and the threads in `removed`. `removed` names the
+conversations you left whatever `kinds` asks for, so a view of threads alone
+can still drop that channel's threads. `totals` covers every kind.
+
+A `since` read costs what the person's own list costs, not what the community
+did meanwhile: it walks the person's memberships and thread rows, looks each
+shared row up by its key, and then reads only the rows that changed.
+
+Devices reconcile read-state changes with their next
+`since` read, which a client makes on start, on reconnect, and on foreground
+or focus (below). A per-connection opt-in push may come later, with the first
+client that reads it.
+
+### What a client does
+
+- **On start and on reconnect, read `since`.** Not per event, and not on a
+  timer. On reconnect, first wait a random 0–10 seconds: when a relay restarts,
+  every client reconnects in the same moment, and the delay spreads their
+  reads. Live events still arrive during the wait.
+- **When the app comes to the foreground (mobile) or its window gains focus
+  (desktop), read `since`.** This is how a read on one device reaches a device
+  that stayed connected: read on your phone, come back to your desktop, and it
+  catches up in one small read. A window on screen that has not gained focus
+  catches up only at its next focus or reconnect.
+- **While connected, apply new messages to the rows yourself**, from the
+  events you already receive. A message becomes its conversation's preview and
+  makes the row unread when it is top-level or a reply broadcast to the
+  channel, is not yours, is not tagged `["audience","agents"]`, and the
+  conversation is not muted. A reply that is not yours does the same for its
+  thread's row, whatever its audience.
+- **After joining a channel, read `since`** to get its row.
+- **Keep the list and its marker across restarts**, so a start is a `since`
+  read, not a first page.
+- **Read the mention feed when it is opened**, and its first page again when
+  it is reopened after a reconnect. While connected, add a mention to the top
+  from the event that carries it.
+- **When you mark a row read, mark its mention rows read locally**: those in
+  the same channel timeline, or the same thread, that arrived at or before the
+  message you marked through.
+
+All of this is client code. The relay serves the reads; it does not make them.
+For Buzz's own clients that is buzz-app for the desktop and web app, and
+buzz-mobile for the mobile app.
 
 ## Stored state
 
@@ -37,7 +253,7 @@ rebuildable from the log in every case (Limits).
   transactions of 64 channels each. A busy channel costs one write per interval per relay process,
   and no message transaction holds or waits for a shared row. The same write
   moves the author's read position and marks the thread as one the parent's
-  author and the people tagged are part of. A relay with `BUZZ_V1_ENABLED` on does this when the deployment drain controller is disabled. A relay with it off, and any other process
+  author and the people tagged are part of. A relay with `BUZZ_V1_ENABLED` on does this when the deployment drain controller is disabled. A relay with the API disabled and any other process
   that stores messages (`buzz-admin`, for one), does none of it, so the API
   costs nothing until it is turned on.
 - **On shutdown.** Once a relay has stopped serving it waits up to three
@@ -124,19 +340,15 @@ These are accepted. Each is rare, and the counters above watch the first two.
 - A thread stops being unread 30 days after you were last part of
   it, without a `since` change.
 
-Apply migrations 0118 and 0119 (or the equivalent desired schema). 0118 creates
-`channel_heads` and `thread_heads` empty, adds nullable or defaulted columns to
-the three existing tables and makes `personal_read_frontiers.through_timestamp`
-nullable. The two shared tables have no index beyond their primary key: every
-read reaches them by key from the person's own rows. 0119 builds the one new index, on
-`event_mentions` by person and arrival, inline and verifies it.
-0119's inline build is bounded; on a large `event_mentions` build the index
-first (Rollout, step 0). The previous release never reads or writes the new columns, and its
-inserts keep working against the migrated schema.
+Apply the activity cache migration and activity mentions index migration.
+The cache migration adds two empty tables and nullable or defaulted columns to
+existing tables. It preserves the required frontier timestamp for older readers.
+The index migration verifies the mention lookup index and bounds its inline build.
+On a large mentions table, build the index concurrently before the index migration.
 
 ### Rollout
 
-Relays write these rows only while `BUZZ_V1_ENABLED=true`. History stored
+Relays with the deployment drain controller disabled write these rows while `BUZZ_V1_ENABLED=true`. History stored
 before that is filled once, by an operator, after every relay runs with it on:
 both when the release arrives with the API on, and when the API is turned on
 later, for the messages stored while it was off. Best before clients read the
@@ -145,9 +357,7 @@ threads the backfill adds from its next `since` read, and the mentions when it
 next reads the feed.
 
 0. **Large deployments, before the migrations.** `event_mentions` is large.
-   Apply 0118, build the index with `CREATE INDEX CONCURRENTLY` (the
-   statement is in 0119's header), then apply 0119, which verifies it and
-   skips an index that already exists.
+   Apply the cache migration, run the concurrent index statement in the index migration header, then apply the index migration to verify it.
 1. `psql -X -v ON_ERROR_STOP=1 -f scripts/maintenance/backfill-activity.sql`.
    For messages of the last 30 days it fills the arrival time and thread root
    of mention rows, and makes people part of the threads they replied in, were
@@ -191,10 +401,9 @@ is no new public account export/reset endpoint. Operator-assisted erasure/export
 must use the established authenticated operational process and explicitly scope
 both community and actor; never equate the read-time horizon with data erasure.
 
-There is no down migration, and disabling the API is not a rollback. A relay
-built before 0118 that restarts with `BUZZ_AUTO_MIGRATE=true` (the Helm default)
-refuses to start on the migrated schema. Whole-community deletion run from a
-build older than #9815 rejects the two new tables.
+For a binary rollback, turn off automatic SQLx migration on the earlier relay.
+Enable community deletion on rollback binaries only when they recognize the
+new channel and thread cache tables in the catalog.
 
 Roll out disabled-by-default to controlled accounts after agent and human live
 acceptance. Deploy this build to every relay before turning the API on. While

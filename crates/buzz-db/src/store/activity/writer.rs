@@ -1315,10 +1315,12 @@ async fn apply_people(
     // is the position while it is set: this write runs after its message
     // committed and cannot tell whether the flag, or a rewind with it, came
     // before or after it. Only `mark_through` clears the flag and moves on.
+    // Use a finite epoch when engagement predates the first read. Legacy
+    // readers still require a non-null timestamp and a missing anchor id.
     sqlx::query(
         "INSERT INTO personal_read_frontiers AS f (community_id, actor, channel_id, root_id, \
             through_timestamp, through_message_id, engaged_at) \
-         SELECT $1, t.actor, $2, t.root, COALESCE(t.read_at, a.started_at), t.read_id, clock_timestamp() \
+         SELECT $1, t.actor, $2, t.root, COALESCE(t.read_at, a.started_at, 'epoch'::timestamptz), t.read_id, clock_timestamp() \
          FROM unnest($3::bytea[], $4::bytea[], $5::timestamptz[], $6::bytea[]) \
             AS t(actor, root, read_at, read_id) \
          JOIN personal_read_accounts a ON a.community_id = $1 AND a.actor = t.actor \

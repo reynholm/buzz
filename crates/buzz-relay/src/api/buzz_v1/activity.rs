@@ -1,0 +1,510 @@
+use super::auth::{self, Error};
+use crate::state::AppState;
+use axum::{
+    extract::{OriginalUri, Query, State},
+    http::HeaderMap,
+    response::Response,
+};
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+use buzz_db::activity::{
+    self, Cursor, Marker, Page, Removed, Row, RowKind, Select, Totals, DEFAULT_LIMIT, MAX_LIMIT,
+};
+use serde::{Deserialize, Serialize};
+use std::{collections::BTreeSet, sync::Arc, time::Duration};
+use uuid::Uuid;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ActivityQuery {
+    /// Comma-separated conversation and thread kinds, the whole list when
+    /// absent.
+    kinds: Option<String>,
+    /// Cursor of the next older page.
+    before: Option<String>,
+    /// Marker of an earlier read: only what changed.
+    since: Option<String>,
+    limit: Option<usize>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct MentionsQuery {
+    /// Cursor of the next older page.
+    before: Option<String>,
+    limit: Option<usize>,
+    /// Only the mentions not yet read.
+    unread: Option<bool>,
+}
+
+/// Unique kinds in wire order; `None` when a name is unknown, repeated, or
+/// not a kind of the list.
+fn parse_kinds(value: Option<&str>) -> Option<Vec<RowKind>> {
+    let Some(value) = value else {
+        return Some(RowKind::LIST.to_vec());
+    };
+    let kinds = value
+        .split(',')
+        .map(RowKind::parse)
+        .collect::<Option<BTreeSet<_>>>()?;
+    (kinds.len() == value.split(',').count() && !kinds.contains(&RowKind::Mention))
+        .then(|| kinds.into_iter().collect())
+}
+
+/// What a cursor is bound to: it continues only the listing that issued it.
+fn filter_tag(kinds: &[RowKind]) -> String {
+    RowKind::ALL
+        .iter()
+        .enumerate()
+        .filter(|(_, kind)| kinds.contains(kind))
+        .fold(0u8, |mask, (bit, _)| mask | (1 << bit))
+        .to_string()
+}
+
+fn encode_cursor(cursor: &Cursor, filter: &str) -> String {
+    URL_SAFE_NO_PAD.encode(format!(
+        "{}.{}.{}.{filter}",
+        cursor.micros, cursor.rank, cursor.id
+    ))
+}
+
+/// A cursor names a row its listing can hold, at or after 1970: a
+/// conversation (rank 0, a channel UUID) or a thread (rank 1, an event id) on
+/// the list, a mention (rank 2, an event id) on the feed.
+fn decode_cursor(value: &str, filter: &str, ranks: &[u8]) -> Option<Cursor> {
+    let text = String::from_utf8(URL_SAFE_NO_PAD.decode(value).ok()?).ok()?;
+    let mut parts = text.split('.');
+    let cursor = Cursor {
+        micros: parts.next()?.parse().ok()?,
+        rank: parts.next()?.parse().ok()?,
+        id: parts.next()?.to_owned(),
+    };
+    let valid_id = match cursor.rank {
+        0 => Uuid::parse_str(&cursor.id).is_ok(),
+        _ => nostr::EventId::from_hex(&cursor.id).is_ok(),
+    };
+    (parts.next()? == filter
+        && parts.next().is_none()
+        && cursor.micros >= 0
+        && ranks.contains(&cursor.rank)
+        && valid_id)
+        .then_some(cursor)
+}
+
+fn parse_page(
+    before: Option<String>,
+    limit: Option<usize>,
+    filter: &str,
+    ranks: &[u8],
+) -> Option<Paging> {
+    let before = match before {
+        Some(before) => Some(decode_cursor(&before, filter, ranks)?),
+        None => None,
+    };
+    let limit = limit.map_or(Some(DEFAULT_LIMIT), |limit| {
+        (1..=MAX_LIMIT).contains(&limit).then_some(limit)
+    })?;
+    Some((before, limit))
+}
+
+type Paging = (Option<Cursor>, usize);
+
+fn parse_query(query: ActivityQuery) -> Option<(activity::Query, String)> {
+    let kinds = parse_kinds(query.kinds.as_deref())?;
+    let filter = filter_tag(&kinds);
+    let select = match (query.since, query.before) {
+        (Some(since), None) if query.limit.is_none() => Select::Since(Marker::parse(&since)?),
+        (None, before) => {
+            let (before, limit) = parse_page(before, query.limit, &filter, &[0, 1])?;
+            Select::Page { before, limit }
+        }
+        _ => return None,
+    };
+    Some((activity::Query { kinds, select }, filter))
+}
+
+fn parse_mentions(query: MentionsQuery) -> Option<(activity::Query, &'static str)> {
+    let unread = query.unread.unwrap_or(false);
+    // An unread feed and a full one are different listings.
+    let filter = if unread { "mu" } else { "m" };
+    let (before, limit) = parse_page(query.before, query.limit, filter, &[2])?;
+    let select = Select::Mentions {
+        before,
+        limit,
+        unread,
+    };
+    let kinds = vec![RowKind::Mention];
+    Some((activity::Query { kinds, select }, filter))
+}
+
+/// A page of the list, or a `since` read.
+#[derive(Serialize)]
+struct Listing<'a> {
+    rows: &'a [Row],
+    removed: &'a [Removed],
+    totals: Option<Totals>,
+    next: Option<String>,
+    marker: Option<String>,
+    reset: bool,
+}
+
+/// A page of the mention feed: only rows and where they continue.
+#[derive(Serialize)]
+struct Feed<'a> {
+    rows: &'a [Row],
+    next: Option<String>,
+}
+
+/// What a read answers.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Shape {
+    Page,
+    Since,
+    Mentions,
+}
+
+/// The serialized response body, at most `limit` bytes unless a single row
+/// is larger. A page too large is cut and continues from `next`; a `since`
+/// read too large asks the caller to start over.
+fn body(mut page: Page, filter: &str, shape: Shape, limit: usize) -> Result<Vec<u8>, Error> {
+    loop {
+        let next = page
+            .next
+            .as_ref()
+            .map(|cursor| encode_cursor(cursor, filter));
+        let bytes = match shape {
+            Shape::Mentions => serde_json::to_vec(&Feed {
+                rows: &page.rows,
+                next,
+            }),
+            Shape::Page | Shape::Since => serde_json::to_vec(&Listing {
+                rows: &page.rows,
+                removed: &page.removed,
+                totals: page.totals,
+                next,
+                marker: page.marker.map(Marker::encode),
+                reset: page.reset,
+            }),
+        }
+        .map_err(|_| Error::unavailable())?;
+        if bytes.len() <= limit {
+            return Ok(bytes);
+        }
+        if shape == Shape::Since && !page.reset {
+            page = Page {
+                reset: true,
+                ..Page::default()
+            };
+            continue;
+        }
+        if page.rows.len() <= 1 {
+            return Err(Error::unavailable());
+        }
+        page.rows.truncate(page.rows.len() / 2);
+        page.next = page.rows.last().map(Row::cursor);
+    }
+}
+
+pub(super) async fn activity(
+    State(state): State<Arc<AppState>>,
+    slot: crate::access::AccessSlot,
+    headers: HeaderMap,
+    OriginalUri(uri): OriginalUri,
+    query: Result<Query<ActivityQuery>, axum::extract::rejection::QueryRejection>,
+) -> Result<Response, Error> {
+    tokio::time::timeout(Duration::from_secs(8), async {
+        let principal = auth::authorize(&state, &slot, &headers, &uri, "GET", None).await?;
+        let Query(query) = query.map_err(|_| Error::invalid())?;
+        let (query, filter) = parse_query(query).ok_or_else(Error::invalid)?;
+        let page = read(&state, &headers, &principal, &query).await?;
+        let shape = match query.select {
+            Select::Since(_) => Shape::Since,
+            _ => Shape::Page,
+        };
+        auth::json_response(body(page, &filter, shape, auth::MAX_RESPONSE_BYTES)?)
+    })
+    .await
+    .map_err(|_| Error::unavailable())?
+}
+
+/// `GET /me/mentions`: the person's mentions, newest first.
+pub(super) async fn mentions(
+    State(state): State<Arc<AppState>>,
+    slot: crate::access::AccessSlot,
+    headers: HeaderMap,
+    OriginalUri(uri): OriginalUri,
+    query: Result<Query<MentionsQuery>, axum::extract::rejection::QueryRejection>,
+) -> Result<Response, Error> {
+    tokio::time::timeout(Duration::from_secs(8), async {
+        let principal = auth::authorize(&state, &slot, &headers, &uri, "GET", None).await?;
+        let Query(query) = query.map_err(|_| Error::invalid())?;
+        let (query, filter) = parse_mentions(query).ok_or_else(Error::invalid)?;
+        let page = read(&state, &headers, &principal, &query).await?;
+        auth::json_response(body(
+            page,
+            filter,
+            Shape::Mentions,
+            auth::MAX_RESPONSE_BYTES,
+        )?)
+    })
+    .await
+    .map_err(|_| Error::unavailable())?
+}
+
+/// Read rows and release them only after admission and the actor's
+/// membership of every row's channel are rechecked outside the read's
+/// snapshot.
+async fn read(
+    state: &AppState,
+    headers: &HeaderMap,
+    principal: &auth::Principal,
+    query: &activity::Query,
+) -> Result<Page, Error> {
+    let page = state
+        .db
+        .activity(
+            principal.tenant.community(),
+            &principal.actor,
+            state.config.buzz_v1_retention_seconds,
+            query,
+        )
+        .await
+        .map_err(|error| match error {
+            buzz_db::DbError::InvalidData(_) | buzz_db::DbError::InvalidTimestamp(_) => {
+                Error::invalid()
+            }
+            _ => Error::unavailable(),
+        })?;
+    auth::recheck(state, headers, principal).await?;
+    let channels: Vec<Uuid> = page
+        .rows
+        .iter()
+        .map(|row| row.channel_id)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let memberships = state
+        .db
+        .membership_pairs(
+            principal.tenant.community(),
+            &channels,
+            &[principal.actor.to_bytes().to_vec()],
+        )
+        .await
+        .map_err(|_| Error::unavailable())?;
+    if memberships.len() != channels.len() {
+        return Err(Error::unavailable());
+    }
+    Ok(page)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{json, Value};
+
+    fn query(kinds: Option<&str>, before: Option<String>) -> ActivityQuery {
+        ActivityQuery {
+            kinds: kinds.map(str::to_owned),
+            before,
+            since: None,
+            limit: None,
+        }
+    }
+
+    fn feed(before: Option<String>, unread: bool) -> MentionsQuery {
+        MentionsQuery {
+            before,
+            limit: None,
+            unread: unread.then_some(true),
+        }
+    }
+
+    /// A conversation row with the given preview text, `i` places down.
+    fn row(i: usize, text: &str) -> Row {
+        let channel = Uuid::from_u128(i as u128 + 1);
+        Row {
+            kind: RowKind::Channel,
+            id: channel.to_string(),
+            channel_id: channel,
+            root_id: None,
+            at: 1_700_000_000 - i as i64,
+            preview: Some(activity::Preview {
+                id: "ab".repeat(32),
+                pubkey: "cd".repeat(32),
+                created_at: 1_700_000_000,
+                text: text.to_owned(),
+            }),
+            unread: true,
+            state: "default",
+            sort_at: 1_700_000_000_000_000 - i as i64,
+        }
+    }
+
+    #[test]
+    fn a_body_too_large_is_cut_or_starts_over() {
+        let text = "x".repeat(activity::PREVIEW_CHARS);
+        let page = || Page {
+            rows: (0..40).map(|i| row(i, &text)).collect(),
+            totals: Some(Totals::default()),
+            marker: Some(Marker { seq: 3, micros: 5 }),
+            ..Page::default()
+        };
+        let filter = filter_tag(&RowKind::LIST);
+        let parse = |bytes: &[u8]| serde_json::from_slice::<Value>(bytes).unwrap();
+        let whole =
+            body(page(), &filter, Shape::Page, usize::MAX).unwrap_or_else(|_| panic!("body"));
+        assert_eq!(parse(&whole)["rows"].as_array().unwrap().len(), 40);
+        assert!(parse(&whole)["next"].is_null());
+        let limit = whole.len() / 3;
+
+        // A page keeps the newest rows that fit and continues after the last.
+        let cut = body(page(), &filter, Shape::Page, limit).unwrap_or_else(|_| panic!("body"));
+        assert!(cut.len() <= limit, "{} > {limit}", cut.len());
+        let cut = parse(&cut);
+        let kept: Vec<&str> = cut["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["id"].as_str().unwrap())
+            .collect();
+        assert!(!kept.is_empty() && kept.len() < 40);
+        let expected: Vec<String> = (0..kept.len()).map(|i| row(i, &text).id).collect();
+        assert_eq!(kept, expected);
+        let next = decode_cursor(cut["next"].as_str().unwrap(), &filter, &[0, 1]).unwrap();
+        assert_eq!(next, row(kept.len() - 1, &text).cursor());
+        assert_eq!(
+            (&cut["marker"], &cut["reset"]),
+            (&json!("3.5"), &json!(false))
+        );
+
+        // A `since` read that does not fit starts over.
+        let since =
+            parse(&body(page(), &filter, Shape::Since, limit).unwrap_or_else(|_| panic!("body")));
+        assert_eq!(
+            since,
+            json!({"rows":[],"removed":[],"totals":null,"next":null,"marker":null,
+                "reset":true})
+        );
+
+        // The mention feed is only rows and where they continue, cut the same way.
+        let feed =
+            parse(&body(page(), "m", Shape::Mentions, limit).unwrap_or_else(|_| panic!("body")));
+        let mut fields: Vec<&String> = feed.as_object().unwrap().keys().collect();
+        fields.sort();
+        assert_eq!(fields, ["next", "rows"]);
+        assert_eq!(feed["rows"].as_array().unwrap().len(), kept.len());
+    }
+
+    #[test]
+    fn a_cursor_continues_only_the_listing_that_issued_it() {
+        let cursor = Cursor {
+            micros: 1_700_000_000_123_456,
+            rank: 1,
+            id: "ab".repeat(32),
+        };
+        let (_, filter) = parse_query(query(Some("thread,dm"), None)).unwrap();
+        let wire = encode_cursor(&cursor, &filter);
+        let (parsed, _) = parse_query(query(Some("dm,thread"), Some(wire.clone()))).unwrap();
+        assert!(matches!(
+            parsed.select,
+            Select::Page { before: Some(before), limit: DEFAULT_LIMIT } if before == cursor
+        ));
+        assert!(parse_query(query(Some("thread"), Some(wire.clone()))).is_none());
+        assert!(parse_query(query(None, Some(wire.clone()))).is_none());
+        assert!(parse_mentions(feed(Some(wire), false)).is_none());
+
+        // A cursor names a row the list can hold, at or after 1970: a
+        // conversation by UUID or a thread by event id, never a mention.
+        let (_, filter) = parse_query(query(None, None)).unwrap();
+        let accepts = |micros: i64, rank: u8, id: String| {
+            let wire = encode_cursor(&Cursor { micros, rank, id }, &filter);
+            parse_query(query(None, Some(wire))).is_some()
+        };
+        let (uuid, event) = (Uuid::nil().to_string(), "ab".repeat(32));
+        assert!(accepts(0, 0, uuid.clone()));
+        assert!(accepts(0, 1, event.clone()));
+        assert!(!accepts(-1, 0, uuid.clone()));
+        assert!(!accepts(i64::MIN, 1, event.clone()));
+        assert!(!accepts(0, 0, event.clone()));
+        assert!(!accepts(0, 1, uuid));
+        assert!(!accepts(0, 2, event.clone()));
+        assert!(!accepts(0, 3, event));
+    }
+
+    #[test]
+    fn mentions_are_a_feed_of_their_own() {
+        // The list is conversations and threads; a mention is not one of its kinds.
+        let (list, _) = parse_query(query(None, None)).unwrap();
+        assert_eq!(list.kinds, RowKind::LIST);
+        assert!(parse_query(query(Some("mention"), None)).is_none());
+        assert!(parse_query(query(Some("thread,mention"), None)).is_none());
+
+        let (page, all) = parse_mentions(MentionsQuery {
+            limit: Some(50),
+            ..feed(None, false)
+        })
+        .unwrap();
+        assert!(matches!(
+            page.select,
+            Select::Mentions {
+                before: None,
+                limit: 50,
+                unread: false
+            }
+        ));
+        let (page, unread) = parse_mentions(feed(None, true)).unwrap();
+        assert!(matches!(page.select, Select::Mentions { unread: true, .. }));
+        // A cursor of the full feed does not continue the unread one, and a
+        // mention's cursor names an event.
+        let cursor = Cursor {
+            micros: 1_700_000_000_123_456,
+            rank: 2,
+            id: "ab".repeat(32),
+        };
+        let wire = encode_cursor(&cursor, all);
+        assert!(parse_mentions(feed(Some(wire.clone()), false)).is_some());
+        assert!(parse_mentions(feed(Some(wire), true)).is_none());
+        let channel = Cursor {
+            id: Uuid::nil().to_string(),
+            ..cursor.clone()
+        };
+        assert!(parse_mentions(feed(Some(encode_cursor(&channel, unread)), true)).is_none());
+        // Nor a thread's, nor one before 1970.
+        for forged in [
+            Cursor {
+                rank: 1,
+                ..cursor.clone()
+            },
+            Cursor {
+                micros: -1,
+                ..cursor
+            },
+        ] {
+            assert!(parse_mentions(feed(Some(encode_cursor(&forged, all)), false)).is_none());
+        }
+    }
+
+    #[test]
+    fn selectors_are_exclusive_and_bounded() {
+        let with = |edit: fn(&mut ActivityQuery)| {
+            let mut q = query(None, None);
+            edit(&mut q);
+            parse_query(q).is_some()
+        };
+        assert!(with(|q| q.since = Some("3.1700000000000000".into())));
+        assert!(!with(|q| q.since = Some("x".into())));
+        assert!(!with(|q| {
+            q.since = Some("3.1700000000000000".into());
+            q.limit = Some(5);
+        }));
+        assert!(!with(|q| {
+            q.since = Some("3.1700000000000000".into());
+            q.before = Some("x".into());
+        }));
+        assert!(with(|q| q.limit = Some(MAX_LIMIT)));
+        assert!(!with(|q| q.limit = Some(MAX_LIMIT + 1)));
+        assert!(!with(|q| q.limit = Some(0)));
+        assert!(!with(|q| q.kinds = Some("channel,channel".into())));
+        assert!(!with(|q| q.kinds = Some("sidebar".into())));
+    }
+}

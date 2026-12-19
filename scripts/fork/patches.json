@@ -27254,6 +27254,46 @@
       "verification_commands": [
         "just ci"
       ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/activity/test_hooks.rs",
+      "responsibility": "Serve the additive activity reading endpoints and preserve old sidebar semantics during cache repair",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/api/buzz_v1/activity.rs",
+      "responsibility": "Serve the additive activity reading endpoints and preserve old sidebar semantics during cache repair",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/api/buzz_v1/auth.rs",
+      "responsibility": "Serve the additive activity reading endpoints and preserve old sidebar semantics during cache repair",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/api/buzz_v1/mod.rs",
+      "responsibility": "Serve the additive activity reading endpoints and preserve old sidebar semantics during cache repair",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

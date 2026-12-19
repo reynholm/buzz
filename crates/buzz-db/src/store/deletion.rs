@@ -5527,11 +5527,11 @@ DROP FUNCTION community_write_fence_excluded_table(NAME);
         })
         .await
         .expect("isolated migration database");
-        // Pin the pre-contract schema so this expand regression also covers
-        // the old catalog after the contract migration has been added.
-        crate::migration::run_migrations_through(&db.pool, 20261219005258)
+        // Install the current catalog with retained guards, then exercise
+        // serving and deletion both before and after dropping those guards.
+        crate::migration::run_migrations(&db.pool)
             .await
-            .expect("phase-one schema");
+            .expect("current schema");
         let community = db
             .ensure_configured_community("optional-guards.example")
             .await
