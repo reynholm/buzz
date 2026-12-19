@@ -23,7 +23,7 @@ jobs:
     timeout-minutes: 150
     env:
       DEBIAN_FRONTEND: noninteractive
-      CANDIDATE_SHA: 16cfc50611244768bc7c6823bbc907ec821248dc
+      CANDIDATE_SHA: 9d97f69ee939b413e89a11d919b18da90f7ede05
     defaults:
       run:
         shell: bash
