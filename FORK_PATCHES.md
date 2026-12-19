@@ -18889,3 +18889,147 @@ Coordinate membership and event ownership changes with the fork user deletion wo
 New module: `true`.
 
 - Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-admin/src/search_index.rs`
+
+Preserve fork search, authorization and migration compatibility during staged index rebuilds.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-admin`
+
+## `crates/buzz-db/src/store/search_index.rs`
+
+Preserve fork search, authorization and migration compatibility during staged index rebuilds.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-search/src/generations.rs`
+
+Preserve fork search, authorization and migration compatibility during staged index rebuilds.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-search`
+
+## `crates/buzz-search/src/indexer/prepare.rs`
+
+Preserve fork search, authorization and migration compatibility during staged index rebuilds.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-search`
+
+## `crates/buzz-search/src/opensearch/config.rs`
+
+Preserve fork search, authorization and migration compatibility during staged index rebuilds.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-search`
+
+## `crates/buzz-search/src/opensearch/errors.rs`
+
+Preserve fork search, authorization and migration compatibility during staged index rebuilds.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-search`
+
+## `crates/buzz-search/src/opensearch/index.rs`
+
+Preserve fork search, authorization and migration compatibility during staged index rebuilds.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-search`
+
+## `crates/buzz-search/src/opensearch/mapping.rs`
+
+Preserve fork search, authorization and migration compatibility during staged index rebuilds.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-search`
+
+## `crates/buzz-search/src/target.rs`
+
+Preserve fork search, authorization and migration compatibility during staged index rebuilds.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-search`
+
+## `crates/buzz-search/tests/opensearch_support/mod.rs`
+
+Preserve fork search, authorization and migration compatibility during staged index rebuilds.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-search`
+
+## `crates/buzz-search/tests/postgres_opensearch_bluegreen.rs`
+
+Preserve fork search, authorization and migration compatibility during staged index rebuilds.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-search`
+
+## `crates/buzz-search/tests/postgres_opensearch_dual_write.rs`
+
+Preserve fork search, authorization and migration compatibility during staged index rebuilds.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-search`
+
+## `crates/buzz-search/tests/postgres_opensearch_generations.rs`
+
+Preserve fork search, authorization and migration compatibility during staged index rebuilds.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-search`
+
+## `migrations/20261219003059_search_index_generations.sql`
+
+Preserve fork search, authorization and migration compatibility during staged index rebuilds.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `migrations/20261219003100_search_outbox_generation.sql`
+
+Preserve fork search, authorization and migration compatibility during staged index rebuilds.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `migrations/20261219003102_search_index_generations_promoted_at.sql`
+
+Preserve fork search, authorization and migration compatibility during staged index rebuilds.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `schema/seeds/search_index_generations.sql`
+
+Preserve fork search, authorization and migration compatibility during staged index rebuilds.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `schema/tables/public/search_index_generations.sql`
+
+Preserve fork search, authorization and migration compatibility during staged index rebuilds.
+
+New module: `true`.
+
+- Verify: `just migration-lint`

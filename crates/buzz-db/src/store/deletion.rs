@@ -918,6 +918,22 @@ impl DeletionStore {
         crate::search_outbox::is_index_maintained(&self.pool).await
     }
 
+    /// Every search index generation whose index may still exist; see
+    /// [`crate::search_index::live`]. Empty before a relay records one, or
+    /// before the migration that records them has run.
+    pub async fn search_index_generations(
+        &self,
+    ) -> Result<Vec<crate::search_index::IndexGeneration>> {
+        let recorded: bool =
+            sqlx::query_scalar("SELECT to_regclass('public.search_index_generations') IS NOT NULL")
+                .fetch_one(&self.pool)
+                .await?;
+        if !recorded {
+            return Ok(Vec::new());
+        }
+        crate::search_index::live(&self.pool).await
+    }
+
     /// Take the next monotonic external version for OpenSearch document
     /// deletes during community purge.
     pub async fn next_search_index_version(&self) -> Result<i64> {

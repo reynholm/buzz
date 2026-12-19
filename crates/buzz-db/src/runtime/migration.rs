@@ -867,6 +867,7 @@ mod postgres_tests {
             "operator_listener_outbox",
             "community_auth_upgrades",
             "media_backfill_requests",
+            "search_index_generations",
         ] {
             if normalized[insert_pos..].contains(&format!("'{value}'")) {
                 globals.insert(value.to_owned());
@@ -3379,6 +3380,9 @@ mod postgres_tests {
             "workflow_approvals",
             "scheduled_workflow_fires",
             "push_gateway_installations",
+            "search_outbox",
+            "search_backfill",
+            "search_index_generations",
         ] {
             assert_eq!(
                 columns(&desired, table).await,

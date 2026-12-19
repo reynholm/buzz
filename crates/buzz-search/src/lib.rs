@@ -37,6 +37,8 @@ pub mod backend;
 pub mod cancel;
 /// Search error types.
 pub mod error;
+/// Operator changes of the search index generation.
+pub mod generations;
 /// The OpenSearch indexer worker.
 pub mod indexer;
 /// The OpenSearch message index.
@@ -45,6 +47,8 @@ pub mod opensearch;
 pub mod outbox_metrics;
 /// Search query execution.
 pub mod query;
+/// Which physical index searches read.
+pub mod target;
 
 pub use backend::{BackendSetting, SEARCH_BACKEND_FLAG};
 pub use buzz_core::CommunityId;
@@ -136,6 +140,20 @@ impl SearchService {
         self
     }
 
+    /// Search the index of the active generation recorded in Postgres
+    /// ([`buzz_db::search_index`]) rather than the configured one, reading
+    /// the registry from the primary through `registry`. No effect without
+    /// OpenSearch.
+    pub fn with_index_registry(
+        mut self,
+        registry: buzz_db::search_index::SearchIndexStore,
+    ) -> Self {
+        if let Some(opensearch) = &mut self.opensearch {
+            opensearch.use_index_registry(registry);
+        }
+        self
+    }
+
     /// Execute a community-scoped message search.
     pub async fn search(&self, query: &SearchQuery) -> Result<SearchResult, SearchError> {
         use backend::{primary, Engine, Route};
@@ -146,12 +164,14 @@ impl SearchService {
         let postgres = || primary(Engine::Postgres, query, query::search(&self.pool, query));
         match route {
             Route::Postgres => postgres().await,
-            Route::OpenSearch(index) => {
-                primary(
-                    Engine::OpenSearch,
-                    query,
-                    index.search(query, opensearch::SEARCH_TIMEOUT),
-                )
+            Route::OpenSearch(target) => {
+                primary(Engine::OpenSearch, query, async {
+                    target
+                        .resolve()
+                        .await?
+                        .search(query, opensearch::SEARCH_TIMEOUT)
+                        .await
+                })
                 .await
             }
             Route::Shadow(compare) => {
@@ -177,7 +197,13 @@ impl SearchService {
             .as_ref()
             .and_then(|opensearch| opensearch.serving(query))
         {
-            Some(index) => index.search_scored(query, opensearch::SEARCH_TIMEOUT).await,
+            Some(target) => {
+                target
+                    .resolve()
+                    .await?
+                    .search_scored(query, opensearch::SEARCH_TIMEOUT)
+                    .await
+            }
             None => query::search(&self.pool, query).await.map(Into::into),
         }
     }

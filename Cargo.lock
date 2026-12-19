@@ -2030,6 +2030,7 @@ dependencies = [
  "buzz-datastore-tracing",
  "buzz-db",
  "buzz-feature-flags",
+ "buzz-search",
  "chrono",
  "hex",
  "metrics",

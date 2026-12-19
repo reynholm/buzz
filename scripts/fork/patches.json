@@ -26254,6 +26254,186 @@
       "verification_commands": [
         "cargo test --locked -p buzz-db"
       ]
+    },
+    {
+      "path": "crates/buzz-admin/src/search_index.rs",
+      "responsibility": "Preserve fork search, authorization and migration compatibility during staged index rebuilds.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-admin"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/search_index.rs",
+      "responsibility": "Preserve fork search, authorization and migration compatibility during staged index rebuilds.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-search/src/generations.rs",
+      "responsibility": "Preserve fork search, authorization and migration compatibility during staged index rebuilds.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-search"
+      ]
+    },
+    {
+      "path": "crates/buzz-search/src/indexer/prepare.rs",
+      "responsibility": "Preserve fork search, authorization and migration compatibility during staged index rebuilds.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-search"
+      ]
+    },
+    {
+      "path": "crates/buzz-search/src/opensearch/config.rs",
+      "responsibility": "Preserve fork search, authorization and migration compatibility during staged index rebuilds.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-search"
+      ]
+    },
+    {
+      "path": "crates/buzz-search/src/opensearch/errors.rs",
+      "responsibility": "Preserve fork search, authorization and migration compatibility during staged index rebuilds.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-search"
+      ]
+    },
+    {
+      "path": "crates/buzz-search/src/opensearch/index.rs",
+      "responsibility": "Preserve fork search, authorization and migration compatibility during staged index rebuilds.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-search"
+      ]
+    },
+    {
+      "path": "crates/buzz-search/src/opensearch/mapping.rs",
+      "responsibility": "Preserve fork search, authorization and migration compatibility during staged index rebuilds.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-search"
+      ]
+    },
+    {
+      "path": "crates/buzz-search/src/target.rs",
+      "responsibility": "Preserve fork search, authorization and migration compatibility during staged index rebuilds.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-search"
+      ]
+    },
+    {
+      "path": "crates/buzz-search/tests/opensearch_support/mod.rs",
+      "responsibility": "Preserve fork search, authorization and migration compatibility during staged index rebuilds.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-search"
+      ]
+    },
+    {
+      "path": "crates/buzz-search/tests/postgres_opensearch_bluegreen.rs",
+      "responsibility": "Preserve fork search, authorization and migration compatibility during staged index rebuilds.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-search"
+      ]
+    },
+    {
+      "path": "crates/buzz-search/tests/postgres_opensearch_dual_write.rs",
+      "responsibility": "Preserve fork search, authorization and migration compatibility during staged index rebuilds.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-search"
+      ]
+    },
+    {
+      "path": "crates/buzz-search/tests/postgres_opensearch_generations.rs",
+      "responsibility": "Preserve fork search, authorization and migration compatibility during staged index rebuilds.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-search"
+      ]
+    },
+    {
+      "path": "migrations/20261219003059_search_index_generations.sql",
+      "responsibility": "Preserve fork search, authorization and migration compatibility during staged index rebuilds.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
+    },
+    {
+      "path": "migrations/20261219003100_search_outbox_generation.sql",
+      "responsibility": "Preserve fork search, authorization and migration compatibility during staged index rebuilds.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
+    },
+    {
+      "path": "migrations/20261219003102_search_index_generations_promoted_at.sql",
+      "responsibility": "Preserve fork search, authorization and migration compatibility during staged index rebuilds.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
+    },
+    {
+      "path": "schema/seeds/search_index_generations.sql",
+      "responsibility": "Preserve fork search, authorization and migration compatibility during staged index rebuilds.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
+    },
+    {
+      "path": "schema/tables/public/search_index_generations.sql",
+      "responsibility": "Preserve fork search, authorization and migration compatibility during staged index rebuilds.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"
