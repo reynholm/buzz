@@ -117,6 +117,7 @@ async fn accessory_router_signed_url_body_replay_and_actor_boundary() {
                 &nostr::Keys::generate(),
             )
             .await
+            .map(|write| write.outcome)
             .unwrap();
     }
     assert_eq!(
@@ -396,6 +397,7 @@ async fn accessory_write_revocation_is_terminal_before_persistence() {
             &nostr::Keys::generate(),
         )
         .await
+        .map(|write| write.outcome)
         .unwrap();
     let channel = state
         .db
@@ -455,6 +457,7 @@ async fn accessory_write_revocation_is_terminal_before_persistence() {
             &nostr::Keys::generate(),
         )
         .await
+        .map(|write| write.outcome)
         .unwrap();
     // Exercise the same per-item function the batch handler uses after admission.
     let result = super::handlers::write_intent(&state, &headers, &principal, &intent).await;
@@ -677,6 +680,7 @@ async fn signed_sidebar_deletion(deletion_kind: u16) {
                 &nostr::Keys::generate(),
             )
             .await
+            .map(|write| write.outcome)
             .unwrap();
     }
     let channel = state

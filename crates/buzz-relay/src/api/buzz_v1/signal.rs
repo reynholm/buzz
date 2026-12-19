@@ -9,6 +9,7 @@
 
 use crate::state::AppState;
 use buzz_core::{kind::KIND_READ_STATE_CHANGED, StoredEvent, TenantContext};
+use buzz_pubsub::EventTopic;
 use nostr::{EventBuilder, Kind, PublicKey, Tag};
 use std::sync::Arc;
 
@@ -41,6 +42,16 @@ async fn send(state: &AppState, tenant: &TenantContext, actor: &PublicKey) {
             return;
         }
     };
-    crate::handlers::event::deliver_relay_event(state, tenant, &StoredEvent::new(event, None))
-        .await;
+    let community = tenant.community();
+    state.mark_local_event(community, &event.id);
+    if let Err(error) = state.pubsub.publish_event(tenant, EventTopic::Global, &event).await {
+        state.local_event_ids.invalidate(&(community, event.id.to_bytes()));
+        tracing::warn!(%error, "read-state signal publish failed");
+    }
+    crate::handlers::event::fan_out_event_to_local_subscribers(
+        state,
+        community,
+        &StoredEvent::new(event, None),
+    )
+    .await;
 }
