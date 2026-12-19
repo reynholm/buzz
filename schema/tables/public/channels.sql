@@ -52,6 +52,10 @@ CREATE TABLE channels (
     artifact_member_access_lost_at TIMESTAMPTZ,
     -- Only owners and admins may add people; nobody may join on their own.
     admin_adds      BOOLEAN NOT NULL DEFAULT FALSE,
+    -- Groups only: whether a message may mention the group with a `g` tag,
+    -- and the lowercase `[a-z0-9-]` handle people type after `@`.
+    mentionable     BOOLEAN NOT NULL DEFAULT FALSE,
+    handle          VARCHAR(64),
     PRIMARY KEY (community_id, id),
     CONSTRAINT chk_channels_id_not_nil CHECK (id <> '00000000-0000-0000-0000-000000000000'::uuid)
 );
@@ -97,3 +101,9 @@ CREATE INDEX idx_channels_auto_join ON channels (community_id)
 -- GroupNameTaken (GROUP_NAME_INDEX in crates/buzz-db/src/store/channel.rs).
 CREATE UNIQUE INDEX idx_channels_group_name ON channels (community_id, lower(name))
     WHERE channel_type = 'group' AND deleted_at IS NULL;
+-- Two groups in a community never share a handle; an archived group keeps
+-- its handle. Handles are stored lowercase. Created by migration
+-- 20261215152500; the relay maps a refused write to GroupHandleTaken
+-- (GROUP_HANDLE_INDEX in crates/buzz-db/src/store/channel.rs).
+CREATE UNIQUE INDEX idx_channels_group_handle ON channels (community_id, handle)
+    WHERE channel_type = 'group' AND handle IS NOT NULL AND deleted_at IS NULL;

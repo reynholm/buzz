@@ -424,6 +424,11 @@ pub struct Config {
     /// enforcing every group rule on groups that already exist.
     pub groups_enabled: bool,
 
+    /// Whether messages may mention groups (NOSTR.md, Mentionable groups).
+    /// Defaults to false. While it is off the relay refuses to turn a
+    /// group's `mentionable` on.
+    pub mentionable_groups: bool,
+
     /// Which workflow runs may direct agents. With `owner` (owner-only agent
     /// mentions), a workflow message carries `buzz:workflow-mention` tags only
     /// if its run was started by the workflow's owner or by a timer and every
@@ -1537,6 +1542,7 @@ impl Config {
         let age_attestation_required = parse_optional_bool("BUZZ_AGE_ATTESTATION_REQUIRED")?;
         let audit_enabled = parse_bool("BUZZ_AUDIT_ENABLED", true)?;
         let groups_enabled = parse_bool("BUZZ_GROUPS_ENABLED", false)?;
+        let mentionable_groups = parse_bool("BUZZ_MENTIONABLE_GROUPS", false)?;
         let workflow_agent_mentions = parse_workflow_agent_mentions()?;
         let join_policy = if terms_markdown.is_none()
             && privacy_markdown.is_none()
@@ -1815,6 +1821,7 @@ impl Config {
             media_uploads_per_minute,
             audit_enabled,
             groups_enabled,
+            mentionable_groups,
             workflow_agent_mentions,
             workflow_allow_http_webhooks: parse_bool("BUZZ_WORKFLOW_ALLOW_HTTP_WEBHOOKS", true)?,
             ephemeral_ttl_override,
@@ -3520,6 +3527,30 @@ mod tests {
         } else {
             std::env::remove_var("BUZZ_AUDIT_ENABLED");
         }
+    }
+
+    #[test]
+    fn mentionable_groups_default_off_and_accept_explicit_on() {
+        const NAME: &str = "BUZZ_MENTIONABLE_GROUPS";
+        let _guards = env_guards();
+        let previous = std::env::var_os(NAME);
+        for (value, expected) in [(None, false), (Some("false"), false), (Some("true"), true)] {
+            match value {
+                Some(value) => std::env::set_var(NAME, value),
+                None => std::env::remove_var(NAME),
+            }
+            assert_eq!(Config::from_env().unwrap().mentionable_groups, expected);
+        }
+        std::env::set_var(NAME, "sometimes");
+        let invalid = Config::from_env();
+        match previous {
+            Some(value) => std::env::set_var(NAME, value),
+            None => std::env::remove_var(NAME),
+        }
+        assert!(matches!(
+            invalid,
+            Err(ConfigError::InvalidValue(ref message)) if message.contains(NAME)
+        ));
     }
 
     #[test]

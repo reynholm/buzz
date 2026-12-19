@@ -2638,6 +2638,9 @@ struct ChannelCreateRequest {
     labels: Vec<String>,
     unlisted: bool,
     admin_adds: bool,
+    /// The handle the kind:9007 named; a group without one gets its default.
+    handle: Option<String>,
+    mentionable: bool,
     members: Vec<Vec<u8>>,
 }
 
@@ -3478,6 +3481,12 @@ async fn ingest_event_inner(
             .map_err(|e| IngestError::Rejected(format!("invalid: {e}")))?;
         let admin_adds = super::groups::create_admin_adds(channel_type, &event, admin_adds)
             .map_err(|e| IngestError::Rejected(format!("invalid: {e}")))?;
+        let mention = super::groups::mention_settings(
+            channel_type.as_str(),
+            &event,
+            state.config.mentionable_groups,
+        )
+        .map_err(|e| IngestError::Rejected(format!("invalid: {e}")))?;
         // Checked after the shape checks above, so each of those keeps its
         // own reason. Only creation is gated; existing groups keep every rule.
         if channel_type == buzz_db::channel::ChannelType::Group && !state.config.groups_enabled {
@@ -3511,6 +3520,8 @@ async fn ingest_event_inner(
                 labels,
                 unlisted,
                 admin_adds,
+                handle: mention.handle,
+                mentionable: mention.mentionable.unwrap_or(false),
                 members,
             });
         } else {
@@ -3866,6 +3877,8 @@ async fn ingest_event_inner(
             labels: &create.labels,
             unlisted: create.unlisted,
             admin_adds: create.admin_adds,
+            handle: create.handle.as_deref(),
+            mentionable: create.mentionable,
             members: &create.members,
         };
         match state
@@ -3873,7 +3886,9 @@ async fn ingest_event_inner(
             .create_channel_with_event(tenant.community(), create.channel_id, channel, &event)
             .await
             .map_err(|e| match e {
-                buzz_db::DbError::ChannelNameTaken(_) | buzz_db::DbError::GroupNameTaken(_) => {
+                buzz_db::DbError::ChannelNameTaken(_)
+                | buzz_db::DbError::GroupNameTaken(_)
+                | buzz_db::DbError::GroupHandleTaken(_) => {
                     IngestError::Rejected(format!("invalid: {e}"))
                 }
                 // A setting the create may not have (for example
@@ -3980,7 +3995,8 @@ async fn ingest_event_inner(
                 }
                 Some(
                     taken @ (buzz_db::DbError::ChannelNameTaken(_)
-                    | buzz_db::DbError::GroupNameTaken(_)),
+                    | buzz_db::DbError::GroupNameTaken(_)
+                    | buzz_db::DbError::GroupHandleTaken(_)),
                 ) => IngestError::Rejected(format!("invalid: {taken}")),
                 _ => IngestError::Internal(format!("error: channel update failed: {e}")),
             })?

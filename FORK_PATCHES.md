@@ -19833,3 +19833,19 @@ Provide group CLI commands with stable existing channel JSON and the shared grou
 New module: `true`.
 
 - Verify: `cargo test --locked -p buzz-cli`
+
+## `crates/buzz-relay/src/handlers/mentionable_groups_postgres_tests.rs`
+
+Persist and discover mentionable group handles while preserving artifact access changes and actor scope
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `migrations/20261219022837_group_mentionable_handle.sql`
+
+Persist and discover mentionable group handles while preserving artifact access changes and actor scope
+
+New module: `true`.
+
+- Verify: `just migration-lint`

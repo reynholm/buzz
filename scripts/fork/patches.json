@@ -27434,6 +27434,26 @@
       "verification_commands": [
         "cargo test --locked -p buzz-cli"
       ]
+    },
+    {
+      "path": "crates/buzz-relay/src/handlers/mentionable_groups_postgres_tests.rs",
+      "responsibility": "Persist and discover mentionable group handles while preserving artifact access changes and actor scope",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
+    },
+    {
+      "path": "migrations/20261219022837_group_mentionable_handle.sql",
+      "responsibility": "Persist and discover mentionable group handles while preserving artifact access changes and actor scope",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"
