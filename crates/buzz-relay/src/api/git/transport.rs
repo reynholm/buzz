@@ -4381,6 +4381,7 @@ mod track_c_tests {
             lose_lease_signal_after_cas: false,
             fail_ref_state_insert: false,
         };
+        let (_log_guard, logs) = crate::access::tests::capture_scoped();
         let finalize_state = Arc::clone(&state);
         let mut finalize =
             tokio::spawn(async move { finalize_push_inner(&finalize_state, ctx, &hooks).await });
@@ -4393,7 +4394,11 @@ mod track_c_tests {
                 let body = axum::body::to_bytes(response.into_body(), 4096)
                     .await
                     .expect("push response body");
-                panic!("push completed before the publication gate: {status} {}", String::from_utf8_lossy(&body));
+                panic!(
+                    "push completed before the publication gate: {status} {}\n{}",
+                    String::from_utf8_lossy(&body),
+                    logs.raw()
+                );
             }
             () = tokio::time::sleep(std::time::Duration::from_secs(15)) => {
                 finalize.abort();
