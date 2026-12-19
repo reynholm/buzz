@@ -215,17 +215,13 @@ pub(crate) async fn step_counted_as(
         }
 
         // The events primary key (community_id, created_at, id), scanned
-        // backwards from the cursor; other kinds are skipped as it goes.
-        let below_cursor = if cursor.is_some() {
-            "AND (e.created_at, e.id) < ($5, $6)"
-        } else {
-            ""
-        };
-        let sql = format!(
-            "WITH batch AS ( \
+        // backwards from the cursor; other kinds are skipped as it goes. With
+        // no cursor the bound is `infinity`, above every valid event timestamp.
+        let sql = "WITH batch AS ( \
                  SELECT e.id, e.created_at FROM events e \
                  WHERE e.community_id = $1 AND e.kind = ANY($2) AND e.deleted_at IS NULL \
-                   {below_cursor} \
+                   AND (e.created_at, e.id) < \
+                       (COALESCE($5::timestamptz, 'infinity'), COALESCE($6::bytea, ''::bytea)) \
                  ORDER BY e.created_at DESC, e.id DESC LIMIT $3 \
              ), queued AS ( \
                  INSERT INTO search_outbox (community_id, event_id, event_created_at, generation) \
@@ -235,17 +231,16 @@ pub(crate) async fn step_counted_as(
              SELECT count(*) AS queued, \
                     min(event_created_at) AS oldest_at, \
                     (array_agg(event_id ORDER BY event_created_at, event_id))[1] AS oldest_id \
-             FROM queued"
-        );
-        let mut query = sqlx::query(sqlx::AssertSqlSafe(sql))
+             FROM queued";
+        let row = sqlx::query(sql)
             .bind(id)
             .bind(SEARCHABLE_KINDS.as_slice())
             .bind(limit)
-            .bind(outbox_generation);
-        if let Some((at, event)) = &cursor {
-            query = query.bind(at).bind(event);
-        }
-        let row = query.fetch_one(tx.conn()).await?;
+            .bind(outbox_generation)
+            .bind(cursor.as_ref().map(|(at, _)| at))
+            .bind(cursor.as_ref().map(|(_, event)| event.as_slice()))
+            .fetch_one(tx.conn())
+            .await?;
         let queued: i64 = row.try_get("queued")?;
         let oldest_at: Option<DateTime<Utc>> = row.try_get("oldest_at")?;
         let oldest_id: Option<Vec<u8>> = row.try_get("oldest_id")?;
