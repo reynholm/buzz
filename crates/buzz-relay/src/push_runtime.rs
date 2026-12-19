@@ -9,6 +9,7 @@ use std::{
 use buzz_core::filter::{
     filters_match, is_workflow_owner_attribution, reader_authorized_for_event,
 };
+use buzz_db::Scope;
 use chrono::{TimeDelta, Utc};
 use nostr::Filter;
 use serde::{Deserialize, Serialize};
