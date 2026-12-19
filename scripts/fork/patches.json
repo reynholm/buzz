@@ -27964,6 +27964,26 @@
       "verification_commands": [
         "just ci"
       ]
+    },
+    {
+      "path": "admin-web/tests/auth.spec.ts",
+      "responsibility": "Exercise the fork’s verified attachments and interactive profile actions in browser tests.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "admin-web/tests/routes.spec.ts",
+      "responsibility": "Exercise the fork’s verified attachments and interactive profile actions in browser tests.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

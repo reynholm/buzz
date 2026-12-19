@@ -20257,3 +20257,19 @@ Keep legacy Desktop and web browser tests on the upstream Playwright release wit
 New module: `false`.
 
 - Verify: `just ci`
+
+## `admin-web/tests/auth.spec.ts`
+
+Exercise the fork’s verified attachments and interactive profile actions in browser tests.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `admin-web/tests/routes.spec.ts`
+
+Exercise the fork’s verified attachments and interactive profile actions in browser tests.
+
+New module: `false`.
+
+- Verify: `just ci`
