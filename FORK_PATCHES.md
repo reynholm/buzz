@@ -20361,3 +20361,11 @@ Require explicit scoping on push leases, wake jobs, and reactions.
 New module: `false`.
 
 - Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/api/git/cas_publish.rs`
+
+Validate the complete Git ref snapshot before committing the next manifest.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-relay`

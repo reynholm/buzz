@@ -28094,6 +28094,16 @@
       "verification_commands": [
         "cargo test --locked -p buzz-relay"
       ]
+    },
+    {
+      "path": "crates/buzz-relay/src/api/git/cas_publish.rs",
+      "responsibility": "Validate the complete Git ref snapshot before committing the next manifest.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

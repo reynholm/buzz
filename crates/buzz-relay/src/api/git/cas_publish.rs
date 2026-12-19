@@ -260,6 +260,35 @@ impl ParentState {
     }
 }
 
+/// Parse the complete ref inventory before constructing a publication.
+fn parse_ref_snapshot(stdout: &[u8]) -> Result<BTreeMap<String, String>, CasError> {
+    let text = std::str::from_utf8(stdout)
+        .map_err(|_| CasError::PackCapture("for-each-ref output is not UTF-8".into()))?;
+    let mut refs = BTreeMap::new();
+    for (index, line) in text.lines().enumerate() {
+        let Some((name, oid)) = line.split_once(' ').filter(|(name, oid)| {
+            !name.is_empty() && oid.len() == 40 && oid.bytes().all(|byte| byte.is_ascii_hexdigit())
+        }) else {
+            return Err(CasError::PackCapture(format!(
+                "for-each-ref output line {} is malformed",
+                index + 1,
+            )));
+        };
+        if refs.len() >= MAX_MANIFEST_REFS {
+            return Err(CasError::ResourceLimit(format!(
+                "workspace contains more than {MAX_MANIFEST_REFS} refs"
+            )));
+        }
+        if refs.insert(name.to_owned(), oid.to_owned()).is_some() {
+            return Err(CasError::PackCapture(format!(
+                "for-each-ref output line {} repeats a ref",
+                index + 1,
+            )));
+        }
+    }
+    Ok(refs)
+}
+
 /// Read `refs/*` + symbolic-HEAD from the workspace.
 ///
 /// HEAD is the symref target (e.g. `refs/heads/main`), unprefixed — the
@@ -313,26 +342,7 @@ async fn snapshot_workspace_state(
         .await
         .map_err(|e| CasError::PackCapture(format!("for-each-ref stdout read: {e}")))?;
 
-    let mut refs = BTreeMap::new();
-    for line in std::str::from_utf8(&refs_stdout)
-        .unwrap_or_default()
-        .lines()
-    {
-        let mut parts = line.splitn(2, ' ');
-        let (Some(name), Some(oid)) = (parts.next(), parts.next()) else {
-            continue;
-        };
-        if oid.len() != 40 || !oid.chars().all(|c| c.is_ascii_hexdigit()) {
-            warn!(ref_name = %name, oid = %oid, "for-each-ref returned malformed oid; skipping");
-            continue;
-        }
-        if refs.len() >= MAX_MANIFEST_REFS && !refs.contains_key(name) {
-            return Err(CasError::ResourceLimit(format!(
-                "workspace contains more than {MAX_MANIFEST_REFS} refs"
-            )));
-        }
-        refs.insert(name.to_string(), oid.to_string());
-    }
+    let refs = parse_ref_snapshot(&refs_stdout)?;
 
     let mut head_cmd = Command::new("git");
     head_cmd
@@ -1331,6 +1341,24 @@ async fn read_winner_after_conflict(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ref_snapshot_requires_a_complete_inventory() {
+        let oid = "a".repeat(40);
+        let main = format!("refs/heads/main {oid}\n");
+        let tag = format!("refs/tags/v1 {oid}\n");
+        let output = format!("{main}{tag}");
+        assert_eq!(
+            parse_ref_snapshot(output.as_bytes()).unwrap(),
+            BTreeMap::from([
+                ("refs/heads/main".into(), oid.clone()),
+                ("refs/tags/v1".into(), oid)
+            ]),
+        );
+        assert!(parse_ref_snapshot(b"").unwrap().is_empty());
+        assert!(parse_ref_snapshot(format!("{main}malformed\n").as_bytes()).is_err());
+        assert!(parse_ref_snapshot(format!("{main}{main}").as_bytes()).is_err());
+    }
 
     // `pointer_key` is owned by `manifest.rs` and unit-tested there
     // (one source of truth — Max/Sami's centralization point).
