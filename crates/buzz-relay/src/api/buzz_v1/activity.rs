@@ -336,6 +336,13 @@ mod tests {
             }),
             unread: true,
             state: "default",
+            anchor: Some(activity::Anchor {
+                read_through: Some(activity::ReadThrough {
+                    id: Some("ab".repeat(32)),
+                    at: 1_700_000_000,
+                }),
+                unread_from: Some("cd".repeat(32)),
+            }),
             sort_at: 1_700_000_000_000_000 - i as i64,
         }
     }

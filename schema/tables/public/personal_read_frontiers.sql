@@ -15,6 +15,11 @@ CREATE TABLE personal_read_frontiers (
     -- When the actor last posted here, was replied to or was tagged. A thread
     -- in the default state goes quiet 30 days after it.
     engaged_at TIMESTAMPTZ,
+    -- The message the last "mark unread from here" that moved the position back
+    -- named, and the position it moved it to; read only while through_timestamp
+    -- is still that and through_message_id is NULL. 20261219025816, without a CHECK.
+    unread_from_message_id BYTEA,
+    unread_from_at TIMESTAMPTZ,
     PRIMARY KEY (community_id, actor, channel_id, root_id),
     FOREIGN KEY (community_id, actor)
         REFERENCES personal_read_accounts (community_id, actor) ON DELETE CASCADE,

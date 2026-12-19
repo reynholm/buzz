@@ -27504,6 +27504,16 @@
       "verification_commands": [
         "just migration-lint"
       ]
+    },
+    {
+      "path": "migrations/20261219025816_read_anchor.sql",
+      "responsibility": "Expose compatible activity read anchors from the current frontier",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

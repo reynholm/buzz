@@ -883,6 +883,8 @@ async fn accessory_cursors_markers_and_the_mention_feed_round_trip() {
     // Two pages of the list, newest first, joined by the next cursor.
     let first = get("/buzz/v1/me/activity?kinds=channel&limit=2".into()).await;
     assert_eq!(ids(&first), channel_ids[..2]);
+    assert!(first["rows"][0].get("read_through").is_some());
+    assert_eq!(first["rows"][0]["unread_from"], Value::Null);
     let next = first["next"].as_str().unwrap();
     let second = get(format!(
         "/buzz/v1/me/activity?kinds=channel&limit=2&before={next}"

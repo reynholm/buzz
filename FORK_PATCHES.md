@@ -19889,3 +19889,11 @@ Per-message read state and opt-in NIP-RS carryover through the existing accessor
 New module: `true`.
 
 - Verify: `just migration-lint`
+
+## `migrations/20261219025816_read_anchor.sql`
+
+Expose compatible activity read anchors from the current frontier
+
+New module: `true`.
+
+- Verify: `just migration-lint`

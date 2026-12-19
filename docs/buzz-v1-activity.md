@@ -50,7 +50,8 @@ those views draw; filter and re-sort the rows on the client.
    "at":1731550000,
    "preview":{"id":"<64-hex>","pubkey":"<64-hex>","created_at":1731549990,
      "text":"first 256 characters"},
-   "unread":true,"state":"default"}],
+   "unread":true,"state":"default",
+   "read_through":{"id":"<64-hex>|null","at":1731549000},"unread_from":"<64-hex>|null"}],
  "removed":[{"kind":"channel","id":"<uuid>"}],
  "totals":{"channel":2,"dm":0,"solo":0,"thread":1,"mention":1},
  "next":"<cursor>|null","marker":"<opaque>|null","reset":false}
@@ -96,6 +97,17 @@ not this API.
   - A `muted` conversation or thread is never unread. A mention row inside it
     is still unread and still counted: a mention gets through a mute.
 - **`state`** is `default` or `muted`.
+- **`read_through`** is where you left off: `at` is your read position in
+  the scope, in Unix seconds of relay arrival like the row's `at` (rounded
+  down, so a message of that same second may be read or not), floored at
+  the moment your account started; `id` is the message the position was read
+  through. Everything in the scope that arrived after the position is unread.
+  `id` is null when the relay does not know that message: the scope was never
+  marked, the position is the floor, or "mark unread from here" moved it back.
+- **`unread_from`** is the message "mark unread from here" named, while the
+  read position still sits just before it; otherwise null.
+- Neither id is checked against deletion: either can name a message that has
+  since been deleted. Mention rows have neither field.
 
 A row has no mention count. To mark a conversation or thread as holding an
 unread mention, look at the unread mention rows: each carries `channel_id`, and
@@ -182,7 +194,8 @@ It does not report a deletion that changes only a count, or a row whose only
 change is that it aged out. `reset: true` means the marker is older than 30
 days, more than 1,000 rows changed (conversations of every type if `kinds`
 names any, plus threads if it names them, counted together), or the changes
-would not fit in a 1 MiB response: discard the list and read page one.
+would not fit in a 1 MiB response plus room for 1,000 rows' read anchors
+(about 0.19 MiB more): discard the list and read page one.
 
 `kinds` filters `rows` and the threads in `removed`. `removed` names the
 conversations you left whatever `kinds` asks for, so a view of threads alone
@@ -223,6 +236,20 @@ client that reads it.
 - **When you mark a row read, mark its mention rows read locally**: those in
   the same channel timeline, or the same thread, that arrived at or before the
   message you marked through.
+- **Place the "New messages" line from the row**, and take it when the
+  conversation or thread opens, before sending any mark, so it stays put for
+  the visit. On an unread row: above `unread_from` when it is set; otherwise
+  below `read_through.id`, before the first later message that is not yours;
+  otherwise, or when the message either one names is deleted or not loaded,
+  above the first message whose `created_at` is at or after `read_through.at`.
+  That last one is approximate: `created_at` is the author's time. A row that
+  is not unread has no line, and neither has a row flagged unread with no
+  message after its anchor. Load history around the anchor to open there; the
+  line does not need the whole history loaded.
+- **Mute through this API.** `state` is where a mute is read and `set_state`
+  where it is written, on every device. A client that still keeps mutes in its
+  own synced preferences moves them here once: one `set_state` per muted
+  conversation (100 per request), then stops writing them there.
 
 All of this is client code. The relay serves the reads; it does not make them.
 For Buzz's own clients that is buzz-app for the desktop and web app, and
@@ -272,7 +299,9 @@ The two keep independent read positions.
   back, so it never reads a message before the one named: a position that is
   already earlier, or was never set, stays where it is. It is the one intent
   that moves a position backward. Messages from before the account started
-  stay read (the floor below); only the flag shows.
+  stay read (the floor below); only the flag shows. A position it moves back
+  records the message, which rows return as `unread_from` until the position
+  moves again.
 - **`carry_unread`** is the one-time carryover from NIP-RS (below). It flags
   the scope unread, as `mark_unread` without a message does, but only until
   the person's first mark or unread is applied. After that it is applied and
@@ -350,15 +379,16 @@ The client carries that unread state over once, with `carry_unread`:
    request: intents apply in request order, and the first mark closes the
    carryover for the rest.
 
-What does not carry over, by design: the old unread mention counts, where the
-"new messages" line sat, and reads made on a device that has not upgraded
-yet, which reach the relay only once that device upgrades. The counts and the
-line come back with the next new message. A carryover cut short by another
-device's intent leaves the scopes it had not reached read. A "mark unread"
-made on a device that has not upgraded yet, after another device has
-upgraded, does not carry over once the person has marked or flagged unread
-on the upgraded device: the carryover is closed by the time the older device
-upgrades and sends it.
+What does not carry over, by design: the old unread mention counts, where
+the "new messages" line sat (a carried scope's `read_through` is the
+account's start with no id, or the person's own later post), and reads made
+on a device that has not upgraded yet, which reach the relay only once that
+device upgrades. The counts and the line come back with the next new
+message. A carryover cut short by another device's intent leaves the scopes
+it had not reached read. A "mark unread" made on a device that has not
+upgraded yet, after another device has upgraded, does not carry over once
+the person has marked or flagged unread on the upgraded device: the
+carryover is closed by the time the older device upgrades and sends it.
 
 Only the guard is relay code, in this repository. Reading the NIP-RS state and
 sending the `carry_unread` intents is client code: in buzz-app for the desktop
@@ -375,7 +405,7 @@ relay and agree on every device.
 |---|---|---|
 | `channel_heads` | conversation | newest top-level message with its arrival, text and latest edit |
 | `thread_heads` | thread with a reply | newest reply with its arrival and text |
-| `personal_read_frontiers` | person and scope | read position, state, manual unread, when the person was last part of the thread, their change counter at their last write |
+| `personal_read_frontiers` | person and scope | read position and the message it was read through, the message "mark unread from here" named, state, manual unread, when the person was last part of the thread, their change counter at their last write |
 | `personal_read_accounts` | person | when unread tracking started, their change counter, when the NIP-RS carryover closed |
 | `event_mentions` | person tagged in an event | now also the event's arrival and thread root, and when the person read it on its own (`read_at`) |
 
@@ -499,6 +529,9 @@ The per-message read migration adds nullable `event_mentions.read_at` and
 `personal_read_accounts.carry_closed_at`. Its separate index migration
 builds the partial lookup for mentions read on their own. Older binaries
 continue using the same read positions and can serve the expanded schema.
+The read-anchor migration adds two nullable columns to the existing frontiers.
+The activity list returns `unread_from` while that message still defines the
+current read position. A later move by either binary hides the stored value.
 
 ### Rollout
 
@@ -547,11 +580,12 @@ The `buzz-v1-activity-write` extension advertises the additional intents
 legacy sidebar. Set `BUZZ_V1_ACTIVITY_WRITE_ENABLED=true` after all relay
 writers are upgraded. Turn it off before rolling back to a writer without
 carryover tracking.
+Conversation and thread rows include `read_through` and `unread_from`.
+Clients can use them when present. Mention rows keep their existing fields.
 
 Not in this version: a window of rows around a given message, search cursors,
-reading NIP-RS on the relay, per-row mention counts, reply counts, the message
-a scope was last read through, following a thread you are not part of, and
-a server-side unread filter for
+reading NIP-RS on the relay, per-row mention counts, reply counts, following
+a thread you are not part of, and a server-side unread filter for
 conversations and threads (the client holds that whole list and filters it).
 Each was left out because no view draws it yet; add it when one does.
 
