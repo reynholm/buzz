@@ -221,12 +221,12 @@ struct Roster {
 impl Roster {
     async fn new(f: &Fixture) -> Self {
         let creator = Keys::generate();
-        f.db.ensure_user(Scope::Home(f.community), creator.public_key().as_bytes())
+        f.db.ensure_user(f.community, creator.public_key().as_bytes())
             .await
             .expect("user");
         let channel =
             f.db.create_channel(
-                Scope::Home(f.community),
+                f.community,
                 "roster",
                 ChannelType::Stream,
                 ChannelVisibility::Open,
@@ -258,7 +258,8 @@ impl Roster {
             .expect("roster");
         let mut snapshot = db
             .lock_member_snapshot(
-                Scope::Channel(f.community, self.channel),
+                f.community,
+                self.channel,
                 &self.relay.public_key().to_bytes(),
             )
             .await
@@ -397,7 +398,7 @@ async fn a_process_without_the_feature_setting_still_queues_cleanup() {
         .sign_with_keys(&author)
         .expect("contact list");
     other
-        .replace_addressable_event(Scope::Home(f.community), &replacement)
+        .replace_addressable_event(f.community, &replacement, None)
         .await
         .expect("replace");
     roster.replace(&other, &f, now()).await;

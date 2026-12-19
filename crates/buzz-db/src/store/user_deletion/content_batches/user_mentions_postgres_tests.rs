@@ -370,7 +370,7 @@ async fn an_upsert_paused_before_commit_holds_the_erasure_until_it_commits() {
     let (db, c, ch, alice, bob) = setup().await;
     let (carol, dave) = (Keys::generate(), Keys::generate());
     for key in [&carol, &dave] {
-        db.ensure_user(Scope::Home(c), key.public_key().as_bytes())
+        db.ensure_user(c, key.public_key().as_bytes())
             .await
             .unwrap();
     }

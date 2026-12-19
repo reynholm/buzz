@@ -1197,8 +1197,9 @@ mod postgres_tests {
                 .expect("event");
             writer
                 .replace_addressable_event(
-                    buzz_db::Scope::Home(buzz_core::CommunityId::from_uuid(community)),
+                    buzz_core::CommunityId::from_uuid(community),
                     &list,
+                    None,
                 )
                 .await
                 .expect("a write after activation");

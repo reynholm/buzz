@@ -234,7 +234,7 @@ impl Fixture {
             .sign_with_keys(author)
             .expect("contact list");
         self.db
-            .replace_addressable_event(Scope::Home(self.community), &event)
+            .replace_addressable_event(self.community, &event, None)
             .await
             .expect("replace");
         event
@@ -431,7 +431,7 @@ async fn a_parameterized_replacement_queues_cleanup_of_the_old_version() {
             .expect("parameterized event")
     };
     let (first, second) = (sign(&a, now() - 10), sign(&b, now()));
-    f.db.replace_parameterized_event(home.clone(), &first, "doc")
+    f.db.replace_parameterized_event(f.community, &first, "doc", None)
         .await
         .expect("first");
     for item in f.claim(&home).await {
@@ -440,7 +440,7 @@ async fn a_parameterized_replacement_queues_cleanup_of_the_old_version() {
     }
     assert_eq!(f.user_rows(first.id.as_bytes()).await.len(), 1);
 
-    f.db.replace_parameterized_event(home.clone(), &second, "doc")
+    f.db.replace_parameterized_event(f.community, &second, "doc", None)
         .await
         .expect("second");
     assert_eq!(
@@ -720,7 +720,6 @@ async fn cleanup(f: &Fixture, expected: &Keys, gone: &nostr::Event) {
 #[ignore = "requires Postgres"]
 async fn a_retention_free_purge_queues_cleanup_through_each_production_caller() {
     let f = fixture().await;
-    let home = Scope::Home(f.community);
     let author = Keys::generate();
     let (r1, r2, r3, r4) = (
         Keys::generate(),
@@ -739,7 +738,7 @@ async fn a_retention_free_purge_queues_cleanup_through_each_production_caller() 
         mesh_status(&author, d3, &r3, now() - 30),
     );
     for (event, d) in [(&e1, d1), (&e2, d2), (&e3, d3)] {
-        f.db.replace_parameterized_event(home.clone(), event, d)
+        f.db.replace_parameterized_event(f.community, event, d, None)
             .await
             .expect("store");
     }
@@ -754,7 +753,7 @@ async fn a_retention_free_purge_queues_cleanup_through_each_production_caller() 
     assert!(f
         .db
         .soft_delete_by_coordinate(
-            home.clone(),
+            f.community,
             30003,
             &author.public_key().to_bytes(),
             d1,
@@ -767,14 +766,14 @@ async fn a_retention_free_purge_queues_cleanup_through_each_production_caller() 
     // Delete by event id.
     assert!(f
         .db
-        .soft_delete_event_and_update_thread(home.clone(), e2.id.as_bytes(), None, None)
+        .soft_delete_event_and_update_thread(f.community, e2.id.as_bytes(), None, None)
         .await
         .expect("delete by id"));
     cleanup(&f, &r2, &e2).await;
 
     // Replacement of a parameterized event.
     let replacement = mesh_status(&author, d3, &r4, now());
-    f.db.replace_parameterized_event(home.clone(), &replacement, d3)
+    f.db.replace_parameterized_event(f.community, &replacement, d3, None)
         .await
         .expect("replace");
     cleanup(&f, &r3, &e3).await;

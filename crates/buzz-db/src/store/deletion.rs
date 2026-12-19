@@ -10927,7 +10927,7 @@ DROP FUNCTION protect_community_deletion_manifest_keys();
                 tx.commit().await.expect("commit");
                 db.outbox_store()
                     .claim_due(
-                        &Scope::Home(owner),
+                        &crate::Scope::Home(owner),
                         &[crate::user_mentions::OUTBOX_KIND],
                         10,
                         std::time::Duration::from_secs(300),
