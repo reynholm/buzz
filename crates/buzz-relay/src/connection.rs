@@ -3688,10 +3688,17 @@ pub(crate) mod tests {
             .clone();
             Arc::make_mut(&mut state.config).require_relay_membership = false;
             let state = Arc::new(state);
+            let community = state
+                .db
+                .ensure_configured_community("test.local")
+                .await
+                .expect("configure open community")
+                .id;
             let keys = Keys::generate();
             let other = Keys::generate();
             for (good, outcome) in [(true, "success"), (false, "failed")] {
-                let (conn, _rx) = test_conn_with_auth(pending_state());
+                let socket = test_conn_in(pending_state(), None, community);
+                let conn = Arc::clone(&socket.conn);
                 let relay_url: RelayUrl = crate::api::bridge::nip42_expected_relay_url(
                     &state.config.relay_url,
                     &conn.tenant,
@@ -3843,7 +3850,12 @@ pub(crate) mod tests {
             config.require_relay_membership = false;
             config.client_ip_header = client_ip.map(|(name, _)| name.parse().unwrap());
             let state = Arc::new(state);
-            let community = buzz_core::tenant::CommunityId::from_uuid(Uuid::new_v4());
+            let community = state
+                .db
+                .ensure_configured_community("test.local")
+                .await
+                .expect("configure open community")
+                .id;
             let tenant = TenantContext::resolved(community, "test.local".to_string());
             let relay_url =
                 crate::api::bridge::nip42_expected_relay_url(&state.config.relay_url, &tenant);
@@ -3971,7 +3983,12 @@ pub(crate) mod tests {
             let state = crate::api::bridge::postgres_tests::bridge_handler_test_state()
                 .await
                 .expect("local Postgres");
-            let community = buzz_core::tenant::CommunityId::from_uuid(Uuid::new_v4());
+            let community = state
+                .db
+                .ensure_configured_community("test.local")
+                .await
+                .expect("configure open community")
+                .id;
             let tenant = TenantContext::resolved(community, "test.local".to_string());
             let relay_url =
                 crate::api::bridge::nip42_expected_relay_url(&state.config.relay_url, &tenant);

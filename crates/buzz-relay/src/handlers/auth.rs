@@ -2128,8 +2128,18 @@ pub(super) mod tests {
                     let mut state = (*auth_test_state_real_db_expect().await).clone();
                     state.nip_fi_deny_map = shadow.nip_fi_deny_map;
                     let state = std::sync::Arc::new(state);
+                    let community = state
+                        .db
+                        .ensure_configured_community("test.local")
+                        .await
+                        .expect("configure open community")
+                        .id;
+                    let assertion = buzz_auth::VerifiedAssertion::for_test(
+                        Some(key.public_key()),
+                        vec![chrono::Utc::now() + super::HOUR],
+                    );
                     let (mut t, event) =
-                        super::shadow_root_conn(&state, key.public_key(), &key, super::HOUR);
+                        super::shadow_root_conn_with(&state, community, assertion, &key, None);
                     handle_auth(event, std::sync::Arc::clone(&t.conn), state).await;
                     while let Ok(WsMessage::Text(text)) = t.send_rx.try_recv() {
                         ok_true |= is_ok_true(text.as_str());
@@ -4237,6 +4247,14 @@ pub(super) mod tests {
             const ISSUER_A: &str = "https://issuer-a.example";
             const ISSUER_B: &str = "test-issuer"; // VerifiedAssertion::for_test
 
+            let mut state = Arc::try_unwrap(auth_test_state_real_db_expect().await)
+                .unwrap_or_else(|arc| (*arc).clone());
+            let community = state
+                .db
+                .ensure_configured_community("test.local")
+                .await
+                .expect("configure open community")
+                .id;
             let key = Keys::generate();
             let deadline = Utc::now() + Duration::hours(1);
             let assertion = VerifiedAssertion::for_test(Some(key.public_key()), vec![deadline]);
@@ -4248,7 +4266,6 @@ pub(super) mod tests {
             let (terminal_ctrl_tx, mut terminal_ctrl_rx) = mpsc::channel::<WsMessage>(1);
             let cancel = CancellationToken::new();
             let gate = crate::nip_fi_gate::SessionAdmissionGate::new(deadline, cancel.clone());
-            let community = buzz_core::tenant::CommunityId::from_uuid(Uuid::new_v4());
 
             let conn = Arc::new(crate::connection::ConnectionState {
                 refusal_budget: Default::default(),
@@ -4275,8 +4292,6 @@ pub(super) mod tests {
                 community_control: crate::state::CommunityConnectionControl::new(cancel.clone()),
             });
 
-            let mut state = Arc::try_unwrap(auth_test_state_real_db_expect().await)
-                .unwrap_or_else(|arc| (*arc).clone());
             let deny_map = Arc::new(NipFiDenyMap::new(
                 16,
                 [ISSUER_A, ISSUER_B]
