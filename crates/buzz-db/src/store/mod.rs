@@ -80,6 +80,7 @@ pub mod membership_snapshot;
 /// Community moderation: reports, bans/timeouts, audit actions.
 pub mod moderation;
 /// Deployment-global operator-listener mention registrations and delivery queues.
+pub mod nip_fi_virtual;
 pub mod operator_listener;
 /// The generic transactional outbox.
 pub mod outbox;

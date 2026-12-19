@@ -4613,6 +4613,9 @@ async fn e_tag_any_runs_with_real_binds_on_p_join_and_count() {
     );
 }
 
+#[path = "tests/virtual_allowlist_index_postgres_tests.rs"]
+mod virtual_allowlist_index_postgres_tests;
+
 #[path = "tests/thread_window_postgres_tests.rs"]
 mod thread_window_postgres_tests;
 
