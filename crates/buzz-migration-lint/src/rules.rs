@@ -65,6 +65,8 @@ pub(crate) fn operator_global_tables(sql: &str) -> BTreeSet<String> {
         "search_index_generations",
         "nip_fi_command_replays",
         "nip_fi_disconnects",
+        "nip_fi_command_replays",
+        "nip_fi_disconnects",
         "backfills",
         "backfill_audit",
     ] {

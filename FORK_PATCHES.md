@@ -19465,3 +19465,67 @@ Port resumable bounded community purge while keeping strict fork catalog verific
 New module: `false`.
 
 - Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/nip_fi_disconnect.rs`
+
+Port owner-scoped agent frame delivery and prepare PostgreSQL storage for a later NIP-FI transition.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-relay/src/handlers/observer_postgres_tests.rs`
+
+Port owner-scoped agent frame delivery and prepare PostgreSQL storage for a later NIP-FI transition.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-test-client/tests/e2e_agent_observer.rs`
+
+Port owner-scoped agent frame delivery and prepare PostgreSQL storage for a later NIP-FI transition.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-test-client`
+
+## `migrations/20261219013957_nip_fi_disconnects.sql`
+
+Port owner-scoped agent frame delivery and prepare PostgreSQL storage for a later NIP-FI transition.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `schema/seeds/nip_fi_command_replays.sql`
+
+Port owner-scoped agent frame delivery and prepare PostgreSQL storage for a later NIP-FI transition.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `schema/seeds/nip_fi_disconnects.sql`
+
+Port owner-scoped agent frame delivery and prepare PostgreSQL storage for a later NIP-FI transition.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `schema/tables/public/nip_fi_command_replays.sql`
+
+Port owner-scoped agent frame delivery and prepare PostgreSQL storage for a later NIP-FI transition.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `schema/tables/public/nip_fi_disconnects.sql`
+
+Port owner-scoped agent frame delivery and prepare PostgreSQL storage for a later NIP-FI transition.
+
+New module: `true`.
+
+- Verify: `just migration-lint`

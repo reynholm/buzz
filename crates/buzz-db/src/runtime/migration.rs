@@ -870,6 +870,8 @@ mod postgres_tests {
             "search_index_generations",
             "backfills",
             "backfill_audit",
+            "nip_fi_command_replays",
+            "nip_fi_disconnects",
         ] {
             if normalized[insert_pos..].contains(&format!("'{value}'")) {
                 globals.insert(value.to_owned());
@@ -1122,6 +1124,16 @@ mod postgres_tests {
             .sql
             .as_str()
             .contains("IF to_regclass('public.relay_invites_revoked_at_idx') IS NULL THEN"));
+        let disconnects = migrations
+            .iter()
+            .find(|migration| migration.version == 20261219013957)
+            .expect("NIP-FI disconnect storage migration");
+        for table in ["nip_fi_command_replays", "nip_fi_disconnects"] {
+            assert!(disconnects
+                .sql
+                .as_str()
+                .contains(&format!("CREATE TABLE IF NOT EXISTS {table}")));
+        }
         let platform_migration = migrations
             .iter()
             .find(|migration| migration.version == 20261218202545)
@@ -3406,6 +3418,8 @@ mod postgres_tests {
             "backfills",
             "backfill_audit",
             "outbox",
+            "nip_fi_command_replays",
+            "nip_fi_disconnects",
         ] {
             assert_eq!(
                 columns(&desired, table).await,

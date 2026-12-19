@@ -26974,6 +26974,86 @@
       "verification_commands": [
         "cargo test --locked -p buzz-db"
       ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/nip_fi_disconnect.rs",
+      "responsibility": "Port owner-scoped agent frame delivery and prepare PostgreSQL storage for a later NIP-FI transition.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/handlers/observer_postgres_tests.rs",
+      "responsibility": "Port owner-scoped agent frame delivery and prepare PostgreSQL storage for a later NIP-FI transition.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-test-client/tests/e2e_agent_observer.rs",
+      "responsibility": "Port owner-scoped agent frame delivery and prepare PostgreSQL storage for a later NIP-FI transition.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-test-client"
+      ]
+    },
+    {
+      "path": "migrations/20261219013957_nip_fi_disconnects.sql",
+      "responsibility": "Port owner-scoped agent frame delivery and prepare PostgreSQL storage for a later NIP-FI transition.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
+    },
+    {
+      "path": "schema/seeds/nip_fi_command_replays.sql",
+      "responsibility": "Port owner-scoped agent frame delivery and prepare PostgreSQL storage for a later NIP-FI transition.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
+    },
+    {
+      "path": "schema/seeds/nip_fi_disconnects.sql",
+      "responsibility": "Port owner-scoped agent frame delivery and prepare PostgreSQL storage for a later NIP-FI transition.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
+    },
+    {
+      "path": "schema/tables/public/nip_fi_command_replays.sql",
+      "responsibility": "Port owner-scoped agent frame delivery and prepare PostgreSQL storage for a later NIP-FI transition.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
+    },
+    {
+      "path": "schema/tables/public/nip_fi_disconnects.sql",
+      "responsibility": "Port owner-scoped agent frame delivery and prepare PostgreSQL storage for a later NIP-FI transition.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"
