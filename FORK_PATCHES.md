@@ -19097,3 +19097,179 @@ Preserve existing fork membership admission while adding role and read-metrics s
 New module: `true`.
 
 - Verify: `just migration-lint`
+
+## `crates/buzz-admin/src/backfills.rs`
+
+Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-admin`
+
+## `crates/buzz-db/src/store/backfill/definition.rs`
+
+Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/backfill/example.rs`
+
+Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/backfill/example/postgres_tests.rs`
+
+Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/backfill/mod.rs`
+
+Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/backfill/operator.rs`
+
+Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/backfill/postgres_tests.rs`
+
+Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/backfill/types.rs`
+
+Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-relay/src/api/admin/backfills.rs`
+
+Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/api/admin/backfills_tests.rs`
+
+Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/api/admin/error.rs`
+
+Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/api/admin/reads_tests.rs`
+
+Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/backfill.rs`
+
+Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/backfill/postgres_tests.rs`
+
+Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/backfill/tests.rs`
+
+Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `docs/data-backfills.md`
+
+Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `migrations/20261219004538_backfills.sql`
+
+Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `migrations/20261219004540_backfill_audit.sql`
+
+Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `schema/seeds/backfill_audit.sql`
+
+Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `schema/seeds/backfills.sql`
+
+Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `schema/tables/public/backfill_audit.sql`
+
+Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `schema/tables/public/backfills.sql`
+
+Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.
+
+New module: `true`.
+
+- Verify: `just migration-lint`

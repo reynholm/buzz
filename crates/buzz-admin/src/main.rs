@@ -19,6 +19,7 @@
 //! past every earlier list's. Concurrent CLI processes therefore serialize in
 //! the database; the CLI only pushes the committed list to Redis.
 
+mod backfills;
 mod clean_gin;
 mod communities;
 mod deletions;
@@ -147,6 +148,8 @@ enum Command {
     NipFiPolicy(nip_fi_policy::Args),
     /// Open or close a community to non-members, or inspect it.
     MembershipPolicy(membership_policy::Args),
+    /// Inspect and control operator-managed data backfills.
+    Backfills(backfills::Args),
     /// Durable CLI-only whole-community deletion control plane.
     Deletions {
         #[command(subcommand)]
@@ -284,6 +287,9 @@ async fn run(cli: Cli) -> Result<i32> {
         // Retain transport/file causes for this operator command without changing
         // the diagnostics of other admin commands. Key parse errors are redacted.
         Command::MembershipPolicy(args) => membership_policy::run(args)
+            .await
+            .map_err(|e| anyhow::anyhow!("{e:#}")),
+        Command::Backfills(args) => backfills::run(args)
             .await
             .map_err(|e| anyhow::anyhow!("{e:#}")),
         Command::NipFiPolicy(args) => nip_fi_policy::run(args)

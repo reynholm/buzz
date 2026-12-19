@@ -26514,6 +26514,226 @@
       "verification_commands": [
         "just migration-lint"
       ]
+    },
+    {
+      "path": "crates/buzz-admin/src/backfills.rs",
+      "responsibility": "Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-admin"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/backfill/definition.rs",
+      "responsibility": "Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/backfill/example.rs",
+      "responsibility": "Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/backfill/example/postgres_tests.rs",
+      "responsibility": "Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/backfill/mod.rs",
+      "responsibility": "Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/backfill/operator.rs",
+      "responsibility": "Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/backfill/postgres_tests.rs",
+      "responsibility": "Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/backfill/types.rs",
+      "responsibility": "Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/api/admin/backfills.rs",
+      "responsibility": "Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/api/admin/backfills_tests.rs",
+      "responsibility": "Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/api/admin/error.rs",
+      "responsibility": "Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/api/admin/reads_tests.rs",
+      "responsibility": "Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/backfill.rs",
+      "responsibility": "Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/backfill/postgres_tests.rs",
+      "responsibility": "Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/backfill/tests.rs",
+      "responsibility": "Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
+    },
+    {
+      "path": "docs/data-backfills.md",
+      "responsibility": "Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "migrations/20261219004538_backfills.sql",
+      "responsibility": "Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
+    },
+    {
+      "path": "migrations/20261219004540_backfill_audit.sql",
+      "responsibility": "Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
+    },
+    {
+      "path": "schema/seeds/backfill_audit.sql",
+      "responsibility": "Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
+    },
+    {
+      "path": "schema/seeds/backfills.sql",
+      "responsibility": "Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
+    },
+    {
+      "path": "schema/tables/public/backfill_audit.sql",
+      "responsibility": "Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
+    },
+    {
+      "path": "schema/tables/public/backfills.sql",
+      "responsibility": "Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

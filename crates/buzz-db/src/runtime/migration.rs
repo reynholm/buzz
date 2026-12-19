@@ -3383,6 +3383,8 @@ mod postgres_tests {
             "search_outbox",
             "search_backfill",
             "search_index_generations",
+            "backfills",
+            "backfill_audit",
         ] {
             assert_eq!(
                 columns(&desired, table).await,
@@ -3470,6 +3472,8 @@ mod postgres_tests {
             "push_gateway_installations",
             "push_gateway_delegations",
             "push_gateway_delivery_request_replays",
+            "backfills",
+            "backfill_audit",
         ] {
             assert_eq!(
                 constraints(&desired, table).await,

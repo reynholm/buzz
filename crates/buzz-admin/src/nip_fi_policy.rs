@@ -9,7 +9,7 @@ use anyhow::{ensure, Context, Result};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use clap::{Args as ClapArgs, Subcommand};
 use nostr::{EventBuilder, JsonUtil, Keys, Kind, Tag};
-use reqwest::{redirect::Policy, Method};
+use reqwest::Method;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -152,38 +152,7 @@ fn authorization(keys: &Keys, method: &Method, url: &Url, body: Option<&[u8]>) -
 
 /// Bounded, signed single call shared by the operator policy commands.
 pub(crate) async fn signed_call(keys: &Keys, url: Url, body: Option<Vec<u8>>) -> Result<Value> {
-    let method = if body.is_some() {
-        Method::POST
-    } else {
-        Method::GET
-    };
-    let auth = authorization(keys, &method, &url, body.as_deref())?;
-    let client = reqwest::Client::builder()
-        .redirect(Policy::none())
-        .retry(reqwest::retry::never())
-        .timeout(Duration::from_secs(30))
-        .build()?;
-    let mut call = client.request(method, url).header("Authorization", auth);
-    if let Some(body) = body {
-        call = call.header("Content-Type", "application/json").body(body);
-    }
-    let mut response = call
-        .send()
-        .await
-        .context("unconfirmed: request failed; recover the same operation_id")?;
-    let status = response.status();
-    let mut bytes = Vec::new();
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .context("unconfirmed: response interrupted; recover the same operation_id")?
-    {
-        ensure!(
-            bytes.len() + chunk.len() <= MAX_BYTES,
-            "unconfirmed: response exceeds size limit"
-        );
-        bytes.extend_from_slice(&chunk);
-    }
+    let (status, bytes) = signed_exchange(keys, url, body, "operation_id", MAX_BYTES).await?;
     if !status.is_success() {
         // Preserve known machine-readable codes, without echoing arbitrary response bodies.
         let error = serde_json::from_slice::<Value>(&bytes).ok();
@@ -218,6 +187,48 @@ pub(crate) async fn signed_call(keys: &Keys, url: Url, body: Option<Vec<u8>>) ->
         )
     })?;
     Ok(receipt)
+}
+
+/// Send one signed request and return its status and a body of at most
+/// `limit` bytes. A transport failure is `unconfirmed`: retry with the same
+/// `correlation`.
+pub(crate) async fn signed_exchange(
+    keys: &Keys,
+    url: Url,
+    body: Option<Vec<u8>>,
+    correlation: &str,
+    limit: usize,
+) -> Result<(reqwest::StatusCode, Vec<u8>)> {
+    let method = if body.is_some() {
+        Method::POST
+    } else {
+        Method::GET
+    };
+    let auth = authorization(keys, &method, &url, body.as_deref())?;
+    let client = buzz_core::http::client_builder()
+        .retry(reqwest::retry::never())
+        .timeout(Duration::from_secs(30))
+        .build()?;
+    let mut call = client.request(method, url).header("Authorization", auth);
+    if let Some(body) = body {
+        call = call.header("Content-Type", "application/json").body(body);
+    }
+    let mut response = call
+        .send()
+        .await
+        .with_context(|| format!("unconfirmed: request failed; recover the same {correlation}"))?;
+    let status = response.status();
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.with_context(|| {
+        format!("unconfirmed: response interrupted; recover the same {correlation}")
+    })? {
+        ensure!(
+            bytes.len() + chunk.len() <= limit,
+            "unconfirmed: response exceeds size limit"
+        );
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok((status, bytes))
 }
 
 fn receipt_exit_code(

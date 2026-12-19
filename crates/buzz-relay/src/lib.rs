@@ -30,6 +30,8 @@ pub mod api;
 /// WebSocket audio relay for huddle voice channels.
 pub mod audio;
 pub mod background;
+/// Data backfill registration, automatic start, execution, and readiness.
+pub mod backfill;
 /// Operator-tunable concurrency caps, re-read from feature flags at runtime.
 pub mod concurrency_limits;
 /// Relay configuration from environment variables.
