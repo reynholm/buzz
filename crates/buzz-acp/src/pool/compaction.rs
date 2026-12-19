@@ -194,10 +194,14 @@ pub(crate) async fn acquire_existing_session_for_compaction(
             if !agent.acp.resume_supported() {
                 return Err(ControlFailure::Unsupported);
             }
+            // Like a turn's resume: a live record of this instance is held by
+            // another worker, or by a previous process of this slot whose stop
+            // was never confirmed, unless this worker's process claimed it.
             if (live.instance != store.instance() && store.instance_alive(live.instance))
                 || (live.instance == store.instance()
                     && live.departed.is_none()
-                    && live.worker_index != agent.index)
+                    && (live.worker_index != agent.index
+                        || agent.state.leases.get(scope) != Some(&live.lease)))
             {
                 return Err(ControlFailure::ScopeUnavailable);
             }

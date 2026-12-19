@@ -110,10 +110,28 @@ impl OwnedAgent {
     }
 
     /// Stop the process of a worker that is being replaced, then mark its
-    /// sessions departed.
-    pub(crate) async fn shut_down_and_depart(mut self, departure: crate::session_store::Departure) {
-        self.acp.shutdown().await;
+    /// sessions departed once the process was confirmed reaped.
+    ///
+    /// Returns the worker when its process could not be confirmed reaped: it
+    /// may still hold its provider sessions, so they stay live and leased,
+    /// and the caller must keep the worker and its slot retained instead of
+    /// starting a replacement process there.
+    #[must_use = "an unconfirmed worker must stay retained"]
+    pub(crate) async fn shut_down_and_depart(
+        mut self,
+        departure: crate::session_store::Departure,
+    ) -> Option<Self> {
+        if !self.acp.shutdown().await {
+            tracing::error!(
+                target: "pool::session",
+                agent = self.index,
+                sessions = self.state.leases.len(),
+                "worker process stop unconfirmed; its sessions stay pinned to its slot"
+            );
+            return Some(self);
+        }
         self.depart_after_stop(departure);
+        None
     }
 
     /// Publish neighbor departure only after the old process was verified stopped.

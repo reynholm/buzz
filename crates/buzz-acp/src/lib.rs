@@ -2477,14 +2477,36 @@ impl RespawnGuard {
     /// Send the result and disarm the guard. Uses `try_send` (sync) so there
     /// is no await boundary between marking `sent` and actually enqueueing —
     /// cancellation cannot slip between the two.
-    fn send(mut self, result: Result<(AcpClient, u32, String)>) {
+    fn send(self, result: Result<(AcpClient, u32, String)>) {
+        self.deliver(None, result);
+    }
+
+    /// Hand back a crashed worker whose process could not be confirmed
+    /// reaped. The main loop parks it like an unverified checked retirement:
+    /// its sessions stay leased and its slot is not refilled.
+    fn retain(self, agent: OwnedAgent) {
+        self.deliver(
+            Some(worker_retirement::RetirementReturn {
+                report: acp::TerminationReport::Unverified,
+                retained: Some(agent),
+                crash_recovery: true,
+            }),
+            Err(anyhow::anyhow!("crashed worker stop unconfirmed")),
+        );
+    }
+
+    fn deliver(
+        mut self,
+        retirement: Option<worker_retirement::RetirementReturn>,
+        result: Result<(AcpClient, u32, String)>,
+    ) {
         // Invariant: try_send succeeds because the channel capacity equals the
         // slot count, and respawn_in_flight guarantees at most one outstanding
         // result per slot. If this ever fails, the channel sizing or the
         // respawn_in_flight guard has drifted — that's a bug, not a transient.
         match self.tx.try_send(RespawnResult {
             index: self.index,
-            retirement: None,
+            retirement,
             result,
         }) {
             Ok(()) => self.sent = true,
@@ -4150,7 +4172,7 @@ async fn run_harness(
                             idle_pool_sleep_seconds = config.idle_pool_sleep_secs,
                             "idle pool sleep bound reached — tearing pool back to lazy state"
                         );
-                        pool.depart_idle_sessions(session_store::Departure::IdleSleep);
+                        pool.shut_down_idle_workers(session_store::Departure::IdleSleep).await;
                         shutdown_agent_pool(&mut pool).await;
                         // Return to the exact pre-wake lazy state: empty slots,
                         // Listening lifecycle. The top-of-loop wake path re-wakes
@@ -4253,6 +4275,9 @@ async fn run_harness(
                             &mut parked_retirements,
                             &mut rr,
                         ) {
+                            // A retained original keeps its slot from being
+                            // refilled, including after an open circuit.
+                            crash_history[rr.index].respawn_in_flight = true;
                             continue;
                         }
                         crash_history[rr.index].respawn_in_flight = false;
@@ -6967,8 +6992,10 @@ fn default_heartbeat_prompt() -> String {
 /// The result comes back through `respawn_tx` so the main loop stays responsive.
 ///
 /// The old worker's sessions are released from memory at once and marked
-/// `departure` only after its process has stopped, so no other worker resumes
-/// a provider session the old adapter may still hold.
+/// `departure` only after its process was confirmed reaped, so no other
+/// worker resumes a provider session the old adapter may still hold. When
+/// the stop cannot be confirmed, the old worker is handed back to be retained
+/// with its leases and its slot is not refilled.
 ///
 /// Returns `true` if a respawn task was spawned, `false` if the circuit is open.
 fn spawn_respawn_task(
@@ -7006,7 +7033,12 @@ fn spawn_respawn_task(
     let delay = match slot.record_crash() {
         CrashVerdict::CircuitOpen => {
             tracing::error!(agent = index, "circuit open — not respawning");
-            respawn_tasks.spawn(old_agent.shut_down_and_depart(departure));
+            let tx = respawn_tx.clone();
+            respawn_tasks.spawn(async move {
+                if let Some(retained) = old_agent.shut_down_and_depart(departure).await {
+                    RespawnGuard::new(index, tx).retain(retained);
+                }
+            });
             return false;
         }
         CrashVerdict::HalfOpenProbe => {
@@ -7029,8 +7061,12 @@ fn spawn_respawn_task(
     let guard = RespawnGuard::new(index, respawn_tx.clone());
     respawn_tasks.spawn(async move {
         // Shutdown old agent (reap child, prevent zombie); only then may its
-        // sessions be resumed elsewhere.
-        old_agent.shut_down_and_depart(departure).await;
+        // sessions be resumed elsewhere. A process that may still run keeps
+        // its slot: no replacement starts there.
+        if let Some(retained) = old_agent.shut_down_and_depart(departure).await {
+            guard.retain(retained);
+            return;
+        }
 
         if !delay.is_zero() {
             tokio::time::sleep(delay).await;

@@ -54,6 +54,9 @@ pub(crate) struct ResumeContext {
     pub model: Option<String>,
     pub instance: Uuid,
     pub worker_index: usize,
+    /// This worker's lease of the scope's record, when its own process
+    /// claimed it.
+    pub lease: Option<Uuid>,
     pub resume_supported: bool,
     pub poisoned: bool,
 }
@@ -118,7 +121,13 @@ pub(crate) fn resume_decision(
     if live.worker_index != me.worker_index {
         return new(SessionReason::LiveElsewhere);
     }
-    // This slot was respawned without marking its sessions departed.
+    // A live record of this slot that this worker's process did not claim
+    // belongs to a previous process of the slot whose stop was never
+    // confirmed: it may still hold the session.
+    if me.lease != Some(live.lease) {
+        return new(SessionReason::LiveElsewhere);
+    }
+    // This worker released the session from memory; its process still holds it.
     resume(SessionReason::WorkerCrash)
 }
 
@@ -617,11 +626,25 @@ impl AgentPool {
         self.store = store;
     }
 
-    /// Before the pool sleeps: mark every idle worker's owned sessions
-    /// departed so the next turn resumes them.
-    pub(crate) fn depart_idle_sessions(&mut self, departure: Departure) {
-        for agent in self.agents.iter_mut().flatten() {
-            agent.state.depart_all(departure);
+    /// Before the pool sleeps: stop every idle worker and mark the owned
+    /// sessions of each one whose process was confirmed reaped departed, so
+    /// the next turn resumes them. A process that may still run keeps its
+    /// sessions live and leased: no later worker resumes them while it may
+    /// hold them (see [`resume_decision`]).
+    pub(crate) async fn shut_down_idle_workers(&mut self, departure: Departure) {
+        for slot in self.agents.iter_mut() {
+            let Some(mut agent) = slot.take() else {
+                continue;
+            };
+            if agent.acp.shutdown().await {
+                agent.state.depart_all(departure);
+            } else {
+                tracing::error!(
+                    target: "pool::session",
+                    agent = agent.index,
+                    "worker process stop unconfirmed before sleep; its sessions stay pinned"
+                );
+            }
         }
     }
 
@@ -699,6 +722,7 @@ pub(super) async fn acquire_session(
             model: agent.desired_model.clone(),
             instance: store.instance(),
             worker_index: agent.index,
+            lease: agent.state.leases.get(scope).copied(),
             resume_supported: agent.acp.resume_supported(),
             poisoned: store.is_poisoned(scope),
         };

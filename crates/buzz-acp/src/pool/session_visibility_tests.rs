@@ -642,11 +642,9 @@ async fn pool_sleep_retires_status_and_wake_starts_a_new_transition() {
     let (agent, scope, _) = first_turn(&h, &ctx, agent, "first").await;
     let before = h.snapshot(&scope).unwrap();
     let mut pool = AgentPool::from_slots(vec![Some(agent)]);
-    pool.depart_idle_sessions(Departure::IdleSleep);
+    pool.shut_down_idle_workers(Departure::IdleSleep).await;
     assert!(h.snapshot(&scope).is_none());
     assert!(!lock_is_held(&h.generation_lock(&before)));
-    let mut slept = pool.agents_mut()[0].take().unwrap();
-    slept.acp.shutdown().await;
 
     h.control(json!({"snapshot": h.snapshot_path(&scope)}));
     let woken = h.agent(0, &[("RESUME_CAP", "1")]).await;
@@ -664,10 +662,12 @@ async fn worker_crash_retires_status_before_the_replacement_prompt() {
     let h = Harness::new();
     let ctx = Arc::new(h.ctx());
     let agent = h.agent(0, &[("RESUME_CAP", "1")]).await;
-    let (mut agent, scope, _) = first_turn(&h, &ctx, agent, "first").await;
+    let (agent, scope, _) = first_turn(&h, &ctx, agent, "first").await;
     let before = h.snapshot(&scope).unwrap();
-    agent.state.invalidate_all();
-    agent.acp.shutdown().await;
+    assert!(agent
+        .shut_down_and_depart(Departure::WorkerCrash)
+        .await
+        .is_none());
     assert!(h.snapshot(&scope).is_none());
     assert!(!lock_is_held(&h.generation_lock(&before)));
 

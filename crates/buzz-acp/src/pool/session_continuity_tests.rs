@@ -71,6 +71,10 @@ for line in sys.stdin:
         else:
             reply['result'] = catalog() if os.environ.get('RESUME_MODELS') == '1' else {}
     elif method == 'session/prompt':
+        if os.environ.get('CLOSE_STDOUT'):
+            os.close(1)
+            time.sleep(12)
+            break
         time.sleep(float(os.environ.get('PROMPT_DELAY', '0')))
         if os.environ.get('CHECK_STARTED_ROOT'):
             import pathlib
@@ -263,6 +267,7 @@ fn me(store_instance: Uuid) -> ResumeContext {
         model: None,
         instance: store_instance,
         worker_index: 0,
+        lease: None,
         resume_supported: true,
         poisoned: false,
     }
@@ -381,11 +386,16 @@ fn decision_model_change_resumes_the_session() {
         (None, Some("model-b")),
         (Some("model-a"), None),
     ] {
+        let lease = Uuid::from_u128(7);
         let mut ctx = me(ME);
         ctx.model = my_model.map(str::to_owned);
+        ctx.lease = Some(lease);
         assert_eq!(
             resume_reason(decide(
-                stored(|l| l.model = stored_model.map(str::to_owned)),
+                stored(|l| {
+                    l.lease = lease;
+                    l.model = stored_model.map(str::to_owned);
+                }),
                 ctx,
                 false
             )),
@@ -476,9 +486,22 @@ fn decision_departed_resumes_with_departure_reason() {
 
 #[test]
 fn decision_same_slot_unmarked_resumes_as_worker_crash() {
+    let lease = Uuid::from_u128(7);
+    let mut ctx = me(ME);
+    ctx.lease = Some(lease);
     assert_eq!(
-        resume_reason(decide(stored(|_| {}), me(ME), false)),
+        resume_reason(decide(stored(|l| l.lease = lease), ctx, false)),
         SessionReason::WorkerCrash
+    );
+}
+
+#[test]
+fn decision_same_slot_record_of_a_previous_process_is_live_elsewhere() {
+    // A replacement process of the slot does not hold the lease: the
+    // previous process's stop was never confirmed.
+    assert_eq!(
+        new_reason(decide(stored(|_| {}), me(ME), false)),
+        SessionReason::LiveElsewhere
     );
 }
 
@@ -669,13 +692,16 @@ fn stale_owner_invalidation_keeps_newer_record() {
     assert_eq!(live.lease, newer);
 }
 
-#[test]
-fn invalidate_all_marks_worker_crash_without_tombstone() {
+#[tokio::test]
+async fn release_all_keeps_the_record_live_until_the_stop_settles() {
     let fixture = Fixture::new();
     let scope = scope();
-    let (mut state, _) = owned_state(&fixture, &scope, "s-1");
-    state.invalidate_all();
+    let (mut state, lease) = owned_state(&fixture, &scope, "s-1");
+    state.release_all();
     assert!(state.sessions.is_empty());
+    assert_eq!(state.leases.get(&scope), Some(&lease));
+    assert_eq!(fixture.record(&scope).live.unwrap().departed, None);
+    state.depart_durable_all(Departure::WorkerCrash);
     let live = fixture.record(&scope).live.unwrap();
     assert_eq!(live.departed, Some(Departure::WorkerCrash));
 }
@@ -1051,10 +1077,11 @@ async fn idle_worker_transport_death_keeps_session_resumable() {
     assert_eq!(live.session_id, sid);
     // The result handler respawns the worker; its sessions depart once the
     // old process has stopped.
-    result
+    assert!(result
         .agent
         .shut_down_and_depart(Departure::WorkerCrash)
-        .await;
+        .await
+        .is_none());
     assert_eq!(
         fixture.record(&scope).live.unwrap().departed,
         Some(Departure::WorkerCrash)
@@ -1157,6 +1184,7 @@ fn decision_now(fixture: &Fixture, scope: &SessionScope) -> ResumeDecision {
         model: None,
         instance: fixture.store.instance(),
         worker_index: 0,
+        lease: None,
         resume_supported: true,
         poisoned: fixture.store.is_poisoned(scope),
     };
@@ -1172,7 +1200,7 @@ async fn pool_sleep_marks_every_idle_session() {
         Some(idle_worker(&fixture, 1, &b, "s-b").await),
     ]);
     pool.set_session_store(Some(fixture.store.clone()));
-    pool.depart_idle_sessions(Departure::IdleSleep);
+    pool.shut_down_idle_workers(Departure::IdleSleep).await;
     for scope in [&a, &b] {
         assert_eq!(
             fixture.record(scope).live.unwrap().departed,

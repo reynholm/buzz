@@ -241,6 +241,10 @@ pub struct AcpClient {
     #[cfg(test)]
     pub(crate) process_tree_snapshots:
         std::collections::VecDeque<Option<crate::process_tree::ProcessTree>>,
+    /// Test seam: [`AcpClient::shutdown`] leaves the child running and
+    /// reports it unreaped, like a child that outlived the bounded wait.
+    #[cfg(test)]
+    pub(crate) unreapable: bool,
     compactions: compaction::CompactionTracker,
     /// The agent child process (kept alive to prevent zombie).
     child: Child,
@@ -566,7 +570,15 @@ impl AcpClient {
     /// `Drop` cannot await guaranteed reaping.
     /// Call this when you need guaranteed cleanup — e.g., in `run_models`
     /// before process exit.
-    pub async fn shutdown(&mut self) {
+    ///
+    /// Returns whether the child was reaped. `false` means the bounded wait
+    /// gave up or failed, so the process may still run and may still hold
+    /// its provider sessions.
+    pub async fn shutdown(&mut self) -> bool {
+        #[cfg(test)]
+        if self.unreapable {
+            return false;
+        }
         #[cfg(target_os = "linux")]
         if let Some(scope) = &self.resource_scope {
             if let Err(error) = scope.kill() {
@@ -593,9 +605,15 @@ impl AcpClient {
         // give up and let Drop/OS handle it. An unbounded wait here would
         // wedge the harness during respawn or shutdown if a child is stuck.
         match tokio::time::timeout(std::time::Duration::from_secs(5), self.child.wait()).await {
-            Ok(Ok(_)) => {}
-            Ok(Err(e)) => tracing::debug!("child wait error after kill: {e}"),
-            Err(_) => tracing::warn!("child did not exit within 5s after SIGKILL — abandoning"),
+            Ok(Ok(_)) => true,
+            Ok(Err(e)) => {
+                tracing::warn!("child wait error after kill: {e}");
+                false
+            }
+            Err(_) => {
+                tracing::warn!("child did not exit within 5s after SIGKILL — abandoning");
+                false
+            }
         }
     }
 
@@ -814,6 +832,8 @@ impl AcpClient {
             background_child_snapshots: std::collections::VecDeque::new(),
             #[cfg(test)]
             process_tree_snapshots: std::collections::VecDeque::new(),
+            #[cfg(test)]
+            unreapable: false,
             child,
             #[cfg(target_os = "linux")]
             resource_scope,

@@ -358,6 +358,7 @@ async fn unverified_checked_retirement_keeps_the_session_pinned() {
         model: None,
         instance: fixture.store.instance(),
         worker_index: 1,
+        lease: None,
         resume_supported: true,
         poisoned: false,
     };
@@ -377,7 +378,7 @@ async fn unverified_checked_retirement_keeps_the_session_pinned() {
 }
 
 #[tokio::test]
-async fn agent_exit_departs_immediately() {
+async fn agent_exit_departs_once_the_process_is_reaped() {
     let fixture = Fixture::new();
     let human = Keys::generate();
     let (root, scope) = opened_thread(&human, 63);
@@ -392,9 +393,33 @@ async fn agent_exit_departs_immediately() {
     assert!(matches!(result.outcome, PromptOutcome::AgentExited));
     assert_eq!(
         fixture.record(&scope).live.unwrap().departed,
-        Some(Departure::WorkerCrash),
-        "an exited process holds nothing"
+        None,
+        "an exit is not confirmed until the process is reaped"
     );
+    let (tx, mut rx) = tokio::sync::mpsc::channel(2);
+    let mut tasks = tokio::task::JoinSet::new();
+    assert!(crate::spawn_respawn_task(
+        result.agent,
+        &replacement_config(),
+        &mut slot(),
+        &tx,
+        &mut tasks,
+        None,
+        Departure::WorkerCrash,
+    ));
+    let respawn = tokio::time::timeout(Duration::from_secs(10), rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        respawn.retirement.is_none(),
+        "the reaped worker is not kept"
+    );
+    assert_eq!(
+        fixture.record(&scope).live.unwrap().departed,
+        Some(Departure::WorkerCrash)
+    );
+    tasks.shutdown().await;
 }
 
 #[tokio::test]
@@ -520,4 +545,123 @@ async fn completed_setup_is_not_pending() {
     assert!(texts[0].contains(SETUP));
     assert!(!texts[2].contains(SETUP));
     assert!(!fixture.record(&scope).live.unwrap().initial_message_pending);
+}
+#[tokio::test]
+async fn closed_stdout_keeps_the_session_leased_while_the_process_runs() {
+    let fixture = Fixture::new();
+    let (root, scope) = opened_thread(&Keys::generate(), 100);
+    let (ctx, server) = quiet_ctx(&scope, None).await;
+    // The adapter closes its stdout during the prompt but keeps running.
+    let agent = fixture.agent(&[("CLOSE_STDOUT", "1")]).await;
+    let pid = agent.acp.process_id().unwrap();
+    let mut result = failed_turn(agent, &ctx, batch(&scope, root)).await;
+    server.abort();
+    assert!(matches!(result.outcome, PromptOutcome::AgentExited));
+    assert!(process_alive(pid), "the adapter process still runs");
+    let live = fixture.record(&scope).live.unwrap();
+    assert_eq!(
+        live.departed, None,
+        "a departure while the process runs lets another worker resume it"
+    );
+    assert_eq!(
+        result.agent.state.leases.get(&scope),
+        Some(&live.lease),
+        "the worker keeps its lease until its process is reaped"
+    );
+    result.agent.acp.shutdown().await;
+}
+
+/// A worker that owns `scope` and whose process outlives its stop.
+async fn unreapable_owner(fixture: &Fixture, scope: &SessionScope) -> (OwnedAgent, u32) {
+    let mut agent = owning_agent(fixture, scope, &[]).await;
+    agent.acp.unreapable = true;
+    let pid = agent.acp.process_id().unwrap();
+    agent
+        .state
+        .settle_failed_turn(&source(scope), &PromptOutcome::AgentExited);
+    (agent, pid)
+}
+
+/// The worker a respawn handed back because its stop was unconfirmed.
+async fn retained_after_respawn(mut slot: crate::SlotCircuit, agent: OwnedAgent) -> OwnedAgent {
+    let (tx, mut rx) = tokio::sync::mpsc::channel(2);
+    let mut tasks = tokio::task::JoinSet::new();
+    crate::spawn_respawn_task(
+        agent,
+        &replacement_config(),
+        &mut slot,
+        &tx,
+        &mut tasks,
+        None,
+        Departure::WorkerCrash,
+    );
+    let mut result = tokio::time::timeout(Duration::from_secs(10), rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    tasks.shutdown().await;
+    assert!(result.result.is_err(), "no replacement started in the slot");
+    let retirement = result.retirement.take().expect("the worker is retained");
+    assert_eq!(retirement.report, TerminationReport::Unverified);
+    retirement.retained.expect("the original worker is kept")
+}
+
+async fn assert_unconfirmed_stop_keeps_the_session_pinned(slot: crate::SlotCircuit) {
+    let fixture = Fixture::new();
+    let scope = scope();
+    let (agent, pid) = unreapable_owner(&fixture, &scope).await;
+    let mut retained = retained_after_respawn(slot, agent).await;
+    assert!(process_alive(pid));
+    let live = fixture.record(&scope).live.unwrap();
+    assert_eq!(live.departed, None, "the old process may still hold it");
+    assert_eq!(retained.state.leases.get(&scope), Some(&live.lease));
+    let replacement = ResumeContext {
+        adapter: "fake-acp".into(),
+        cwd: "/tmp".into(),
+        model: None,
+        instance: fixture.store.instance(),
+        worker_index: 0,
+        lease: None,
+        resume_supported: true,
+        poisoned: false,
+    };
+    assert_eq!(
+        new_reason(resume_decision(
+            &fixture.store.load(&scope),
+            &replacement,
+            |_| true
+        )),
+        SessionReason::LiveElsewhere,
+        "a later process of the same slot does not resume it"
+    );
+    retained.acp.unreapable = false;
+    assert!(retained.acp.shutdown().await);
+}
+
+#[tokio::test]
+async fn unconfirmed_respawn_stop_keeps_the_session_and_the_slot() {
+    assert_unconfirmed_stop_keeps_the_session_pinned(slot()).await;
+}
+
+#[tokio::test]
+async fn unconfirmed_stop_with_an_open_circuit_keeps_the_session_and_the_slot() {
+    let mut circuit = slot();
+    circuit.open_until = Some(std::time::Instant::now() + Duration::from_secs(60));
+    assert_unconfirmed_stop_keeps_the_session_pinned(circuit).await;
+}
+
+#[tokio::test]
+async fn unconfirmed_stop_before_sleep_keeps_the_session_pinned() {
+    let fixture = Fixture::new();
+    let scope = scope();
+    let mut agent = owning_agent(&fixture, &scope, &[]).await;
+    agent.acp.unreapable = true;
+    let mut pool = AgentPool::from_slots(vec![Some(agent)]);
+    pool.set_session_store(Some(fixture.store.clone()));
+    pool.shut_down_idle_workers(Departure::IdleSleep).await;
+    assert_eq!(
+        fixture.record(&scope).live.unwrap().departed,
+        None,
+        "the process may still hold the session"
+    );
 }

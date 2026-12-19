@@ -296,22 +296,12 @@ impl SessionState {
         count
     }
 
-    /// Invalidate all sessions and turn counters after the agent exited.
-    ///
-    /// The worker process is already gone, so the provider sessions stay
-    /// resumable by any worker: their durable records are marked departed
-    /// rather than discarded. A process that may still run releases its
-    /// sessions with [`Self::release_all`] instead.
-    pub fn invalidate_all(&mut self) {
-        self.depart_durable_all(crate::session_store::Departure::WorkerCrash);
-        self.release_all();
-    }
-
     /// Forget every session in memory only, before the worker's process is
     /// stopped. The durable records and this state's leases are kept: the
     /// old adapter process may still hold the provider sessions, so they are
-    /// marked departed only once it has stopped (see
-    /// `OwnedAgent::depart_after_stop`).
+    /// marked departed only once it was confirmed reaped (see
+    /// `OwnedAgent::depart_after_stop`). An exited adapter (closed stdout) is
+    /// no such confirmation: the process may still run.
     pub(crate) fn release_all(&mut self) {
         self.retire_all_status();
         self.sessions.clear();
@@ -3388,7 +3378,7 @@ async fn run_prompt_execution(
                 match apply_pending_model_switch(agent, &ctx, scope, &sid).await {
                     Ok(()) => {}
                     Err(AcpError::AgentExited) => {
-                        agent.state.invalidate_all();
+                        agent.state.release_all();
                         return (
                             PromptOutcome::AgentExited,
                             requeue_batch_if_queue(&ctx, batch),
@@ -3472,7 +3462,7 @@ async fn run_prompt_execution(
                         (sid, !resumed)
                     }
                     Err(AcpError::AgentExited) => {
-                        agent.state.invalidate_all();
+                        agent.state.release_all();
                         return (
                             PromptOutcome::AgentExited,
                             requeue_batch_if_queue(&ctx, batch),
@@ -3516,7 +3506,7 @@ async fn run_prompt_execution(
                         (sid, true)
                     }
                     Err(AcpError::AgentExited) => {
-                        agent.state.invalidate_all();
+                        agent.state.release_all();
                         return (PromptOutcome::AgentExited, None);
                     }
                     Err(e) => {
@@ -3636,7 +3626,7 @@ async fn run_prompt_execution(
                     .await;
                 }
                 Err(AcpError::AgentExited) => {
-                    agent.state.invalidate_all();
+                    agent.state.release_all();
                     return (
                         PromptOutcome::AgentExited,
                         requeue_batch_if_queue(&ctx, batch),
@@ -3667,7 +3657,7 @@ async fn run_prompt_execution(
                             PromptOutcome::Timeout(TimeoutKind::Idle)
                         }
                         Err(AcpError::AgentExited) => {
-                            agent.state.invalidate_all();
+                            agent.state.release_all();
                             return (
                                 PromptOutcome::AgentExited,
                                 requeue_batch_if_queue(&ctx, batch),
@@ -4170,7 +4160,7 @@ async fn run_prompt_execution(
                                     batch,
                                 );
                                 let retires =
-                                    failure.invalidate_all || failure.outcome.requires_retirement();
+                                    failure.release_all || failure.outcome.requires_retirement();
                                 if let (Some(pick), PromptSource::Channel(scope)) = (pick, &source) {
                                     let cached = agent.model_capabilities.as_ref();
                                     if retires {
@@ -4181,8 +4171,8 @@ async fn run_prompt_execution(
                                         agent.state.switch_model(scope, pick, cached);
                                     }
                                 }
-                                if failure.invalidate_all {
-                                    agent.state.invalidate_all();
+                                if failure.release_all {
+                                    agent.state.release_all();
                                 } else if restart && !failure.outcome.requires_retirement() {
                                     agent.state.invalidate(&source, DiscardCause::UserRestart);
                                 } else {
@@ -4346,7 +4336,7 @@ async fn run_prompt_execution(
         }
         Err(AcpError::AgentExited) => {
             tracing::error!(target: "pool::prompt", "agent {} exited during prompt", agent.index);
-            agent.state.invalidate_all();
+            agent.state.release_all();
             let usage = agent.acp.take_turn_usage();
             publish_agent_turn_metric(
                 &ctx,
@@ -4399,7 +4389,7 @@ async fn run_prompt_execution(
                         "agent {} exited during cancel_with_cleanup",
                         agent.index
                     );
-                    agent.state.invalidate_all();
+                    agent.state.release_all();
                     let usage = agent.acp.take_turn_usage();
                     publish_agent_turn_metric(
                         &ctx,
@@ -5808,9 +5798,10 @@ fn requeue_cancelled_batch(
 struct ControlCancelFailure {
     outcome: PromptOutcome,
     retry_batch: Option<FlushBatch>,
-    /// `AgentExited` invalidates every session on the agent; every other
-    /// failure invalidates only the source that triggered this turn.
-    invalidate_all: bool,
+    /// `AgentExited` releases every session of the agent from memory (they
+    /// depart once its process was reaped); every other failure settles only
+    /// the source that triggered this turn.
+    release_all: bool,
 }
 
 /// Classify a failed control-signal cancellation (steer fallback, interrupt,
@@ -5833,7 +5824,7 @@ fn classify_control_cancel_failure(
     signal: ControlSignal,
     batch: Option<FlushBatch>,
 ) -> ControlCancelFailure {
-    let (outcome, invalidate_all) = match error {
+    let (outcome, release_all) = match error {
         AcpError::AgentExited => (PromptOutcome::AgentExited, true),
         AcpError::IdleTimeout(_) => (PromptOutcome::Timeout(TimeoutKind::Idle), false),
         AcpError::CancelDrainTimeout(grace) => (PromptOutcome::CancelDrainTimeout(grace), false),
@@ -5851,7 +5842,7 @@ fn classify_control_cancel_failure(
     ControlCancelFailure {
         outcome,
         retry_batch: requeue_cancelled_batch(ctx, signal, batch),
-        invalidate_all,
+        release_all,
     }
 }
 
@@ -9947,9 +9938,9 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
     }
 
     #[test]
-    fn test_invalidate_all_clears_everything() {
+    fn test_release_all_clears_everything() {
         let (mut s, _ch_a, _ch_b) = make_state();
-        s.invalidate_all();
+        s.release_all();
 
         assert!(s.sessions.is_empty());
         assert!(s.turn_counts.is_empty());
@@ -9978,9 +9969,9 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
     }
 
     #[test]
-    fn test_invalidate_all_on_empty_state_is_noop() {
+    fn test_release_all_on_empty_state_is_noop() {
         let mut s = SessionState::default();
-        s.invalidate_all(); // should not panic
+        s.release_all(); // should not panic
         assert!(s.sessions.is_empty());
         assert!(s.turn_counts.is_empty());
         assert!(s.core_sections.is_empty());
@@ -10207,7 +10198,7 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
             expected_outcome: &'static str,
             batch_preserved: bool,
             expected_reason: Option<CancelReason>,
-            invalidate_all: bool,
+            release_all: bool,
         }
 
         let cases = [
@@ -10218,7 +10209,7 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
                 expected_outcome: "CancelDrainTimeout",
                 batch_preserved: true,
                 expected_reason: Some(CancelReason::Steer),
-                invalidate_all: false,
+                release_all: false,
             },
             Case {
                 name: "CancelDrainTimeout + Cancel drops the batch",
@@ -10227,7 +10218,7 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
                 expected_outcome: "CancelDrainTimeout",
                 batch_preserved: false,
                 expected_reason: None,
-                invalidate_all: false,
+                release_all: false,
             },
             Case {
                 name: "CancelDrainTimeout + Interrupt preserves batch with Interrupt reason",
@@ -10236,7 +10227,7 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
                 expected_outcome: "CancelDrainTimeout",
                 batch_preserved: true,
                 expected_reason: Some(CancelReason::Interrupt),
-                invalidate_all: false,
+                release_all: false,
             },
             Case {
                 name: "CancelDrainTimeout + Rotate drops the batch",
@@ -10245,7 +10236,7 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
                 expected_outcome: "CancelDrainTimeout",
                 batch_preserved: false,
                 expected_reason: None,
-                invalidate_all: false,
+                release_all: false,
             },
             Case {
                 name: "CancelDrainTimeout + SwitchModel preserves batch with Interrupt reason",
@@ -10257,7 +10248,7 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
                 expected_outcome: "CancelDrainTimeout",
                 batch_preserved: true,
                 expected_reason: Some(CancelReason::Interrupt),
-                invalidate_all: false,
+                release_all: false,
             },
             Case {
                 name: "unexpected HardTimeout cannot become Timeout(Hard)",
@@ -10268,16 +10259,16 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
                 expected_outcome: "CancelDrainTimeout",
                 batch_preserved: true,
                 expected_reason: Some(CancelReason::Steer),
-                invalidate_all: false,
+                release_all: false,
             },
             Case {
-                name: "AgentExited requests all-session invalidation and preserves via Steer",
+                name: "AgentExited releases every session and preserves via Steer",
                 error: || AcpError::AgentExited,
                 signal: ControlSignal::Steer,
                 expected_outcome: "AgentExited",
                 batch_preserved: true,
                 expected_reason: Some(CancelReason::Steer),
-                invalidate_all: true,
+                release_all: true,
             },
             Case {
                 name: "AgentExited + Cancel still drops the batch",
@@ -10286,7 +10277,7 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
                 expected_outcome: "AgentExited",
                 batch_preserved: false,
                 expected_reason: None,
-                invalidate_all: true,
+                release_all: true,
             },
             Case {
                 name: "IdleTimeout maps to Timeout(Idle)",
@@ -10295,7 +10286,7 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
                 expected_outcome: "Timeout(Idle)",
                 batch_preserved: true,
                 expected_reason: Some(CancelReason::Steer),
-                invalidate_all: false,
+                release_all: false,
             },
         ];
 
@@ -10310,8 +10301,8 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
             );
             assert_outcome_matches(&failure.outcome, case.expected_outcome);
             assert_eq!(
-                failure.invalidate_all, case.invalidate_all,
-                "{}: invalidate_all mismatch",
+                failure.release_all, case.release_all,
+                "{}: release_all mismatch",
                 case.name
             );
             match case.expected_reason {
@@ -11538,7 +11529,7 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
     }
 
     #[test]
-    fn test_invalidate_all_clears_canvas_sections() {
+    fn test_release_all_clears_canvas_sections() {
         let ch_a = Uuid::new_v4();
         let ch_b = Uuid::new_v4();
         let mut s = SessionState::default();
@@ -11546,7 +11537,7 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
         s.canvas_sections.insert(conv(ch_b), "canvas-b".into());
         s.sessions.insert(conv(ch_a), "sess-a".into());
 
-        s.invalidate_all();
+        s.release_all();
 
         assert!(s.canvas_sections.is_empty());
         assert!(s.sessions.is_empty());
