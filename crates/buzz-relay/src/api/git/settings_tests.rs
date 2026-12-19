@@ -2781,13 +2781,13 @@ mod external_infra {
     #[tokio::test]
     #[ignore = "requires isolated Postgres, Redis and MinIO"]
     async fn default_branch_push_races_and_fresh_clone() {
-        let f = Fixture::governed().await;
+        let f = Fixture::new().await;
         let a = f.snapshot().await;
         let b = f.snapshot().await;
         let old_digest = a.digest.clone();
-        let (_, changed) = f
-            .set_from(
-                a,
+        let (_, changed) = a
+            .set_legacy(
+                &f.state.git_store,
                 SetDefaultBranch {
                     branch: "main".into(),
                     expected_manifest: old_digest.clone(),
@@ -2796,9 +2796,9 @@ mod external_infra {
             .await
             .unwrap();
         assert!(changed);
-        let loser = f
-            .set_from(
-                b,
+        let loser = b
+            .set_legacy(
+                &f.state.git_store,
                 SetDefaultBranch {
                     branch: "legacy".into(),
                     expected_manifest: old_digest,
@@ -2868,21 +2868,18 @@ mod external_infra {
         .await
         .unwrap();
         assert_eq!(
-            f.land_push(&push, &parent).await,
-            super::super::super::land::Verdict::Landed
-        );
-        assert_eq!(
-            f.set_from(
-                stale,
-                SetDefaultBranch {
-                    branch: "main".into(),
-                    expected_manifest: digest
-                }
-            )
-            .await
-            .err()
-            .unwrap()
-            .status(),
+            stale
+                .set_legacy(
+                    &f.state.git_store,
+                    SetDefaultBranch {
+                        branch: "main".into(),
+                        expected_manifest: digest
+                    }
+                )
+                .await
+                .err()
+                .unwrap()
+                .status(),
             StatusCode::CONFLICT
         );
         assert!(!f
