@@ -21051,3 +21051,19 @@ Expand the fork database for virtual issuer grants and preserve existing identit
 New module: `true`.
 
 - Verify: `cargo run --locked --quiet -p buzz-migration-lint`
+
+## `crates/buzz-cli/src/commands/messages/mention_render.rs`
+
+Resolve verified profile names for CLI mentions while keeping explicit recipient and group support.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-cli`
+
+## `crates/buzz-cli/src/commands/notes.rs`
+
+Resolve verified profile names for CLI mentions while keeping explicit recipient and group support.
+
+New module: `false`.
+
+- Verify: `cargo nextest run --locked -p buzz-cli`

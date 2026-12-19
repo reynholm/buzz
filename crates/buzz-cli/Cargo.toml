@@ -16,7 +16,6 @@ name = "buzz"
 path = "src/main.rs"
 
 [dependencies]
-futures-util = { workspace = true }
 # CLI argument parsing — derive macros + env var support (BUZZ_API_TOKEN auto-wired)
 clap = { version = "4", features = ["derive", "env"] }
 
@@ -25,6 +24,8 @@ reqwest = { workspace = true, features = ["json"] }
 
 # Async runtime — tokio macros + multi-thread for reqwest
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+# Bounded concurrent relay reads
+futures-util = { workspace = true }
 
 # Serialization — JSON body building and response passthrough
 serde = { workspace = true }

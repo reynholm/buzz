@@ -28957,6 +28957,26 @@
       "verification_commands": [
         "cargo run --locked --quiet -p buzz-migration-lint"
       ]
+    },
+    {
+      "path": "crates/buzz-cli/src/commands/messages/mention_render.rs",
+      "responsibility": "Resolve verified profile names for CLI mentions while keeping explicit recipient and group support.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-cli/src/commands/notes.rs",
+      "responsibility": "Resolve verified profile names for CLI mentions while keeping explicit recipient and group support.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-cli"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"
