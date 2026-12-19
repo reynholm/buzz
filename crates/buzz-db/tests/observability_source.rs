@@ -68,28 +68,30 @@ fn database_metrics_and_slow_logs_exclude_sensitive_or_unbounded_fields() {
 }
 
 #[test]
-fn relay_admin_db_wrappers_have_exactly_one_datastore_span() {
-    for (domain, source) in [
+fn relay_admin_wrappers_have_exactly_one_datastore_span() {
+    for (domain, implementation, source) in [
         (
             "relay_admin_actions",
+            "impl crate::Db {",
             include_str!("../src/store/relay_admin_actions.rs"),
         ),
         (
             "relay_operators",
+            "impl crate::ControlPlane {",
             include_str!("../src/store/relay_operators.rs"),
         ),
     ] {
-        let db_impl = source
-            .split_once("impl crate::Db {")
-            .unwrap_or_else(|| panic!("{domain} must own its Db wrappers"))
+        let wrappers = source
+            .split_once(implementation)
+            .unwrap_or_else(|| panic!("{domain} must own its {implementation} wrappers"))
             .1
             .split_once("\n#[cfg(test)]")
-            .unwrap_or_else(|| panic!("{domain} Db wrappers must precede focused tests"))
+            .unwrap_or_else(|| panic!("{domain} wrappers must precede focused tests"))
             .0;
         let mut pending_spans = 0;
         let mut methods = 0;
 
-        for line in db_impl.lines() {
+        for line in wrappers.lines() {
             if line.contains("#[datastore_span(") {
                 pending_spans += 1;
             }
@@ -100,7 +102,7 @@ fn relay_admin_db_wrappers_have_exactly_one_datastore_span() {
             }
         }
 
-        assert!(methods > 0, "{domain} must own public Db wrappers");
+        assert!(methods > 0, "{domain} must own public wrappers");
         assert_eq!(
             pending_spans, 0,
             "{domain} has an unattached datastore span"
