@@ -35,7 +35,7 @@ jobs:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
           fetch-depth: 2
-      - uses: cashapp/activate-hermit@cea9af7913204a965fd488637a8d1811bba2e616 # v1
+      - uses: ./.github/actions/setup
       # The first call of each Hermit tool downloads it. A stalled Node download
       # hung the selection step until this job's cap cancelled every gate. One
       # invocation fetches both tools, so its worst case (under 6 minutes)

@@ -19977,3 +19977,11 @@ Build a shared relay test archive while keeping Desktop artifacts and required c
 New module: `false`.
 
 - Verify: `just ci`
+
+## `.github/actions/setup/action.yml`
+
+Reuse pinned Hermit setup without changing release job tooling
+
+New module: `true`.
+
+- Verify: `just ci`
