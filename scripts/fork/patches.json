@@ -29125,7 +29125,8 @@
       "required_symbols": [],
       "invocation_seams": [],
       "verification_commands": [
-        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+        "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli",
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
       ]
     },
     {
@@ -29706,6 +29707,726 @@
       "invocation_seams": [],
       "verification_commands": [
         "cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli"
+      ]
+    },
+    {
+      "path": "crates/buzz-auth/src/nip_fi/virtual_issuer.rs",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-auth/src/nip_fi/virtual_issuer/tests.rs",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/src/nip_fi.rs",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_after_expiry.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_agent_ok.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_bad_after_removal.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_bad_audience.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_bad_borrow.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_bad_cached.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_bad_client.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_bad_disabled_admit.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_bad_disabled_live.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_bad_disabled_release.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_bad_enable_only.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_bad_expired.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_bad_grant.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_bad_grant_while_off.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_bad_live_regrant.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_bad_member_grant.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_bad_oa.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_bad_operator_grant.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_bad_operator_remove.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_bad_owner.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_bad_owner_conflict.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_bad_owner_disable.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_bad_owner_link_owner.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_bad_owner_link_self.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_bad_owner_link_served.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_bad_owner_switch.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_bad_permissions.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_bad_reenable_enqueue.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_bad_reenable_live.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_bad_reenable_work.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_bad_refused_grant_admits.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_bad_regrant.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_bad_remove_while_off.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_bad_replayed_add.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_bad_replayed_remove.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_bad_self_owner.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_bad_snapshot.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_bad_unlisted_live.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_bad_verify_moved.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_bad_verify_only.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_bad_verify_served.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_bad_verify_transport.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_cross_community.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_disable_then_enable.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_http_only.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_owner_link.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_owner_link_owner.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_refused_edits.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_removal_is_per_community.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_remove_then_regrant.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_self_ok.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_single_denial.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/fixtures/nip_fi_verify_then_decide.jsonl",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-conformance/tests/nip_fi_fixtures.rs",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/runtime/tests/virtual_allowlist_index_postgres_tests.rs",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/nip_fi_virtual.rs",
+      "responsibility": "Validate virtual issuer assertions and serialize community allowlist changes.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/api/nip_fi_allowlist.rs",
+      "responsibility": "Integrate virtual issuer admission, roster management, and grant revocation with the fork relay.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-relay -p buzz-db -p buzz-pubsub"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/api/operator/nip_fi_allowlist.rs",
+      "responsibility": "Integrate virtual issuer admission, roster management, and grant revocation with the fork relay.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-relay -p buzz-db -p buzz-pubsub"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/api/operator/postgres_tests/nip_fi_allowlist_trace_postgres_tests.rs",
+      "responsibility": "Integrate virtual issuer admission, roster management, and grant revocation with the fork relay.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-relay -p buzz-db -p buzz-pubsub"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/conformance/nip_fi.rs",
+      "responsibility": "Integrate virtual issuer admission, roster management, and grant revocation with the fork relay.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-relay -p buzz-db -p buzz-pubsub"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/conformance/nip_fi/breakpoint.rs",
+      "responsibility": "Integrate virtual issuer admission, roster management, and grant revocation with the fork relay.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-relay -p buzz-db -p buzz-pubsub"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/conformance/nip_fi/tests.rs",
+      "responsibility": "Integrate virtual issuer admission, roster management, and grant revocation with the fork relay.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-relay -p buzz-db -p buzz-pubsub"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/handlers/event_virtual_fanout_postgres_tests.rs",
+      "responsibility": "Integrate virtual issuer admission, roster management, and grant revocation with the fork relay.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-relay -p buzz-db -p buzz-pubsub"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/handlers/scheduled_release_ungranted_postgres_tests.rs",
+      "responsibility": "Integrate virtual issuer admission, roster management, and grant revocation with the fork relay.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-relay -p buzz-db -p buzz-pubsub"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/nip_fi_nostr_policy.rs",
+      "responsibility": "Integrate virtual issuer admission, roster management, and grant revocation with the fork relay.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-relay -p buzz-db -p buzz-pubsub"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/nip_fi_virtual_trust.rs",
+      "responsibility": "Integrate virtual issuer admission, roster management, and grant revocation with the fork relay.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-relay -p buzz-db -p buzz-pubsub"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/nip_fi_virtual_trust/audio_batch.rs",
+      "responsibility": "Integrate virtual issuer admission, roster management, and grant revocation with the fork relay.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-relay -p buzz-db -p buzz-pubsub"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/router/tests/nip_fi_admission_trace_postgres_tests.rs",
+      "responsibility": "Integrate virtual issuer admission, roster management, and grant revocation with the fork relay.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-relay -p buzz-db -p buzz-pubsub"
+      ]
+    },
+    {
+      "path": "docs/nip-fi-virtual-issuer-deployment.md",
+      "responsibility": "Document virtual-issuer admission and rollback with the fork migration sequence.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo nextest run --locked -p buzz-auth -p buzz-relay -p buzz-db"
       ]
     }
   ],

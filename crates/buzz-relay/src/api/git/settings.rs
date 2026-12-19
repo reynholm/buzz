@@ -218,6 +218,7 @@ impl DefaultBranchSnapshot {
         serving_write: &buzz_deletion::ServingWriteGuard,
         caller: &[u8],
         issuer_until: Option<chrono::DateTime<chrono::Utc>>,
+        virtual_grant: Option<buzz_db::nip_fi_virtual::VirtualGrant>,
         request: SetDefaultBranch,
     ) -> Result<(Self, bool), Response> {
         let (digest, manifest) = serving_write
@@ -240,6 +241,7 @@ impl DefaultBranchSnapshot {
                 updates: &[],
                 brought: Some(&[]),
                 issuer_until,
+                virtual_grant,
                 // A no-op leaves HEAD as it is, so it has nothing to announce.
                 notice: changed.then_some(super::land::Notice {
                     tenant: &self.tenant,
@@ -314,6 +316,7 @@ struct SettingsAuth {
     delegated_owner: Option<nostr::PublicKey>,
     /// When the verified NIP-FI assertion lapses; `Some` only in Enforce.
     issuer_until: Option<chrono::DateTime<chrono::Utc>>,
+    virtual_grant: Option<buzz_db::nip_fi_virtual::VirtualGrant>,
 }
 
 async fn authenticate(
@@ -353,6 +356,17 @@ async fn authenticate(
         ),
     )
     .await?;
+    let virtual_grant = admission
+        .assertion()
+        .and_then(crate::nip_fi_core::captured_grant);
+    if virtual_grant.is_some() && !state.config.git_governance_enabled {
+        slot.finish(crate::access::AuthResult::Denied(
+            crate::access::AuthReason::Restricted,
+        ));
+        return Err(crate::nip_fi_core::http_denial(
+            buzz_auth::DenialClass::AuthorizationDenied,
+        ));
+    }
     let issuer_until = admission
         .assertion()
         .map(buzz_auth::VerifiedAssertion::upstream_authority_deadline);
@@ -381,8 +395,14 @@ async fn authenticate(
         .or_else(|| relay_members::extract_nip_oa_owner(pubkey.as_bytes(), tag, signed_created_at));
     #[cfg(test)]
     crate::nip_fi_test_hooks::before_http_ban_recheck(tenant.community()).await;
-    let ban =
-        deny_banned_git_principal(&state.db, tenant.community(), &pubkey, owner, token_owner).await;
+    let ban = deny_banned_git_principal(
+        &state.db,
+        tenant.community(),
+        &pubkey,
+        owner,
+        token_owner.map(|proof| proof.key),
+    )
+    .await;
     caller
         .admit(ban, |refused| {
             crate::access::AuthResult::Denied(match refused.status() {
@@ -419,6 +439,7 @@ async fn authenticate(
         caller: pubkey,
         delegated_owner,
         issuer_until,
+        virtual_grant,
     })
 }
 
@@ -599,6 +620,7 @@ async fn set_default_branch(
                 &serving_write,
                 &auth.caller.to_bytes(),
                 auth.issuer_until,
+                auth.virtual_grant,
                 request,
             )
             .await?;

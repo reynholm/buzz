@@ -21187,6 +21187,7 @@ Apply governed Git operations with a compatible rollout for existing repository 
 New module: `false`.
 
 - Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
 
 ## `crates/buzz-conformance/tests/fixtures/git_land_bad_expiry_at_read.jsonl`
 
@@ -21651,3 +21652,579 @@ Apply governed Git operations with a compatible rollout for existing repository 
 New module: `true`.
 
 - Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-auth/src/nip_fi/virtual_issuer.rs`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-auth/src/nip_fi/virtual_issuer/tests.rs`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/src/nip_fi.rs`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_after_expiry.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_agent_ok.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_after_removal.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_audience.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_borrow.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_cached.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_client.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_disabled_admit.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_disabled_live.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_disabled_release.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_enable_only.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_expired.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_grant.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_grant_while_off.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_live_regrant.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_member_grant.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_oa.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_operator_grant.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_operator_remove.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_owner.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_owner_conflict.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_owner_disable.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_owner_link_owner.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_owner_link_self.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_owner_link_served.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_owner_switch.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_permissions.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_reenable_enqueue.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_reenable_live.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_reenable_work.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_refused_grant_admits.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_regrant.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_remove_while_off.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_replayed_add.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_replayed_remove.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_self_owner.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_snapshot.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_unlisted_live.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_verify_moved.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_verify_only.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_verify_served.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_verify_transport.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_cross_community.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_disable_then_enable.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_http_only.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_owner_link.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_owner_link_owner.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_refused_edits.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_removal_is_per_community.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_remove_then_regrant.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_self_ok.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_single_denial.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_verify_then_decide.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/nip_fi_fixtures.rs`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-db/src/runtime/tests/virtual_allowlist_index_postgres_tests.rs`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-db/src/store/nip_fi_virtual.rs`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-relay/src/api/nip_fi_allowlist.rs`
+
+Integrate virtual issuer admission, roster management, and grant revocation with the fork relay.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-relay -p buzz-db -p buzz-pubsub`
+
+## `crates/buzz-relay/src/api/operator/nip_fi_allowlist.rs`
+
+Integrate virtual issuer admission, roster management, and grant revocation with the fork relay.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-relay -p buzz-db -p buzz-pubsub`
+
+## `crates/buzz-relay/src/api/operator/postgres_tests/nip_fi_allowlist_trace_postgres_tests.rs`
+
+Integrate virtual issuer admission, roster management, and grant revocation with the fork relay.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-relay -p buzz-db -p buzz-pubsub`
+
+## `crates/buzz-relay/src/conformance/nip_fi.rs`
+
+Integrate virtual issuer admission, roster management, and grant revocation with the fork relay.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-relay -p buzz-db -p buzz-pubsub`
+
+## `crates/buzz-relay/src/conformance/nip_fi/breakpoint.rs`
+
+Integrate virtual issuer admission, roster management, and grant revocation with the fork relay.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-relay -p buzz-db -p buzz-pubsub`
+
+## `crates/buzz-relay/src/conformance/nip_fi/tests.rs`
+
+Integrate virtual issuer admission, roster management, and grant revocation with the fork relay.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-relay -p buzz-db -p buzz-pubsub`
+
+## `crates/buzz-relay/src/handlers/event_virtual_fanout_postgres_tests.rs`
+
+Integrate virtual issuer admission, roster management, and grant revocation with the fork relay.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-relay -p buzz-db -p buzz-pubsub`
+
+## `crates/buzz-relay/src/handlers/scheduled_release_ungranted_postgres_tests.rs`
+
+Integrate virtual issuer admission, roster management, and grant revocation with the fork relay.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-relay -p buzz-db -p buzz-pubsub`
+
+## `crates/buzz-relay/src/nip_fi_nostr_policy.rs`
+
+Integrate virtual issuer admission, roster management, and grant revocation with the fork relay.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-relay -p buzz-db -p buzz-pubsub`
+
+## `crates/buzz-relay/src/nip_fi_virtual_trust.rs`
+
+Integrate virtual issuer admission, roster management, and grant revocation with the fork relay.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-relay -p buzz-db -p buzz-pubsub`
+
+## `crates/buzz-relay/src/nip_fi_virtual_trust/audio_batch.rs`
+
+Integrate virtual issuer admission, roster management, and grant revocation with the fork relay.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-relay -p buzz-db -p buzz-pubsub`
+
+## `crates/buzz-relay/src/router/tests/nip_fi_admission_trace_postgres_tests.rs`
+
+Integrate virtual issuer admission, roster management, and grant revocation with the fork relay.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-relay -p buzz-db -p buzz-pubsub`
+
+## `docs/nip-fi-virtual-issuer-deployment.md`
+
+Document virtual-issuer admission and rollback with the fork migration sequence.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-relay -p buzz-db`
