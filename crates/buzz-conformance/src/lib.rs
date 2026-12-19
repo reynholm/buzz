@@ -39,6 +39,8 @@
 #![warn(missing_docs)]
 
 pub mod checker;
+pub mod git_land;
+pub mod nip_fi;
 pub mod transitions;
 
 use serde::{Deserialize, Serialize};

@@ -35,16 +35,97 @@ pub fn channel_name_error(name: &str) -> Option<&'static str> {
     }
 }
 
+/// Maximum length of a group handle, in characters. Matches
+/// `channels.handle VARCHAR(64)`.
+pub const MAX_GROUP_HANDLE_CHARS: usize = 64;
+
+/// The refusal for a handle that [`parse_group_handle`] does not accept.
+pub const GROUP_HANDLE_INVALID: &str =
+    "a group handle is 1-64 characters of lowercase a-z, 0-9 and -";
+
+/// A group handle as a kind:9007 or kind:9002 `handle` tag carries it, in
+/// its stored form: a leading `@` is dropped and letters are lowercased, so
+/// handles compare ignoring case. The result is 1 to
+/// [`MAX_GROUP_HANDLE_CHARS`] characters of `[a-z0-9-]`.
+pub fn parse_group_handle(raw: &str) -> Result<String, &'static str> {
+    let handle = raw.strip_prefix('@').unwrap_or(raw).to_ascii_lowercase();
+    let valid = !handle.is_empty()
+        && handle.len() <= MAX_GROUP_HANDLE_CHARS
+        && handle
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+    if valid {
+        Ok(handle)
+    } else {
+        Err(GROUP_HANDLE_INVALID)
+    }
+}
+
+/// The handle a group named `name` gets by default, before any suffix that
+/// keeps it unique: its ASCII letters and digits lowercased, every other run
+/// of characters made one `-`, with no `-` at either end, cut to
+/// [`MAX_GROUP_HANDLE_CHARS`]. A name with no ASCII letter or digit gives
+/// [`DEFAULT_GROUP_HANDLE`]. The result always parses as a handle.
+pub fn group_handle_from_name(name: &str) -> String {
+    let mut handle = String::new();
+    let mut gap = false;
+    for c in canonical_channel_name(name).chars() {
+        if c.is_ascii_alphanumeric() {
+            if gap && !handle.is_empty() {
+                handle.push('-');
+            }
+            gap = false;
+            handle.push(c.to_ascii_lowercase());
+        } else {
+            gap = true;
+        }
+    }
+    handle.truncate(MAX_GROUP_HANDLE_CHARS);
+    let handle = handle.trim_end_matches('-');
+    if handle.is_empty() {
+        DEFAULT_GROUP_HANDLE.to_owned()
+    } else {
+        handle.to_owned()
+    }
+}
+
+/// The default handle of a group whose name has no ASCII letter or digit.
+pub const DEFAULT_GROUP_HANDLE: &str = "group";
+
+/// `base` with the suffix `-n` (none for `n` 1), cut so the whole stays
+/// within [`MAX_GROUP_HANDLE_CHARS`] characters: the `n`th candidate for a
+/// default handle whose earlier candidates are taken. `base` is normally
+/// [`group_handle_from_name`]'s output (ASCII); any other input is cut on a
+/// character boundary, never inside one.
+pub fn group_handle_candidate(base: &str, n: u32) -> String {
+    let fit = |s: &str, max: usize| -> String { s.chars().take(max).collect() };
+    if n <= 1 {
+        return fit(base, MAX_GROUP_HANDLE_CHARS);
+    }
+    let suffix = format!("-{n}");
+    let kept = fit(base, MAX_GROUP_HANDLE_CHARS.saturating_sub(suffix.len()));
+    format!("{}{suffix}", kept.trim_end_matches('-'))
+}
+
 /// Maximum number of labels on one channel.
 pub const MAX_CHANNEL_LABELS: usize = 8;
 
 /// Maximum length of one channel label, in bytes.
 pub const MAX_CHANNEL_LABEL_LEN: usize = 64;
 
+/// Maximum number of messages one channel can pin (NIP-PM).
+pub const MAX_CHANNEL_PINS: usize = 250;
+
 /// Names a label may not take, because the channel type uses the same `t`
 /// tag. A label equal to one of these could make a channel look like
 /// another type. The list includes types that a later relay may add.
-pub const RESERVED_CHANNEL_LABELS: &[&str] = &["stream", "forum", "dm", "workflow", "system"];
+pub const RESERVED_CHANNEL_LABELS: &[&str] =
+    &["stream", "forum", "dm", "workflow", "system", "group"];
+
+/// The `t` value a mentionable group's kind:39000 also carries, after `P`,
+/// so `{"kinds":[39000],"#t":["mentionable"]}` finds every mentionable group.
+/// Following `P`, it is never read as a label (NIP-CL identity tags).
+pub const MENTIONABLE_GROUP_TAG: &str = "mentionable";
 
 /// Why a set of channel labels was refused.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -270,6 +351,9 @@ pub struct MemberPut<'a> {
     pub private: bool,
     /// The channel's `join_role`.
     pub join_role: ChannelJoinRole,
+    /// The channel's `admin_adds` setting: only owners and admins may add
+    /// people or change roles, and nobody may join on their own.
+    pub admin_adds: bool,
     /// The actor's active role, or `None` when the actor is not a member.
     pub actor_role: Option<MemberRole>,
     /// Whether the actor is adding themselves.
@@ -288,6 +372,8 @@ pub enum MemberPutDenial {
     NotAMember,
     /// A non-elevated actor asked for owner or admin.
     ElevatedRoleGrant,
+    /// Only an owner may grant ownership or change an owner's role.
+    OwnershipChange,
     /// A guest, or a non-member where joining does not give `member`, tried
     /// to add someone else. Adding people is a write.
     GuestCannotAdd,
@@ -295,6 +381,10 @@ pub enum MemberPutDenial {
     SelfJoinAboveJoinRole,
     /// The actor may not change the target's active role.
     RoleChange,
+    /// The channel has `admin_adds` on and the actor is not an owner or
+    /// admin: they may not admit anyone, themselves included, or change a
+    /// role.
+    AdminOnlyAdds,
 }
 
 /// Decide a kind:9000 add or role change, and the role to store.
@@ -302,9 +392,12 @@ pub enum MemberPutDenial {
 /// This is the one definition of the admission rules: a guest never adds
 /// anyone; a non-member adds others only where joining gives `member`; a
 /// joiner gets `join_role` or a lower role it asks for; only owners and admins
-/// grant elevated roles; and an active role changes only as
+/// grant admin, only owners grant ownership or change an owner's role;
+/// and an active role changes only as
 /// [`MemberRole::may_change_role`] allows. With no `role` tag, an active member
-/// keeps their role and a new member gets `join_role`.
+/// keeps their role and a new member gets `join_role`. With `admin_adds` on,
+/// only owners and admins admit anyone or change a role; anyone else may only
+/// repeat an active member's current role, which changes nothing.
 ///
 /// Returns the role to store. The last-owner rule needs the owner count and
 /// the target agent's `channel_add_policy` needs its own read; callers check
@@ -313,6 +406,19 @@ pub fn decide_member_put(put: MemberPut<'_>) -> Result<MemberRole, MemberPutDeni
     let actor_elevated = put.actor_role.is_some_and(|role| role.is_elevated());
     if put.private && put.actor_role.is_none() {
         return Err(MemberPutDenial::NotAMember);
+    }
+    if put.admin_adds && !actor_elevated {
+        // A member's put that leaves an active member's role as it is stays
+        // idempotent; anything else is an admission or a role change. A
+        // non-member writes nothing here, as `non_member_may_post` says.
+        let unchanged = put.actor_role.is_some()
+            && put.target_role.is_some_and(|current| {
+                put.requested
+                    .is_none_or(|requested| requested.as_str() == current)
+            });
+        if !unchanged {
+            return Err(MemberPutDenial::AdminOnlyAdds);
+        }
     }
     if put.target_is_actor && put.actor_role.is_none() {
         // A joiner (open channels only; private ones are refused above).
@@ -333,11 +439,20 @@ pub fn decide_member_put(put: MemberPut<'_>) -> Result<MemberRole, MemberPutDeni
     if !put.target_is_actor {
         let may_add = match put.actor_role {
             Some(role) => role.can_post(),
-            None => put.join_role == ChannelJoinRole::Member,
+            None => !put.admin_adds && put.join_role == ChannelJoinRole::Member,
         };
         if !may_add {
             return Err(MemberPutDenial::GuestCannotAdd);
         }
+    }
+
+    if put.actor_role != Some(MemberRole::Owner)
+        && put.requested.is_some_and(|requested| {
+            put.target_role != Some(requested.as_str())
+                && (put.target_role == Some("owner") || requested == MemberRole::Owner)
+        })
+    {
+        return Err(MemberPutDenial::OwnershipChange);
     }
 
     let Some(current) = put.target_role else {
@@ -377,6 +492,13 @@ pub enum ChannelType {
     /// filter names it, or asks for system channels with `#t:["system"]` on
     /// kinds 39000-39003.
     System,
+    /// A named list of people (a Buzz group). Always open, so anyone in the
+    /// community reads its name, description and members; by default only
+    /// owners and admins add people (`admin_adds` is on unless turned off);
+    /// and only people, never agents, are members. Like a system channel it is named-only: the relay
+    /// leaves it out of queries unless a filter names it, or asks for groups
+    /// with `#t:["group"]` on kinds 39000-39003.
+    Group,
 }
 
 /// The channel types that every client knew before NIP-CL added new ones.
@@ -401,6 +523,7 @@ impl ChannelType {
             Self::Dm => "dm",
             Self::Workflow => "workflow",
             Self::System => "system",
+            Self::Group => "group",
         }
     }
 
@@ -410,7 +533,9 @@ impl ChannelType {
     pub fn default_visibility(&self) -> ChannelVisibility {
         match self {
             Self::System => ChannelVisibility::Private,
-            Self::Stream | Self::Forum | Self::Dm | Self::Workflow => ChannelVisibility::Open,
+            Self::Stream | Self::Forum | Self::Dm | Self::Workflow | Self::Group => {
+                ChannelVisibility::Open
+            }
         }
     }
 }
@@ -431,6 +556,7 @@ impl FromStr for ChannelType {
             "dm" => Ok(Self::Dm),
             "workflow" => Ok(Self::Workflow),
             "system" => Ok(Self::System),
+            "group" => Ok(Self::Group),
             other => Err(format!("unknown channel type: {other:?}")),
         }
     }
@@ -482,8 +608,9 @@ impl MemberRole {
     /// Whether an actor whose active role is `actor` may change another
     /// active member's role from `current` to `requested`.
     ///
-    /// Owners and admins may make any change (the last-owner rule is checked
-    /// separately). Any other active member who may post may make a guest a
+    /// Owners may make any change (the last-owner rule is checked separately).
+    /// Admins may change roles other than owner, but cannot grant ownership.
+    /// Any other active member who may post may make a guest a
     /// member: the same authority they have to add a new member. This holds
     /// for agents too; a later restricted-agent level may limit it. Nobody
     /// else may change a role; a guest cannot promote anyone, including
@@ -496,7 +623,8 @@ impl MemberRole {
         let Some(actor) = actor else {
             return false;
         };
-        actor.is_elevated()
+        actor == Self::Owner
+            || (actor == Self::Admin && current != Self::Owner && requested != Self::Owner)
             || (actor.can_post()
                 && current == Self::Guest
                 && matches!(requested, Self::Member | Self::Bot))
@@ -549,8 +677,11 @@ impl FromStr for MemberRole {
 mod tests {
     use super::{
         canonical_channel_name, channel_name_error, channel_type_from_group_state_tags,
-        group_state_identity_tags, parse_channel_labels, ChannelJoinRole, ChannelLabelError,
-        ChannelType, MemberRole, LEGACY_CHANNEL_TYPES, MAX_CHANNEL_LABELS, RESERVED_CHANNEL_LABELS,
+        decide_member_put, group_handle_candidate, group_handle_from_name,
+        group_state_identity_tags, parse_channel_labels, parse_group_handle, ChannelJoinRole,
+        ChannelLabelError, ChannelType, MemberPut, MemberPutDenial, MemberRole,
+        DEFAULT_GROUP_HANDLE, GROUP_HANDLE_INVALID, LEGACY_CHANNEL_TYPES, MAX_CHANNEL_LABELS,
+        RESERVED_CHANNEL_LABELS,
     };
 
     #[test]
@@ -570,6 +701,7 @@ mod tests {
             let _: ChannelType = name.parse().expect("legacy type parses");
         }
         assert!(!LEGACY_CHANNEL_TYPES.contains(&ChannelType::System.as_str()));
+        assert!(!LEGACY_CHANNEL_TYPES.contains(&ChannelType::Group.as_str()));
     }
 
     /// Every channel type name is reserved, so a label cannot pose as a type.
@@ -578,12 +710,13 @@ mod tests {
     /// until its name is in `RESERVED_CHANNEL_LABELS`.
     #[test]
     fn every_channel_type_name_is_a_reserved_label() {
-        const ALL: [ChannelType; 5] = [
+        const ALL: [ChannelType; 6] = [
             ChannelType::Stream,
             ChannelType::Forum,
             ChannelType::Dm,
             ChannelType::Workflow,
             ChannelType::System,
+            ChannelType::Group,
         ];
         for channel_type in ALL {
             match channel_type {
@@ -591,7 +724,8 @@ mod tests {
                 | ChannelType::Forum
                 | ChannelType::Dm
                 | ChannelType::Workflow
-                | ChannelType::System => {}
+                | ChannelType::System
+                | ChannelType::Group => {}
             }
             assert!(
                 RESERVED_CHANNEL_LABELS.contains(&channel_type.as_str()),
@@ -674,7 +808,7 @@ mod tests {
             parse_channel_labels([long.as_str()]),
             Err(ChannelLabelError::Invalid(long.clone()))
         );
-        for reserved in ["stream", "forum", "dm", "workflow", "system"] {
+        for reserved in ["stream", "forum", "dm", "workflow", "system", "group"] {
             assert_eq!(
                 parse_channel_labels([reserved]),
                 Err(ChannelLabelError::Reserved(reserved.to_string()))
@@ -773,13 +907,17 @@ mod tests {
     }
 
     #[test]
-    fn only_elevated_roles_change_roles_except_promoting_a_guest() {
+    fn role_changes_respect_owner_precedence_and_guest_promotion() {
         use MemberRole::*;
         const ALL: [MemberRole; 5] = [Owner, Admin, Member, Guest, Bot];
         for actor in [Owner, Admin] {
             for current in ALL {
                 for requested in ALL {
-                    assert!(MemberRole::may_change_role(Some(actor), current, requested));
+                    assert_eq!(
+                        MemberRole::may_change_role(Some(actor), current, requested),
+                        actor == Owner || (current != Owner && requested != Owner),
+                        "{actor}: {current} -> {requested}"
+                    );
                 }
             }
         }
@@ -805,6 +943,170 @@ mod tests {
     }
 
     #[test]
+    fn admins_cannot_acquire_or_change_ownership_through_member_put() {
+        use MemberRole::*;
+        // New members, existing members (including self), and unknown stored
+        // roles must all use the same ownership boundary. Unchanged roles are
+        // still idempotent, and omitting the role still preserves it.
+        for target_role in [None, Some("member"), Some("admin"), Some("future_role")] {
+            for target_is_actor in [false, true] {
+                let put = MemberPut {
+                    private: true,
+                    join_role: ChannelJoinRole::Member,
+                    admin_adds: false,
+                    actor_role: Some(Admin),
+                    target_is_actor,
+                    target_role,
+                    requested: Some(Owner),
+                };
+                assert_eq!(
+                    decide_member_put(put),
+                    Err(MemberPutDenial::OwnershipChange)
+                );
+                assert_eq!(
+                    decide_member_put(MemberPut {
+                        actor_role: Some(Owner),
+                        ..put
+                    }),
+                    Ok(Owner)
+                );
+            }
+        }
+        for requested in [
+            Some(Admin),
+            Some(Member),
+            Some(Bot),
+            Some(Guest),
+            Some(Owner),
+            None,
+        ] {
+            let result = decide_member_put(MemberPut {
+                private: true,
+                join_role: ChannelJoinRole::Member,
+                admin_adds: false,
+                actor_role: Some(Admin),
+                target_is_actor: false,
+                target_role: Some("owner"),
+                requested,
+            });
+            let expected = if requested.is_none() || requested == Some(Owner) {
+                Ok(Owner)
+            } else {
+                Err(MemberPutDenial::OwnershipChange)
+            };
+            assert_eq!(result, expected, "requested {requested:?}");
+        }
+    }
+
+    /// With `admin_adds` on, only owners and admins admit anyone or change a
+    /// role, in open and private channels alike; anyone else may only repeat
+    /// an active member's current role. Off, the same puts follow the usual
+    /// rules.
+    #[test]
+    fn admin_adds_leaves_admission_to_owners_and_admins() {
+        use MemberRole::*;
+        let denied = Err(MemberPutDenial::AdminOnlyAdds);
+        // (private, actor_role, target_is_actor, target_role, requested, expected with admin_adds)
+        type Case<'a> = (
+            bool,
+            Option<MemberRole>,
+            bool,
+            Option<&'a str>,
+            Option<MemberRole>,
+            Result<MemberRole, MemberPutDenial>,
+        );
+        let cases: &[Case] = &[
+            // A non-member joining an open channel, with or without a role tag.
+            (false, None, true, None, None, denied),
+            (false, None, true, None, Some(Guest), denied),
+            // A non-member adding someone else to an open channel, or naming
+            // an active member with or without their current role.
+            (false, None, false, None, None, denied),
+            (false, None, false, Some("member"), None, denied),
+            (false, None, false, Some("member"), Some(Member), denied),
+            // Members, bots and guests adding someone new.
+            (false, Some(Member), false, None, None, denied),
+            (true, Some(Member), false, None, Some(Guest), denied),
+            (false, Some(Bot), false, None, None, denied),
+            (false, Some(Guest), false, None, None, denied),
+            // A member promoting a guest: a role change.
+            (
+                false,
+                Some(Member),
+                false,
+                Some("guest"),
+                Some(Member),
+                denied,
+            ),
+            // Repeating an active member's role, or no role tag, changes nothing.
+            (
+                false,
+                Some(Member),
+                false,
+                Some("member"),
+                Some(Member),
+                Ok(Member),
+            ),
+            (false, Some(Member), false, Some("guest"), None, Ok(Guest)),
+            (
+                false,
+                Some(Guest),
+                true,
+                Some("guest"),
+                Some(Guest),
+                Ok(Guest),
+            ),
+            // A private channel still answers a non-member first.
+            (
+                true,
+                None,
+                true,
+                None,
+                None,
+                Err(MemberPutDenial::NotAMember),
+            ),
+            // Owners and admins admit and change roles as before.
+            (false, Some(Admin), false, None, None, Ok(Member)),
+            (true, Some(Admin), false, None, Some(Guest), Ok(Guest)),
+            (
+                false,
+                Some(Admin),
+                false,
+                Some("guest"),
+                Some(Member),
+                Ok(Member),
+            ),
+            (true, Some(Owner), false, None, Some(Admin), Ok(Admin)),
+        ];
+        for &(private, actor_role, target_is_actor, target_role, requested, expected) in cases {
+            let put = MemberPut {
+                private,
+                join_role: ChannelJoinRole::Member,
+                admin_adds: true,
+                actor_role,
+                target_is_actor,
+                target_role,
+                requested,
+            };
+            let case = format!(
+                "private {private} actor {actor_role:?} self {target_is_actor} \
+                 target {target_role:?} requested {requested:?}"
+            );
+            assert_eq!(decide_member_put(put), expected, "{case}");
+            if expected == denied {
+                assert_ne!(
+                    decide_member_put(MemberPut {
+                        admin_adds: false,
+                        ..put
+                    }),
+                    denied,
+                    "off: {case}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn channel_names_trim_whitespace_and_drop_all_leading_hashes() {
         assert_eq!(canonical_channel_name("channel"), "channel");
         assert_eq!(canonical_channel_name("#channel"), "channel");
@@ -816,5 +1118,70 @@ mod tests {
         assert_eq!(canonical_channel_name("# #"), "");
         assert_eq!(canonical_channel_name("### ###"), "");
         assert_eq!(canonical_channel_name("channel#topic"), "channel#topic");
+    }
+
+    /// A handle is stored lowercase without its `@`, and only `[a-z0-9-]`
+    /// up to 64 characters is accepted.
+    #[test]
+    fn group_handles_parse_to_their_stored_form() {
+        assert_eq!(parse_group_handle("design").as_deref(), Ok("design"));
+        assert_eq!(
+            parse_group_handle("@Design-Team2").as_deref(),
+            Ok("design-team2")
+        );
+        assert_eq!(parse_group_handle(&"a".repeat(64)).map(|h| h.len()), Ok(64));
+        for bad in [
+            "",
+            "@",
+            "design team",
+            "design_team",
+            "dé",
+            "a.b",
+            &"a".repeat(65),
+        ] {
+            assert_eq!(
+                parse_group_handle(bad),
+                Err(GROUP_HANDLE_INVALID),
+                "{bad:?}"
+            );
+        }
+    }
+
+    /// The default handle keeps a name's ASCII letters and digits and joins
+    /// the rest with single dashes; it always parses as a handle.
+    #[test]
+    fn default_group_handle_comes_from_the_name() {
+        for (name, handle) in [
+            ("Design", Some("design")),
+            ("Design Team", Some("design-team")),
+            ("  #iOS  Platform / Core!! ", Some("ios-platform-core")),
+            ("design-team", Some("design-team")),
+            ("Café crew", Some("caf-crew")),
+            ("🎨🎨", None),
+            ("", None),
+        ] {
+            let derived = group_handle_from_name(name);
+            assert_eq!(derived, handle.unwrap_or(DEFAULT_GROUP_HANDLE), "{name:?}");
+            assert_eq!(parse_group_handle(&derived), Ok(derived.clone()));
+        }
+        let long = format!("{} tail", "a".repeat(63));
+        assert_eq!(group_handle_from_name(&long), "a".repeat(63));
+    }
+
+    /// Suffixed candidates stay valid handles of at most 64 characters.
+    #[test]
+    fn group_handle_candidates_fit_with_their_suffix() {
+        assert_eq!(group_handle_candidate("design", 1), "design");
+        assert_eq!(group_handle_candidate("design", 2), "design-2");
+        let long = format!("{}-b", "a".repeat(61));
+        let candidate = group_handle_candidate(&long, 12);
+        assert_eq!(candidate, format!("{}-12", "a".repeat(61)));
+        assert_eq!(parse_group_handle(&candidate), Ok(candidate.clone()));
+        let full = "a".repeat(64);
+        assert_eq!(group_handle_candidate(&full, 3).len(), 64);
+        // Input that is not ASCII is cut on a character boundary.
+        let wide = "é".repeat(64);
+        assert_eq!(group_handle_candidate(&wide, 3).chars().count(), 64);
+        assert_eq!(group_handle_candidate(&wide, 1).chars().count(), 64);
     }
 }

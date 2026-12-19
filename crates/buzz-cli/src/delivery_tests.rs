@@ -362,6 +362,7 @@ async fn managed_mentions_progress_and_explicit_edit_remain_independent() {
             broadcast: false,
             files: vec![],
             mentions: vec![],
+            mention_groups: vec![],
             from_thread: None,
         },
     )

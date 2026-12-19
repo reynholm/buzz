@@ -643,9 +643,12 @@ async fn drive_enforcement(
 
             match (kick_target, kick_channel) {
                 (Some(target), Some(ch)) => {
-                    crate::handlers::side_effects::apply_kick_live_side_effects(
+                    // Boxed with the revoke below: inlining the subscription
+                    // teardown futures into every admin handler overflows the
+                    // compiler's layout depth in release builds.
+                    Box::pin(crate::handlers::side_effects::apply_kick_live_side_effects(
                         tenant, state, ch, target,
-                    )
+                    ))
                     .await
                     .map_err(|e| {
                         ResolutionError::Internal(format!(
@@ -672,6 +675,9 @@ async fn drive_enforcement(
         if matches!(action, "ban" | "timeout") {
             state.invalidate_restrictions(tenant);
         }
+        if action == "ban" {
+            state.notify_scheduled_send_wake();
+        }
         // A ban closes the target's open sessions clusterwide, matching the
         // in-community kind-9040 ban. It runs before finalize so a crash in
         // between leaves the action non-terminal and recovery re-runs it here;
@@ -680,19 +686,18 @@ async fn drive_enforcement(
             if let Some(target) = target_pubkey.or(rec.enforcement_target_pubkey.as_deref()) {
                 // A failed revoke leaves the action non-terminal so the
                 // recovery worker re-runs it.
-                state
-                    .revoke_live_access(
-                        tenant,
-                        target,
-                        &action_id.to_string(),
-                        "blocked: you are banned from this community",
-                    )
-                    .await
-                    .map_err(|e| {
-                        ResolutionError::Internal(format!(
-                            "action {action_id}: live revoke incomplete: {e}"
-                        ))
-                    })?;
+                Box::pin(state.revoke_live_access(
+                    tenant,
+                    target,
+                    &action_id.to_string(),
+                    "blocked: you are banned from this community",
+                ))
+                .await
+                .map_err(|e| {
+                    ResolutionError::Internal(format!(
+                        "action {action_id}: live revoke incomplete: {e}"
+                    ))
+                })?;
             }
         }
         // Finalize: action → succeeded, report → resolved, outbox rows created.
@@ -774,7 +779,7 @@ async fn run_atomic_mutation(
             let target = ctx
                 .target_pubkey
                 .ok_or_else(|| anyhow::anyhow!("ban requires target_pubkey"))?;
-            state
+            let committed = state
                 .db
                 .execute_ban_with_marker(
                     action_id,
@@ -785,7 +790,8 @@ async fn run_atomic_mutation(
                     ctx.reason,
                 )
                 .await
-                .map_err(|e| anyhow::anyhow!("ban failed: {e}"))
+                .map_err(|e| anyhow::anyhow!("ban failed: {e}"))?;
+            Ok(committed)
         }
         "timeout" => {
             let target = ctx
@@ -846,7 +852,7 @@ async fn run_atomic_mutation(
                 .map_err(|e| anyhow::anyhow!("thread metadata lookup failed: {e}"))?;
             let parent_id = meta.as_ref().and_then(|m| m.parent_event_id.clone());
             let root_id = meta.as_ref().and_then(|m| m.root_event_id.clone());
-            let committed = state
+            let (committed, pin_list) = state
                 .db
                 .execute_delete_with_marker(
                     action_id,
@@ -855,9 +861,13 @@ async fn run_atomic_mutation(
                     target,
                     parent_id.as_deref(),
                     root_id.as_deref(),
+                    &state.relay_keypair,
                 )
                 .await
                 .map_err(|e| anyhow::anyhow!("delete failed: {e}"))?;
+            if let Some(list) = &pin_list {
+                crate::handlers::pins::dispatch_list(tenant, state, list).await;
+            }
             // Same post-commit refresh as NIP-29 DELETE_EVENT: push a fresh
             // 39005 so live badge counts also count down.
             if let (true, Some(meta), Some(root_id)) = (committed, meta, root_id) {

@@ -33,7 +33,7 @@ const WS_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const WS_SIGN_IN_ATTEMPTS: u32 = 3;
 /// Times an HTTP proof is signed while its NIP-FI assertion keeps expiring.
 const AUTHORIZE_ROUNDS: u32 = 3;
-/// How old an HTTP proof may be when sent, well inside the relay's 60 s.
+/// How old an HTTP proof may be when sent, well inside the 60-second window of older relays.
 const PROOF_MAX_AGE_SECS: u64 = 30;
 const RETRY_MAX_ATTEMPTS: u32 = 3;
 
@@ -130,7 +130,7 @@ fn is_moderation_kind(kind: u16) -> bool {
 
 /// Returns `true` for command kinds the relay executes on receipt, outside
 /// event storage and its event-ID deduplication: moderation (9040–9044),
-/// relay-admin (9030–9033), identity archive and unarchive requests
+/// relay-admin (9030–9034), identity archive and unarchive requests
 /// (9035–9036) and the NIP-43 leave request (28936). A blind re-send can
 /// repeat the mutation, so they get the non-idempotent retry policy.
 fn executes_without_dedup(kind: u16) -> bool {
@@ -188,7 +188,9 @@ fn is_safe_media_path_segment(sha256_ext: &str) -> bool {
     match segments.as_slice() {
         [hash] => is_lower_hex_sha256(hash),
         [hash, ext] => is_lower_hex_sha256(hash) && is_safe_media_ext(ext),
-        [hash, "thumb", "webp" | "jpg"] => is_lower_hex_sha256(hash),
+        [hash, "thumb", "webp" | "jpg"] | [hash, "emoji" | "medium" | "large", "webp"] => {
+            is_lower_hex_sha256(hash)
+        }
         _ => false,
     }
 }
@@ -220,7 +222,8 @@ fn media_url_from_input(relay_url: &str, input: &str) -> Result<String, CliError
         };
         if !is_safe_media_path_segment(sha256_ext) {
             return Err(CliError::Usage(
-                "media path must be sha256, sha256.ext, or sha256.thumb.{webp,jpg}".to_string(),
+                "media path must be sha256, sha256.ext, or an image variant like sha256.thumb.webp"
+                    .to_string(),
             ));
         }
         let relay = url::Url::parse(relay_url)
@@ -249,7 +252,8 @@ fn media_url_from_input(relay_url: &str, input: &str) -> Result<String, CliError
     }
     if !is_safe_media_path_segment(sha256_ext) {
         return Err(CliError::Usage(
-            "media input must be sha256, sha256.ext, or sha256.thumb.{webp,jpg}".to_string(),
+            "media input must be sha256, sha256.ext, or an image variant like sha256.thumb.webp"
+                .to_string(),
         ));
     }
     Ok(format!(
@@ -314,6 +318,30 @@ mod media_download_tests {
             media_url_from_input("https://relay.example/", &format!("/media/{hash}.jpg")).unwrap(),
             format!("https://relay.example/media/{hash}.jpg")
         );
+    }
+
+    #[test]
+    fn media_url_accepts_image_variants() {
+        let hash = "a".repeat(64);
+        for variant in [
+            "thumb.webp",
+            "thumb.jpg",
+            "emoji.webp",
+            "medium.webp",
+            "large.webp",
+        ] {
+            assert!(
+                media_url_from_input("https://relay.example", &format!("{hash}.{variant}")).is_ok(),
+                "{variant}"
+            );
+        }
+        for variant in ["emoji.jpg", "small.webp", "thumb.png"] {
+            assert!(
+                media_url_from_input("https://relay.example", &format!("{hash}.{variant}"))
+                    .is_err(),
+                "{variant}"
+            );
+        }
     }
 
     #[test]
@@ -611,26 +639,27 @@ impl BuzzClient {
     ) -> Result<reqwest::RequestBuilder, CliError> {
         // Evidence first: a refresh may wait out adapter retries, and the
         // proof must be signed after it, just before sending, to stay fresh.
-        // Signing may wait out throttling in turn, so evidence that is due
-        // for refresh by then is fetched again, and the proof re-signed when
-        // the assertion changed or that fetch aged the proof.
-        let mut assertion = self.evidence().await?;
+        // Signing may wait out throttling in turn, so the evidence is fetched
+        // again after it and sent with the proof; the proof is re-signed only
+        // when signing or that fetch aged it. The proof covers the request,
+        // not the assertion, so a provider may hand out a new one each time.
+        self.evidence().await?;
         let mut round = 1;
-        let authorization = loop {
+        let (authorization, assertion) = loop {
             // The proof is dated before signing, which may be held for long.
             let signed_at = crate::cached_assertion::unix_now();
             let authorization = self.proof(&proof).await?;
             let current = self.evidence().await?;
             let age = crate::cached_assertion::unix_now().saturating_sub(signed_at);
-            if current == assertion && age < PROOF_MAX_AGE_SECS {
-                break authorization;
+            if age < PROOF_MAX_AGE_SECS {
+                break (authorization, current);
             }
             if round == AUTHORIZE_ROUNDS {
                 return Err(CliError::Unavailable(
-                    "the NIP-FI assertion kept expiring while the proof was signed".into(),
+                    "the request proof kept going stale while it was signed".into(),
                 ));
             }
-            (assertion, round) = (current, round + 1);
+            round += 1;
         };
         let mut req = req.header(reqwest::header::AUTHORIZATION, sensitive(authorization)?);
         if let Some(tag) = self.credentials.auth_tag() {
@@ -1123,7 +1152,7 @@ impl BuzzClient {
     /// Submit a signed Nostr event via POST /events.
     ///
     /// For command kinds the relay executes without deduplication (moderation
-    /// 9040–9044, relay-admin 9030–9033, identity archive 9035–9036, NIP-43
+    /// 9040–9044, relay-admin 9030–9034, identity archive 9035–9036, NIP-43
     /// leave 28936), an ambiguous
     /// outcome (mid-request error, body loss, non-ingest 429, or 502/503/504)
     /// surfaces as `CliError::DeliveryUnknown` instead of being retried.  These
@@ -3120,7 +3149,7 @@ mod federated_identity_route_tests {
     }
 
     /// The relay proof is signed after the assertion arrives, so a slow
-    /// mint (adapter retries can exceed NIP-98's 60 s window) cannot age it.
+    /// mint (adapter retries can outlast a relay's HTTP authorization window) cannot age it.
     #[tokio::test]
     async fn the_relay_proof_is_signed_after_a_slow_mint() {
         use base64::Engine;
@@ -3801,6 +3830,50 @@ mod desktop_throttle_tests {
             "the stale proof is signed again"
         );
         assert_eq!(seen.lock().unwrap().len(), 1);
+    }
+
+    /// A provider handing out a new assertion on every lookup is served:
+    /// the proof is signed once and goes out with the post-sign assertion.
+    #[tokio::test]
+    async fn a_new_assertion_per_lookup_goes_out_after_the_proof() {
+        let (relay, seen) = logging_relay().await;
+        let issued: super::ws_deadline_tests::Log = Default::default();
+        let log = issued.clone();
+        let jti = AtomicUsize::new(0);
+        let signs = Arc::new(AtomicUsize::new(0));
+        let n = signs.clone();
+        let keys = nostr::Keys::generate();
+        let pubkey = keys.public_key().to_hex();
+        let aud = relay.clone();
+        let (c, _) = desktop(
+            &relay,
+            &keys,
+            move || {
+                let now = crate::cached_assertion::unix_now();
+                let token = crate::federated_identity::test_support::jws(serde_json::json!({
+                    "iss": "https://adapter.example",
+                    "sub": "user-1",
+                    "aud": aud,
+                    "iat": now,
+                    "exp": now + 600,
+                    "jti": format!("jti-{}", jti.fetch_add(1, Ordering::SeqCst)),
+                    "nostr_pubkey": pubkey,
+                }));
+                log.lock().unwrap().push(token.clone());
+                token
+            },
+            move |_| {
+                n.fetch_add(1, Ordering::SeqCst);
+                None
+            },
+        )
+        .await;
+        let before = issued.lock().unwrap().len();
+        c.query(&serde_json::json!({})).await.unwrap();
+        assert_eq!(signs.load(Ordering::SeqCst), 1);
+        let issued = issued.lock().unwrap();
+        assert_eq!(issued.len() - before, 2, "one lookup each side of signing");
+        assert_eq!(*seen.lock().unwrap(), [issued.last().unwrap().clone()]);
     }
 
     /// Evidence that keeps expiring while the proof is signed ends retryable

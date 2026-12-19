@@ -11,6 +11,21 @@ cargo deny --manifest-path desktop/src-tauri/Cargo.toml --target x86_64-unknown-
 
 ## Patched vulnerabilities
 
+Both lockfiles select `curve25519-dalek` 5.1.0 for
+[RUSTSEC-2026-0620](https://rustsec.org/advisories/RUSTSEC-2026-0620.html).
+`crypto_box` 0.9.1 still needs `curve25519-dalek` 4.1.3. The pinned stable
+toolchain excludes that version's affected AVX-512 backend. The advisory
+exception covers this dependency until `crypto_box` moves to a patched release.
+The ban on affected 5.x versions guards against a lockfile rollback.
+
+Both workspaces use `serde_json` 1.0.157 for
+[RUSTSEC-2026-0649](https://rustsec.org/advisories/RUSTSEC-2026-0649.html),
+[RUSTSEC-2026-0650](https://rustsec.org/advisories/RUSTSEC-2026-0650.html) and
+[RUSTSEC-2026-0659](https://rustsec.org/advisories/RUSTSEC-2026-0659.html).
+The native workspace uses `cookie` 0.18.3 and `url` 2.5.9 for
+[RUSTSEC-2026-0594](https://rustsec.org/advisories/RUSTSEC-2026-0594.html) and
+[RUSTSEC-2026-0592](https://rustsec.org/advisories/RUSTSEC-2026-0592.html).
+
 The emSign certificate-trust advisories
 [RUSTSEC-2026-0381](https://rustsec.org/advisories/RUSTSEC-2026-0381.html),
 [RUSTSEC-2026-0382](https://rustsec.org/advisories/RUSTSEC-2026-0382.html) and

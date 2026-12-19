@@ -186,7 +186,7 @@ struct PreparedCompaction {
 }
 
 /// Outcome of a successful CAS. Carries the composed manifest so the
-/// caller can derive kind:30618 against `m_after.refs` / `m_after.head` —
+/// land's kind:30618 names `m_after.refs` / `m_after.head` —
 /// these are the values that physically landed, by `Inv_RefEffectApplied`.
 #[derive(Debug)]
 pub struct CasSuccess {
@@ -234,6 +234,7 @@ impl ParentState {
             if_match: None,
             parent_digest: None,
             parent: Manifest {
+                published_at: None,
                 version: MANIFEST_VERSION,
                 head: String::new(),
                 refs: BTreeMap::new(),
@@ -251,13 +252,102 @@ impl ParentState {
     /// `cas_publish` means there's one place where `ParentState`
     /// invariants live; centralizing the I/O in `hydrate` means we read
     /// the pointer once per push, not twice.
-    pub fn from_loaded(etag: ETag, digest: String, parent: Manifest) -> Self {
+    /// `etag` is the cache's, which may trail `digest` (the committed
+    /// state); `None` when the cache is absent.
+    pub fn from_loaded(etag: Option<ETag>, digest: String, parent: Manifest) -> Self {
         Self {
-            if_match: Some(etag),
+            if_match: etag,
             parent_digest: Some(digest),
             parent,
         }
     }
+}
+
+/// The refs and symbolic HEAD shared by the push decision and publication.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkspaceState {
+    /// Every ref in the workspace, mapped to the object id it names.
+    pub refs: BTreeMap<String, String>,
+    /// The symbolic-ref target of `HEAD` (for example `refs/heads/main`), or
+    /// an empty string when `HEAD` is detached or missing.
+    pub head: String,
+}
+
+/// What a finished `git receive-pack` run obliges the relay to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PushDisposition {
+    /// The workspace refs equal the refs it was hydrated from. There is
+    /// nothing to publish; the client is answered with git's own output.
+    RelayOnly,
+    /// The workspace refs changed and git exited normally. The change must
+    /// be published before the client is told anything.
+    Publish,
+    /// The workspace refs changed but git exited abnormally. Its report to
+    /// the client may be incomplete, so nothing is published and the request
+    /// fails.
+    Abort,
+}
+
+/// Decide what to do with a finished push from the refs it left behind.
+///
+/// The decision compares the workspace refs with the refs the workspace was
+/// hydrated from. It does not read git's report-status stream, for two
+/// reasons. A client chooses whether that stream exists, and git exits zero
+/// both for a request that carries no commands and for one a hook declined, so
+/// the stream cannot show that a push was authorized. And a push that updates
+/// one ref and is refused another reports both outcomes, so an `ng` line does
+/// not show that nothing changed.
+///
+/// The decision is sound under one assumption about git: `receive-pack`
+/// changes a ref only by applying a command the client submitted, and only
+/// after the pre-receive hook accepted the whole command list. Then changed
+/// refs imply an accepted push. Unchanged refs imply that any `ok` git
+/// reported belongs to a command that asked for the value the ref already
+/// had, which is true of the published state the workspace was hydrated
+/// from, so git's report can be passed on as it is.
+/// `docs/spec/GitOnObjectStore.tla` states this as `Disposition` and checks
+/// it against the legacy rule.
+pub fn push_disposition(
+    exited_ok: bool,
+    parent_refs: &BTreeMap<String, String>,
+    workspace_refs: &BTreeMap<String, String>,
+) -> PushDisposition {
+    if workspace_refs == parent_refs {
+        PushDisposition::RelayOnly
+    } else if exited_ok {
+        PushDisposition::Publish
+    } else {
+        PushDisposition::Abort
+    }
+}
+
+/// Parse the complete ref inventory before constructing a publication.
+fn parse_ref_snapshot(stdout: &[u8]) -> Result<BTreeMap<String, String>, CasError> {
+    let text = std::str::from_utf8(stdout)
+        .map_err(|_| CasError::PackCapture("for-each-ref output is not UTF-8".into()))?;
+    let mut refs = BTreeMap::new();
+    for (index, line) in text.lines().enumerate() {
+        let Some((name, oid)) = line.split_once(' ').filter(|(name, oid)| {
+            !name.is_empty() && oid.len() == 40 && oid.bytes().all(|byte| byte.is_ascii_hexdigit())
+        }) else {
+            return Err(CasError::PackCapture(format!(
+                "for-each-ref output line {} is malformed",
+                index + 1,
+            )));
+        };
+        if refs.len() >= MAX_MANIFEST_REFS {
+            return Err(CasError::ResourceLimit(format!(
+                "workspace contains more than {MAX_MANIFEST_REFS} refs"
+            )));
+        }
+        if refs.insert(name.to_owned(), oid.to_owned()).is_some() {
+            return Err(CasError::PackCapture(format!(
+                "for-each-ref output line {} repeats a ref",
+                index + 1,
+            )));
+        }
+    }
+    Ok(refs)
 }
 
 /// Read `refs/*` + symbolic-HEAD from the workspace.
@@ -313,26 +403,7 @@ async fn snapshot_workspace_state(
         .await
         .map_err(|e| CasError::PackCapture(format!("for-each-ref stdout read: {e}")))?;
 
-    let mut refs = BTreeMap::new();
-    for line in std::str::from_utf8(&refs_stdout)
-        .unwrap_or_default()
-        .lines()
-    {
-        let mut parts = line.splitn(2, ' ');
-        let (Some(name), Some(oid)) = (parts.next(), parts.next()) else {
-            continue;
-        };
-        if oid.len() != 40 || !oid.chars().all(|c| c.is_ascii_hexdigit()) {
-            warn!(ref_name = %name, oid = %oid, "for-each-ref returned malformed oid; skipping");
-            continue;
-        }
-        if refs.len() >= MAX_MANIFEST_REFS && !refs.contains_key(name) {
-            return Err(CasError::ResourceLimit(format!(
-                "workspace contains more than {MAX_MANIFEST_REFS} refs"
-            )));
-        }
-        refs.insert(name.to_string(), oid.to_string());
-    }
+    let refs = parse_ref_snapshot(&refs_stdout)?;
 
     let mut head_cmd = Command::new("git");
     head_cmd
@@ -350,6 +421,18 @@ async fn snapshot_workspace_state(
     };
 
     Ok((refs, head))
+}
+
+/// Snapshot the workspace once after receive-pack.
+pub async fn snapshot_workspace(repo_path: &Path) -> Result<WorkspaceState, CasError> {
+    let (refs, head) = snapshot_workspace_state(repo_path, scratch_dir_of(repo_path)?).await?;
+    Ok(WorkspaceState { refs, head })
+}
+
+fn scratch_dir_of(repo_path: &Path) -> Result<&Path, CasError> {
+    repo_path
+        .parent()
+        .ok_or_else(|| CasError::PackCapture("repository path has no scratch parent".into()))
 }
 
 fn resolve_published_head(
@@ -925,6 +1008,7 @@ fn compose_after(
         refs,
         packs,
         parent: parent_digest,
+        published_at: None,
     }
 }
 
@@ -942,6 +1026,7 @@ fn compose_compacted_after(
         refs,
         packs: compacted_pack_keys,
         parent: parent_digest,
+        published_at: None,
     }
 }
 
@@ -1027,20 +1112,149 @@ async fn cas_publish_inner(
     parent_state: &ParentState,
     options: PublishOptions,
 ) -> Result<CasSuccess, CasError> {
-    let limits = options.limits;
+    let workspace = snapshot_workspace(repo_path).await?;
+    let prepared = prepare_inner(store, repo_path, parent_state, workspace, None, options).await?;
     let pkey = pointer_key(ctx.community(), owner, repo);
+    match prepared.put_pointer(store, &pkey, parent_state).await? {
+        CasOutcome::Won(_new_etag) => {
+            prepared.record("success");
+            Ok(prepared.into_success())
+        }
+        CasOutcome::LostRace => {
+            prepared.record("cas_conflict");
+            // Surface a typed Conflict carrying the winner so the caller
+            // can reconcile the on-disk workspace without re-reading the
+            // pointer. We re-GET the pointer here on the slow path; a
+            // *third* writer may have landed between our 412 and this
+            // GET, in which case we surface that third winner — also
+            // correct (loser re-pushes against whatever's current).
+            let expected = parent_state
+                .if_match
+                .as_ref()
+                .map(|e| e.0.as_str())
+                .unwrap_or("<first-push>");
+            warn!(
+                pointer = %pkey,
+                expected_etag = %expected,
+                attempted_manifest = %prepared.manifest_key,
+                "CAS lost race; resolving winner for reconcile"
+            );
+            let (winner_manifest, winner_manifest_key) =
+                read_winner_after_conflict(store, &pkey).await?;
+            Err(CasError::Conflict {
+                winner_manifest,
+                winner_manifest_key,
+            })
+        }
+    }
+}
 
-    // Hydrated repositories are direct children of the configured Git scratch
-    // root. Reuse that parent for publication tempfiles so they remain on the
-    // mounted scratch volume without adding another independent path argument.
-    let scratch_dir = repo_path
-        .parent()
-        .ok_or_else(|| CasError::PackCapture("repository path has no scratch parent".into()))?;
+/// A publication with its packs and manifest stored (§Push steps 4–6) and
+/// its commit not yet made. A governed push commits it in the land
+/// (`super::land`) and then writes the pointer as a cache; [`cas_publish`]
+/// commits it by the pointer CAS itself.
+pub struct Prepared {
+    manifest: Manifest,
+    manifest_key: String,
+    digest: String,
+    compaction: Option<CompactionObservation>,
+}
 
-    // Snapshot post-receive-pack state from disk. `parent_state.parent.refs`
-    // are the refs the workspace was hydrated from — `pack-objects --revs`
-    // below uses them as the "negative" set to produce the delta pack.
-    let (refs_after, head_observed) = snapshot_workspace_state(repo_path, scratch_dir).await?;
+impl Prepared {
+    /// The manifest this publication installs.
+    pub fn manifest(&self) -> &Manifest {
+        &self.manifest
+    }
+
+    /// Its content-addressed digest (64-hex).
+    pub fn digest(&self) -> &str {
+        &self.digest
+    }
+
+    /// Record the publication's outcome on the compaction metrics, if it
+    /// compacted.
+    pub fn record(&self, outcome: &'static str) {
+        if let Some(observation) = &self.compaction {
+            record_compaction(
+                outcome,
+                observation.started_at,
+                observation.packs_before,
+                Some(observation.packs_after),
+                Some(observation.compacted_bytes),
+            );
+        }
+    }
+
+    /// Write the pointer from the state the workspace was hydrated from to
+    /// this manifest (§Push step 7).
+    pub async fn put_pointer(
+        &self,
+        store: &GitStore,
+        pointer: &str,
+        parent_state: &ParentState,
+    ) -> Result<CasOutcome, CasError> {
+        let precond = match &parent_state.if_match {
+            Some(e) => Precond::IfMatch(e.clone()),
+            None => Precond::IfNoneMatchStar,
+        };
+        store
+            .put_pointer(pointer, self.digest.as_bytes(), precond)
+            .await
+            .map_err(|error| {
+                self.record("publish_error");
+                error.into()
+            })
+    }
+
+    /// The published state, once committed.
+    pub fn into_success(self) -> CasSuccess {
+        CasSuccess {
+            manifest: self.manifest,
+            manifest_key: self.manifest_key,
+        }
+    }
+}
+
+/// Store a publication's packs and manifest (§Push steps 4–6) without
+/// committing it.
+pub async fn prepare_publish(
+    store: &GitStore,
+    repo_path: &Path,
+    parent_state: &ParentState,
+    workspace: WorkspaceState,
+    limits: PublishLimits,
+) -> Result<Prepared, CasError> {
+    let now = nostr::Timestamp::now().as_secs();
+    let published_at = super::manifest::next_published_at(&parent_state.parent, now);
+    prepare_inner(
+        store,
+        repo_path,
+        parent_state,
+        workspace,
+        Some(published_at),
+        PublishOptions {
+            limits,
+            compaction_threshold: PACK_COMPACTION_THRESHOLD,
+        },
+    )
+    .await
+}
+
+async fn prepare_inner(
+    store: &GitStore,
+    repo_path: &Path,
+    parent_state: &ParentState,
+    workspace: WorkspaceState,
+    published_at: Option<u64>,
+    options: PublishOptions,
+) -> Result<Prepared, CasError> {
+    let limits = options.limits;
+    let scratch_dir = scratch_dir_of(repo_path)?;
+
+    let WorkspaceState {
+        refs: refs_after,
+        head: head_observed,
+    } = workspace;
 
     // Fresh bare repositories can inherit Git's environment-dependent
     // `master` symref even when the first push creates `main`. Publish a real
@@ -1108,7 +1322,7 @@ async fn cas_publish_inner(
         record_compaction("fallback", *started_at, packs_before, None, None);
     }
 
-    let m_after = if let Some(manifest) = compacted_manifest {
+    let mut m_after = if let Some(manifest) = compacted_manifest {
         manifest
     } else {
         // Capture new objects as a delta pack (steps 1–2). The "not" set is
@@ -1169,6 +1383,8 @@ async fn cas_publish_inner(
         )
     };
 
+    m_after.published_at = published_at;
+
     // **Pre-CAS validation** (Sami #2 / Max / Dawn): refuse to commit an
     // un-clone-able manifest. `Manifest::validate` checks every refname
     // against `is_safe_refname`, every oid against `is_hex_oid`, and
@@ -1206,82 +1422,13 @@ async fn cas_publish_inner(
             return Err(error.into());
         }
     };
-    let manifest_digest = digest_from_manifest_key(&manifest_key)?;
-
-    // Step 7: CAS the pointer.
-    let precond = match &parent_state.if_match {
-        Some(e) => Precond::IfMatch(e.clone()),
-        None => Precond::IfNoneMatchStar,
-    };
-    let cas_outcome = match store
-        .put_pointer(&pkey, manifest_digest.as_bytes(), precond)
-        .await
-    {
-        Ok(outcome) => outcome,
-        Err(error) => {
-            if let Some(observation) = &compaction_observation {
-                record_compaction(
-                    "publish_error",
-                    observation.started_at,
-                    observation.packs_before,
-                    Some(observation.packs_after),
-                    Some(observation.compacted_bytes),
-                );
-            }
-            return Err(error.into());
-        }
-    };
-    match cas_outcome {
-        CasOutcome::Won(_new_etag) => {
-            if let Some(observation) = &compaction_observation {
-                record_compaction(
-                    "success",
-                    observation.started_at,
-                    observation.packs_before,
-                    Some(observation.packs_after),
-                    Some(observation.compacted_bytes),
-                );
-            }
-            Ok(CasSuccess {
-                manifest: m_after,
-                manifest_key,
-            })
-        }
-        CasOutcome::LostRace => {
-            if let Some(observation) = &compaction_observation {
-                record_compaction(
-                    "cas_conflict",
-                    observation.started_at,
-                    observation.packs_before,
-                    Some(observation.packs_after),
-                    Some(observation.compacted_bytes),
-                );
-            }
-            // Surface a typed Conflict carrying the winner so the caller
-            // can reconcile the on-disk workspace without re-reading the
-            // pointer. We re-GET the pointer here on the slow path; a
-            // *third* writer may have landed between our 412 and this
-            // GET, in which case we surface that third winner — also
-            // correct (loser re-pushes against whatever's current).
-            let expected = parent_state
-                .if_match
-                .as_ref()
-                .map(|e| e.0.as_str())
-                .unwrap_or("<first-push>");
-            warn!(
-                pointer = %pkey,
-                expected_etag = %expected,
-                attempted_manifest = %manifest_key,
-                "CAS lost race; resolving winner for reconcile"
-            );
-            let (winner_manifest, winner_manifest_key) =
-                read_winner_after_conflict(store, &pkey).await?;
-            Err(CasError::Conflict {
-                winner_manifest,
-                winner_manifest_key,
-            })
-        }
-    }
+    let digest = digest_from_manifest_key(&manifest_key)?;
+    Ok(Prepared {
+        manifest: m_after,
+        manifest_key,
+        digest,
+        compaction: compaction_observation,
+    })
 }
 
 /// Re-read the pointer after a `LostRace` and fetch the winner's manifest.
@@ -1331,6 +1478,24 @@ async fn read_winner_after_conflict(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ref_snapshot_requires_a_complete_inventory() {
+        let oid = "a".repeat(40);
+        let main = format!("refs/heads/main {oid}\n");
+        let tag = format!("refs/tags/v1 {oid}\n");
+        let output = format!("{main}{tag}");
+        assert_eq!(
+            parse_ref_snapshot(output.as_bytes()).unwrap(),
+            BTreeMap::from([
+                ("refs/heads/main".into(), oid.clone()),
+                ("refs/tags/v1".into(), oid)
+            ]),
+        );
+        assert!(parse_ref_snapshot(b"").unwrap().is_empty());
+        assert!(parse_ref_snapshot(format!("{main}malformed\n").as_bytes()).is_err());
+        assert!(parse_ref_snapshot(format!("{main}{main}").as_bytes()).is_err());
+    }
 
     // `pointer_key` is owned by `manifest.rs` and unit-tested there
     // (one source of truth — Max/Sami's centralization point).
@@ -1592,11 +1757,17 @@ mod tests {
     }
 
     fn live_store() -> GitStore {
+        let endpoint =
+            std::env::var("BUZZ_S3_ENDPOINT").unwrap_or_else(|_| "http://localhost:9000".into());
+        let access_key = std::env::var("BUZZ_S3_ACCESS_KEY").unwrap_or_else(|_| "buzz_dev".into());
+        let secret_key =
+            std::env::var("BUZZ_S3_SECRET_KEY").unwrap_or_else(|_| "buzz_dev_secret".into());
+        let bucket = std::env::var("BUZZ_S3_BUCKET").unwrap_or_else(|_| "buzz-media".into());
         GitStore::new(
-            "http://localhost:9000",
-            "buzz_dev",
-            "buzz_dev_secret",
-            "buzz-media",
+            &endpoint,
+            &access_key,
+            &secret_key,
+            &bucket,
             "us-east-1",
             buzz_media::config::S3AddressingStyle::Path,
         )
@@ -1700,6 +1871,7 @@ mod tests {
             refs: parent_refs,
             packs: vec![first_pack_key, second_pack_key],
             parent: None,
+            published_at: None,
         };
         parent.validate().expect("parent manifest");
         let parent_key = store

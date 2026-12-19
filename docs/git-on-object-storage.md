@@ -658,3 +658,14 @@ shown non-vacuous, which is the standard claim for a TLC-checked safety spec.
 | No lost update (T3) | Proved | A3 (no advisory lock needed) |
 | A1/A2/A3 hold on backend | Empirical | Conformance probe (gate) |
 | Liveness / latency | Empirical | Benchmark (out of scope) |
+
+## Upgrading to governed Git
+
+Apply the additive Git migrations before enabling `BUZZ_GIT_GOVERNANCE_ENABLED`.
+Keep the flag unset while relays are running mixed versions. The object-store
+pointer continues to commit existing Git pushes during that stage. Check that
+repository owners and agents have the required roles or grants in each bound
+channel before enabling the flag. Drain pushes on the old fleet, update every
+Git-serving relay, then enable the flag together. Governed reads and writes use
+the committed database row so any rollback after a governed land needs a
+release that can read and honor that row. See [Git governance](git-governance.md).

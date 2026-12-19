@@ -73,7 +73,10 @@ jobs:
       - name: Verify tag-bound release source
         run: scripts/verify-release-ref.sh desktop-v "$VERSION"
 
-      - uses: cashapp/activate-hermit@cea9af7913204a965fd488637a8d1811bba2e616 # v1
+      # Activate the checked-in tool environment with the workflow's cache policy.
+      - name: Activate Hermit
+        shell: bash
+        run: ./bin/hermit env --raw >> "$GITHUB_ENV"
 
       - name: Install desktop dependencies
         run: just desktop-install-ci
@@ -171,7 +174,7 @@ jobs:
 
       - name: Codesign and Notarize
         id: codesign
-        uses: block/apple-codesign-action@679535d1ab7c5a7c18e6f9afcba3464512cc3dde # v1.1.0
+        uses: block/apple-codesign-action@b7b5d37c9a7c4b2e47ec8d095002efebd66ab8dd # v1.1.1
         with:
           osx-codesign-role: ${{ secrets.OSX_CODESIGN_ROLE }}
           codesign-s3-bucket: ${{ secrets.CODESIGN_S3_BUCKET }}
@@ -287,7 +290,10 @@ jobs:
       - name: Verify tag-bound release source
         run: scripts/verify-release-ref.sh desktop-v "$VERSION"
 
-      - uses: cashapp/activate-hermit@cea9af7913204a965fd488637a8d1811bba2e616 # v1
+      # Activate the checked-in tool environment with the workflow's cache policy.
+      - name: Activate Hermit
+        shell: bash
+        run: ./bin/hermit env --raw >> "$GITHUB_ENV"
 
       - name: Install desktop dependencies
         run: just desktop-install-ci
@@ -345,7 +351,7 @@ jobs:
 
       - name: Codesign and Notarize
         id: codesign
-        uses: block/apple-codesign-action@679535d1ab7c5a7c18e6f9afcba3464512cc3dde # v1.1.0
+        uses: block/apple-codesign-action@b7b5d37c9a7c4b2e47ec8d095002efebd66ab8dd # v1.1.1
         with:
           osx-codesign-role: ${{ secrets.OSX_CODESIGN_ROLE }}
           codesign-s3-bucket: ${{ secrets.CODESIGN_S3_BUCKET }}
@@ -509,7 +515,10 @@ jobs:
           VERSION: ${{ needs.setup.outputs.version }}
         run: scripts/verify-release-ref.sh desktop-v "$VERSION"
 
-      - uses: cashapp/activate-hermit@cea9af7913204a965fd488637a8d1811bba2e616 # v1
+      # Activate the checked-in tool environment with the workflow's cache policy.
+      - name: Activate Hermit
+        shell: bash
+        run: ./bin/hermit env --raw >> "$GITHUB_ENV"
 
       - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2.9.1
         with:

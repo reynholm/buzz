@@ -177,11 +177,12 @@ pub async fn resolve_report_decision_atomic(
     sqlx::query(
         r#"
         INSERT INTO moderation_actions (
-            community_id, actor_pubkey, action, target_pubkey, target_event_id,
+            id, community_id, actor_pubkey, action, target_pubkey, target_event_id,
             channel_id, public_reason, actor_authority
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
         "#,
     )
+    .bind(buzz_core::new_row_id())
     .bind(community_id.as_uuid())
     .bind(actor_pubkey)
     .bind(audit_action)
@@ -295,15 +296,16 @@ pub async fn claim_report(
     let action_row = sqlx::query(
         r#"
         INSERT INTO relay_admin_actions (
-            report_id, report_community_id, request_id, actor_pubkey, actor_role,
+            id, report_id, report_community_id, request_id, actor_pubkey, actor_role,
             action, reason, timeout_until, state, enforcement_target_pubkey, enforcement_channel_id
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending', $9, $10)
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pending', $10, $11)
         RETURNING id, report_id, report_community_id, request_id, actor_pubkey, actor_role,
                   action, reason, timeout_until, state, step_marker, cancelled_by, error_message,
                   enforcement_target_pubkey, enforcement_channel_id, enforcement_target_event_id,
                   created_at, updated_at
         "#,
     )
+    .bind(buzz_core::new_row_id())
     .bind(report_id)
     .bind(community_id.as_uuid())
     .bind(request_id)
@@ -323,11 +325,12 @@ pub async fn claim_report(
     sqlx::query(
         r#"
         INSERT INTO moderation_actions (
-            community_id, actor_pubkey, action, target_pubkey, target_event_id,
+            id, community_id, actor_pubkey, action, target_pubkey, target_event_id,
             channel_id, public_reason, actor_authority
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
         "#,
     )
+    .bind(buzz_core::new_row_id())
     .bind(community_id.as_uuid())
     .bind(actor_pubkey)
     .bind(audit_action)
@@ -534,6 +537,14 @@ pub async fn execute_ban_with_marker(
 
     crate::relay_invite::revoke_banned_issuer_invites(tx.conn(), community_id, target_pubkey)
         .await?;
+    // The ban ends the pending scheduled sends of this key and of its agents.
+    crate::scheduled_send::cancel_schedules_in_transaction(
+        &mut tx,
+        crate::scheduled_send::CancelTarget::Pubkey(target_pubkey),
+        "banned",
+        Utc::now().timestamp(),
+    )
+    .await?;
 
     let marker = sqlx::query(
         r#"
@@ -744,6 +755,7 @@ pub async fn execute_kick_with_marker(
         tx.rollback().await?;
         return Ok(KickWithMarkerResult::AlreadyGone);
     }
+    crate::dm::release_dm_identity(tx.conn(), community_id, channel_id, target_pubkey).await?;
 
     let marker = sqlx::query(
         r#"
@@ -776,6 +788,11 @@ pub async fn execute_kick_with_marker(
 ///
 /// The delete is idempotent: if the event is already deleted the marker is still
 /// committed (soft-delete is already-done = success).
+///
+/// A pinned target leaves its channel's NIP-PM pin list in the same
+/// transaction; the list is re-signed with `relay_signer`. Returns whether
+/// this call committed the marker, and the pin list it rewrote.
+#[allow(clippy::too_many_arguments)]
 pub async fn execute_delete_with_marker(
     pool: &PgPool,
     action_id: Uuid,
@@ -784,7 +801,8 @@ pub async fn execute_delete_with_marker(
     target_event_id: &[u8],
     parent_event_id: Option<&[u8]>,
     root_event_id: Option<&[u8]>,
-) -> Result<bool> {
+    relay_signer: &nostr::Keys,
+) -> Result<(bool, Option<buzz_core::StoredEvent>)> {
     let mut tx = crate::begin_community_event_write_transaction(
         pool,
         community_id,
@@ -810,7 +828,7 @@ pub async fn execute_delete_with_marker(
 
     if !owned {
         tx.rollback().await?;
-        return Ok(false);
+        return Ok((false, None));
     }
 
     // Acquire the action-row lock before evaluating the wall-clock expiry check.
@@ -838,8 +856,9 @@ pub async fn execute_delete_with_marker(
     // Canonical delete + thread_metadata counters, fenced by this transaction.
     // Counters move only when the row transitions to deleted, so a second
     // action against an already-deleted target leaves them unchanged.
+    let mut message = None;
     if let Some((_, created_at)) = target {
-        crate::event::soft_delete_event_and_update_thread_in_tx(
+        let (_, channel_id) = crate::event::soft_delete_event_and_update_thread_in_tx(
             &mut tx,
             target_event_id,
             Some(created_at),
@@ -847,7 +866,11 @@ pub async fn execute_delete_with_marker(
             root_event_id,
         )
         .await?;
+        message = channel_id.map(|channel_id| (channel_id, target_event_id));
     }
+    let pin_list = crate::pins::unpin_deleted_messages(&mut tx, message.as_slice(), relay_signer)
+        .await?
+        .pop();
 
     let marker = sqlx::query(
         r#"
@@ -867,11 +890,11 @@ pub async fn execute_delete_with_marker(
 
     if marker.rows_affected() == 0 {
         tx.rollback().await?;
-        return Ok(false);
+        return Ok((false, None));
     }
 
     tx.commit().await?;
-    Ok(true)
+    Ok((true, pin_list))
 }
 
 /// Commit the core mutation step and advance the step_marker to
@@ -1369,11 +1392,12 @@ pub async fn reopen_report(
     sqlx::query(
         r#"
         INSERT INTO relay_admin_actions (
-            report_id, report_community_id, request_id, actor_pubkey, actor_role,
+            id, report_id, report_community_id, request_id, actor_pubkey, actor_role,
             action, reason, state
-        ) VALUES ($1, $2, $3, $4, $5, 'reopen', $6, 'succeeded')
+        ) VALUES ($1, $2, $3, $4, $5, $6, 'reopen', $7, 'succeeded')
         "#,
     )
+    .bind(buzz_core::new_row_id())
     .bind(report_id)
     .bind(community_id.as_uuid())
     .bind(request_id)
@@ -1750,6 +1774,9 @@ pub async fn deploy_kick_member(
     .bind(target_pubkey)
     .execute(tx.conn())
     .await?;
+    if result.rows_affected() > 0 {
+        crate::dm::release_dm_identity(tx.conn(), community_id, channel_id, target_pubkey).await?;
+    }
     tx.commit().await?;
 
     if result.rows_affected() > 0 {
@@ -1867,14 +1894,15 @@ pub async fn claim_direct_action(
     let inserted = sqlx::query(
         r#"
         INSERT INTO relay_admin_actions (
-            report_community_id, request_id, actor_pubkey, actor_role, action, reason,
+            id, report_community_id, request_id, actor_pubkey, actor_role, action, reason,
             timeout_secs, timeout_until, state, enforcement_target_pubkey,
             enforcement_target_event_id, enforcement_channel_id
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending', $9, $10, $11)
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pending', $10, $11, $12)
         ON CONFLICT (report_community_id, request_id) WHERE report_id IS NULL DO NOTHING
         RETURNING *
         "#,
     )
+    .bind(buzz_core::new_row_id())
     .bind(input.community_id.as_uuid())
     .bind(input.request_id)
     .bind(input.actor_pubkey)
@@ -1911,11 +1939,12 @@ pub async fn claim_direct_action(
     sqlx::query(
         r#"
         INSERT INTO moderation_actions (
-            community_id, actor_pubkey, action, target_pubkey, target_event_id,
+            id, community_id, actor_pubkey, action, target_pubkey, target_event_id,
             channel_id, public_reason, actor_authority
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
         "#,
     )
+    .bind(buzz_core::new_row_id())
     .bind(input.community_id.as_uuid())
     .bind(input.actor_pubkey)
     .bind(audit_action)
@@ -2207,8 +2236,10 @@ impl crate::Db {
     }
 
     /// Atomically execute a soft-delete mutation and commit the step marker.
-    /// Returns `true` if this driver committed the marker, `false` if already marked or lease lost.
+    /// Returns `true` if this driver committed the marker, `false` if already marked or lease lost,
+    /// and the NIP-PM pin list the delete rewrote.
     #[datastore_span(name = "execute_delete_with_marker", system = "postgresql")]
+    #[allow(clippy::too_many_arguments)]
     pub async fn execute_delete_with_marker(
         &self,
         action_id: uuid::Uuid,
@@ -2217,7 +2248,8 @@ impl crate::Db {
         target_event_id: &[u8],
         parent_event_id: Option<&[u8]>,
         root_event_id: Option<&[u8]>,
-    ) -> Result<bool> {
+        relay_signer: &nostr::Keys,
+    ) -> Result<(bool, Option<buzz_core::StoredEvent>)> {
         execute_delete_with_marker(
             &self.pool,
             action_id,
@@ -2226,6 +2258,7 @@ impl crate::Db {
             target_event_id,
             parent_event_id,
             root_event_id,
+            relay_signer,
         )
         .await
     }
@@ -2339,6 +2372,26 @@ impl crate::Db {
         claim_token: uuid::Uuid,
     ) -> Result<bool> {
         mark_outbox_delivered(&self.pool, outbox_id, claim_token).await
+    }
+
+    /// Return a claimed, unstarted delivery so another worker can claim it.
+    #[datastore_span(name = "release_admin_outbox_row", system = "postgresql")]
+    pub async fn release_admin_outbox_row(
+        &self,
+        outbox_id: Uuid,
+        claim_token: Uuid,
+    ) -> Result<bool> {
+        let result = sqlx::query(
+            "UPDATE relay_admin_outbox \
+             SET held_by = NULL, lease_expires_at = NULL, outbox_claim_token = NULL, \
+                 updated_at = now() \
+             WHERE id = $1 AND outbox_claim_token = $2 AND state = 'pending'",
+        )
+        .bind(outbox_id)
+        .bind(claim_token)
+        .execute(&self.pool)
+        .await?;
+        Ok(result.rows_affected() > 0)
     }
 
     /// Mark an outbox record as failed, fenced by the claim token.
@@ -3381,9 +3434,11 @@ mod postgres_tests {
                 &nested,
                 Some(&reply),
                 Some(&root),
+                &nostr::Keys::generate(),
             )
             .await
-            .expect("delete");
+            .expect("delete")
+            .0;
             assert!(committed, "each action commits its own marker");
             assert_eq!(
                 counts(&pool, cid, &reply).await,
@@ -3416,9 +3471,11 @@ mod postgres_tests {
             &nested,
             Some(&reply),
             Some(&root),
+            &nostr::Keys::generate(),
         )
         .await
-        .expect("delete");
+        .expect("delete")
+        .0;
         assert!(!committed, "expired lease must not commit");
 
         let deleted: bool = sqlx::query_scalar(
@@ -3483,6 +3540,7 @@ mod postgres_tests {
                 &nr,
                 Some(&pr),
                 Some(&rr),
+                &nostr::Keys::generate(),
             )
             .await
         });
@@ -3551,7 +3609,7 @@ mod postgres_tests {
         // Release the event row without writing a new version.
         locker.rollback().await.expect("release event-row lock");
 
-        let committed = worker.await.expect("worker join").expect("worker result");
+        let committed = worker.await.expect("worker join").expect("worker result").0;
 
         let deleted: bool = sqlx::query_scalar(
             "SELECT deleted_at IS NOT NULL FROM events WHERE community_id = $1 AND id = $2",
@@ -3635,6 +3693,7 @@ mod postgres_tests {
                 &nr,
                 Some(&pr),
                 Some(&rr),
+                &nostr::Keys::generate(),
             )
             .await
         });
@@ -3702,7 +3761,7 @@ mod postgres_tests {
         // Release the row lock without writing a new tuple version.
         locker.rollback().await.expect("release row lock");
 
-        let committed = worker.await.expect("worker join").expect("worker result");
+        let committed = worker.await.expect("worker join").expect("worker result").0;
 
         let deleted: bool = sqlx::query_scalar(
             "SELECT deleted_at IS NOT NULL FROM events WHERE community_id = $1 AND id = $2",
@@ -3748,17 +3807,21 @@ mod postgres_tests {
         let lease_until = Utc::now() + chrono::Duration::seconds(60);
         let (action_id, token) = enforcing_action(&pool, community_id, lease_until).await;
 
-        assert!(execute_delete_with_marker(
-            &pool,
-            action_id,
-            token,
-            cid,
-            &reply,
-            Some(&root),
-            Some(&root)
-        )
-        .await
-        .expect("first delete"));
+        assert!(
+            execute_delete_with_marker(
+                &pool,
+                action_id,
+                token,
+                cid,
+                &reply,
+                Some(&root),
+                Some(&root),
+                &nostr::Keys::generate()
+            )
+            .await
+            .expect("first delete")
+            .0
+        );
         let second = execute_delete_with_marker(
             &pool,
             action_id,
@@ -3767,9 +3830,11 @@ mod postgres_tests {
             &nested,
             Some(&reply),
             Some(&root),
+            &nostr::Keys::generate(),
         )
         .await
-        .expect("second delete");
+        .expect("second delete")
+        .0;
         assert!(!second, "marker already set must roll back");
 
         let deleted: bool = sqlx::query_scalar(
@@ -3790,6 +3855,82 @@ mod postgres_tests {
             counts(&pool, cid, &root).await,
             (0, 1),
             "only the first delete counted"
+        );
+    }
+
+    /// A relay admin's delete of a pinned message takes it out of the
+    /// channel's NIP-PM pin list in the same transaction. The list itself is
+    /// not an admin's to delete.
+    /// Mutation: drop the `unpin_deleted_messages` call → RED; drop the pin
+    /// list check from the shared soft delete → RED.
+    #[tokio::test]
+    #[ignore = "requires Postgres"]
+    async fn admin_delete_unpins_the_message() {
+        use nostr::{EventBuilder, Keys, Kind};
+
+        let pool = setup_pool().await;
+        let community_id = make_community(&pool).await;
+        let cid = CommunityId::from_uuid(community_id);
+        let [root, _, _] = make_thread(&pool, cid).await;
+        let channel: Uuid =
+            sqlx::query_scalar("SELECT channel_id FROM events WHERE community_id = $1 AND id = $2")
+                .bind(community_id)
+                .bind(&root)
+                .fetch_one(&pool)
+                .await
+                .expect("channel");
+        let relay = Keys::generate();
+        let sign = |kind: u16, keys: &Keys| {
+            EventBuilder::new(Kind::Custom(kind), "")
+                .sign_with_keys(keys)
+                .expect("sign")
+        };
+        let notice = sign(40099, &relay);
+        let pinned = crate::Db::from_pool(pool.clone())
+            .apply_pin_command(
+                cid,
+                channel,
+                &sign(40010, &Keys::generate()),
+                &root,
+                crate::pins::PinChange::Pin { notice: &notice },
+                &relay,
+            )
+            .await
+            .expect("pin");
+        let list = pinned.list.expect("the pin writes the list");
+
+        let lease_until = Utc::now() + chrono::Duration::seconds(60);
+        let (action_id, token) = enforcing_action(&pool, community_id, lease_until).await;
+        let refused = execute_delete_with_marker(
+            &pool,
+            action_id,
+            token,
+            cid,
+            list.event.id.as_bytes(),
+            None,
+            None,
+            &relay,
+        )
+        .await
+        .expect_err("the list is not deleted");
+        assert!(refused.to_string().contains("pin list"), "{refused}");
+        let (committed, list) =
+            execute_delete_with_marker(&pool, action_id, token, cid, &root, None, None, &relay)
+                .await
+                .expect("delete");
+        assert!(committed);
+        let list = list.expect("the delete rewrites the pin list");
+        assert_eq!(list.event.pubkey, relay.public_key());
+        assert_eq!(
+            list.event
+                .tags
+                .iter()
+                .map(|tag| tag.as_slice().to_vec())
+                .collect::<Vec<_>>(),
+            [
+                vec!["d".to_owned(), channel.to_string()],
+                vec!["h".to_owned(), channel.to_string()],
+            ]
         );
     }
 

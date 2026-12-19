@@ -16,6 +16,7 @@ use buzz_db::EventQuery;
 
 use crate::handlers::side_effects::{
     publish_nipia_archival_list, publish_nipia_archived, publish_nipia_unarchived,
+    repair_nipia_archival_list,
 };
 use crate::state::AppState;
 
@@ -98,6 +99,11 @@ pub async fn handle_identity_archive_event(
     );
 
     if !changed {
+        // A repeat request repairs a list that an earlier failed publish left
+        // behind; it publishes nothing when the list is current.
+        if let Err(e) = repair_nipia_archival_list(tenant, state).await {
+            warn!(error = %e, "failed to repair NIP-IA archival list");
+        }
         return Ok(());
     }
 
@@ -444,7 +450,11 @@ mod tests {
     async fn test_state(pool: sqlx::PgPool) -> Option<Arc<AppState>> {
         let db = buzz_db::Db::from_pool(pool.clone());
         let config = crate::config::Config::for_test(); // [FI-TRACE-ENV-RACE]
-        let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).ok()?;
+        let mut redis_pool = buzz_pubsub::redis_connection(&config.redis_url).ok()?;
+        redis::cmd("PING")
+            .query_async::<String>(&mut redis_pool)
+            .await
+            .ok()?;
         let pubsub = Arc::new(
             buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                 .await
@@ -510,199 +520,299 @@ mod tests {
         TenantContext::resolved(CommunityId::from_uuid(id), host)
     }
 
-    #[tokio::test]
-    async fn archival_snapshot_advances_timestamp_for_rapid_state_replacement() {
-        let Some(pool) = test_pool().await else {
-            return;
-        };
-        if sqlx::query("SELECT 1 FROM archived_identities LIMIT 1")
-            .execute(&pool)
-            .await
-            .is_err()
-        {
-            return;
-        }
-        let Some(state) = test_state(pool.clone()).await else {
-            return;
-        };
-        let tenant = seed_test_community(&pool).await;
-        let target_hex = Keys::generate().public_key().to_hex();
-        let request_id = "a".repeat(64);
-
-        state
-            .db
-            .archive(
-                tenant.community(),
-                &target_hex,
-                "self",
-                &target_hex,
-                None,
-                None,
-                &request_id,
-            )
-            .await
-            .expect("archive identity");
-        publish_nipia_archival_list(&tenant, &state)
-            .await
-            .expect("publish archived snapshot");
-        let archived_snapshot = state
-            .db
-            .query_events(&EventQuery {
-                kinds: Some(vec![buzz_core::kind::KIND_IA_ARCHIVED_LIST as i32]),
-                pubkey: Some(state.relay_keypair.public_key().to_bytes().to_vec()),
-                global_only: true,
-                limit: Some(1),
-                ..EventQuery::for_community(tenant.community())
-            })
-            .await
-            .expect("query archived snapshot")
-            .into_iter()
-            .next()
-            .expect("archived snapshot exists");
-
-        state
-            .db
-            .unarchive(tenant.community(), &target_hex)
-            .await
-            .expect("unarchive identity");
-        publish_nipia_archival_list(&tenant, &state)
-            .await
-            .expect("publish unarchived snapshot");
-        let final_snapshot = state
-            .db
-            .query_events(&EventQuery {
-                kinds: Some(vec![buzz_core::kind::KIND_IA_ARCHIVED_LIST as i32]),
-                pubkey: Some(state.relay_keypair.public_key().to_bytes().to_vec()),
-                global_only: true,
-                limit: Some(1),
-                ..EventQuery::for_community(tenant.community())
-            })
-            .await
-            .expect("query final snapshot")
-            .into_iter()
-            .next()
-            .expect("final snapshot exists");
-
-        assert!(
-            final_snapshot.event.created_at > archived_snapshot.event.created_at,
-            "replacement snapshots must not rely on random same-second event-id ordering"
-        );
-        assert!(
-            !final_snapshot.event.tags.iter().any(|tag| {
-                let fields = tag.as_slice();
-                fields.first().map(String::as_str) == Some("p")
-                    && fields.get(1).map(String::as_str) == Some(target_hex.as_str())
-            }),
-            "final snapshot must reflect the canonical empty archive set"
-        );
-    }
-
-    /// Carl review 4954871389 test (b): a stale (pre-unarchive) publisher whose
-    /// canonical read predates the unarchive must not strand `target` in the
-    /// authoritative 13535. Deterministic via the `publish_test_hooks` barrier:
-    /// the stale publisher is held right after it reads `{target}`; the
-    /// unarchive and the compliant `{}` publish then run; only then is the stale
-    /// publisher released to attempt its write. Its post-insert
-    /// `snapshot_is_current` drift check sees canonical `{}` ≠ its `{target}`
-    /// snapshot, so it rebuilds and converges. RED-on-revert: replace that guard
-    /// with `let snapshot_is_current = true;` and the released stale publisher
-    /// commits `{target}` last, stranding the unarchived identity.
-    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-    async fn concurrent_archival_publishers_converge_on_canonical_state() {
-        let Some(pool) = test_pool().await else {
-            return;
-        };
-        if sqlx::query("SELECT 1 FROM archived_identities LIMIT 1")
-            .execute(&pool)
-            .await
-            .is_err()
-        {
-            return;
-        }
-        let Some(state) = test_state(pool.clone()).await else {
-            return;
-        };
-        let tenant = seed_test_community(&pool).await;
-        let target_hex = Keys::generate().public_key().to_hex();
-        let request_id = "b".repeat(64);
-
-        // canonical -> {target}
-        state
-            .db
-            .archive(
-                tenant.community(),
-                &target_hex,
-                "self",
-                &target_hex,
-                None,
-                None,
-                &request_id,
-            )
-            .await
-            .expect("archive identity");
-
-        // Arm the barrier, then spawn the stale publisher. It reads the
-        // `{target}` view, reaches the hook, and blocks until released.
-        let (reached_hook, release) =
-            crate::handlers::side_effects::publish_test_hooks::arm(tenant.community());
-        let stale_tenant = tenant.clone();
-        let stale_state = state.clone();
-        let stale_publisher =
-            tokio::spawn(
-                async move { publish_nipia_archival_list(&stale_tenant, &stale_state).await },
-            );
-        // Deterministically wait until the stale publisher has read `{target}`.
-        reached_hook
-            .await
-            .expect("stale publisher reached the post-list_archived hook");
-
-        // canonical -> {} while the stale publisher holds its `{target}` view.
-        state
-            .db
-            .unarchive(tenant.community(), &target_hex)
-            .await
-            .expect("unarchive identity");
-        // Production publishes after every archive-state mutation; do the same.
-        publish_nipia_archival_list(&tenant, &state)
-            .await
-            .expect("publish after unarchive");
-
-        // Release the stale publisher: it must detect drift and converge on `{}`.
-        release.notify_one();
-        stale_publisher
-            .await
-            .expect("join stale publisher")
-            .expect("stale publisher converges without error");
-
-        let final_snapshot = state
-            .db
-            .query_events(&EventQuery {
-                kinds: Some(vec![buzz_core::kind::KIND_IA_ARCHIVED_LIST as i32]),
-                pubkey: Some(state.relay_keypair.public_key().to_bytes().to_vec()),
-                global_only: true,
-                limit: Some(1),
-                ..EventQuery::for_community(tenant.community())
-            })
-            .await
-            .expect("query final snapshot")
-            .into_iter()
-            .next()
-            .expect("final snapshot exists");
-
-        assert!(
-            !final_snapshot.event.tags.iter().any(|tag| {
-                let fields = tag.as_slice();
-                fields.first().map(String::as_str) == Some("p")
-                    && fields.get(1).map(String::as_str) == Some(target_hex.as_str())
-            }),
-            "a stale publisher must converge on the canonical empty set, never \
-             strand the unarchived identity in the authoritative 13535"
-        );
-    }
-
     mod postgres_tests {
         use super::*;
 
+        #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+        #[ignore = "requires Postgres and Redis"]
+        async fn concurrent_archival_publishers_converge_on_an_added_replacement() {
+            // Ignored, so it runs only where Postgres and Redis are provided: a
+            // missing one is a failure, never a silent pass.
+            let pool = test_pool().await.expect("Postgres for an ignored test");
+            let state = test_state(pool.clone())
+                .await
+                .expect("Redis for an ignored test");
+            let tenant = seed_test_community(&pool).await;
+            let target_hex = Keys::generate().public_key().to_hex();
+            let successor_hex = Keys::generate().public_key().to_hex();
+            let archive = |replaced_by: Option<String>, request: &'static str| {
+                let state = state.clone();
+                let community = tenant.community();
+                let target_hex = target_hex.clone();
+                async move {
+                    state
+                        .db
+                        .archive(
+                            community,
+                            &target_hex,
+                            "self",
+                            &target_hex,
+                            None,
+                            replaced_by.as_deref(),
+                            &request.repeat(64),
+                        )
+                        .await
+                        .expect("archive identity")
+                }
+            };
+            assert!(archive(None, "b").await);
+
+            let (reached_hook, release) =
+                crate::handlers::side_effects::publish_test_hooks::arm(tenant.community());
+            let stale_tenant = tenant.clone();
+            let stale_state = state.clone();
+            let stale_publisher = tokio::spawn(async move {
+                publish_nipia_archival_list(&stale_tenant, &stale_state).await
+            });
+            reached_hook
+                .await
+                .expect("stale publisher reached the post-list_archived hook");
+
+            assert!(archive(Some(successor_hex.clone()), "c").await);
+            publish_nipia_archival_list(&tenant, &state)
+                .await
+                .expect("publish after the added replacement");
+
+            release.notify_one();
+            stale_publisher
+                .await
+                .expect("join stale publisher")
+                .expect("stale publisher converges without error");
+
+            let final_snapshot = state
+                .db
+                .query_events(&EventQuery {
+                    kinds: Some(vec![buzz_core::kind::KIND_IA_ARCHIVED_LIST as i32]),
+                    pubkey: Some(state.relay_keypair.public_key().to_bytes().to_vec()),
+                    global_only: true,
+                    limit: Some(1),
+                    ..EventQuery::for_community(tenant.community())
+                })
+                .await
+                .expect("query final snapshot")
+                .into_iter()
+                .next()
+                .expect("final snapshot exists");
+            let listed: Vec<Vec<String>> = final_snapshot
+                .event
+                .tags
+                .iter()
+                .map(|tag| tag.as_slice().to_vec())
+                .filter(|fields| fields.first().map(String::as_str) == Some("p"))
+                .collect();
+            assert_eq!(
+                listed,
+                vec![vec![
+                    "p".to_string(),
+                    target_hex.clone(),
+                    successor_hex.clone()
+                ]],
+                "the newest snapshot must carry the replacement added during the race"
+            );
+        }
+
+        #[tokio::test]
+        #[ignore = "requires Postgres and Redis"]
+        async fn repeat_request_repairs_a_list_left_behind_by_a_failed_publish() {
+            let pool = test_pool().await.expect("Postgres for an ignored test");
+            let state = test_state(pool.clone())
+                .await
+                .expect("Redis for an ignored test");
+            let tenant = seed_test_community(&pool).await;
+            let old_keys = Keys::generate();
+            let old_hex = old_keys.public_key().to_hex();
+            let successor_hex = Keys::generate().public_key().to_hex();
+            let request = |replaced_by: Option<&str>| {
+                let mut tags = vec![
+                    Tag::parse(["-"]).expect("protected tag"),
+                    Tag::parse(["p", old_hex.as_str()]).expect("p tag"),
+                ];
+                if let Some(successor) = replaced_by {
+                    tags.push(Tag::parse(["replaced-by", successor]).expect("replaced-by tag"));
+                }
+                EventBuilder::new(Kind::Custom(KIND_IA_ARCHIVE_REQUEST as u16), "")
+                    .tags(tags)
+                    .allow_self_tagging()
+                    .sign_with_keys(&old_keys)
+                    .expect("sign archive request")
+            };
+            let snapshot = || async {
+                state
+                    .db
+                    .query_events(&EventQuery {
+                        kinds: Some(vec![buzz_core::kind::KIND_IA_ARCHIVED_LIST as i32]),
+                        pubkey: Some(state.relay_keypair.public_key().to_bytes().to_vec()),
+                        global_only: true,
+                        limit: Some(1),
+                        ..EventQuery::for_community(tenant.community())
+                    })
+                    .await
+                    .expect("query snapshot")
+                    .into_iter()
+                    .next()
+                    .expect("snapshot exists")
+                    .event
+            };
+            let deltas = || async {
+                state
+                    .db
+                    .query_events(&EventQuery {
+                        kinds: Some(vec![buzz_core::kind::KIND_IA_ARCHIVED as i32]),
+                        pubkey: Some(state.relay_keypair.public_key().to_bytes().to_vec()),
+                        global_only: true,
+                        ..EventQuery::for_community(tenant.community())
+                    })
+                    .await
+                    .expect("query archive deltas")
+                    .len()
+            };
+            let with_replacement = ["p".to_string(), old_hex.clone(), successor_hex.clone()];
+
+            handle_identity_archive_event(&tenant, &state, &request(None))
+                .await
+                .expect("self archive accepted");
+            assert_eq!(deltas().await, 1);
+            // The replacement commits, and its publish never happens.
+            assert!(state
+                .db
+                .archive(
+                    tenant.community(),
+                    &old_hex,
+                    "self",
+                    &old_hex,
+                    None,
+                    Some(successor_hex.as_str()),
+                    &"b".repeat(64),
+                )
+                .await
+                .expect("commit replacement"));
+            assert!(!snapshot()
+                .await
+                .tags
+                .iter()
+                .any(|tag| tag.as_slice() == with_replacement));
+
+            handle_identity_archive_event(&tenant, &state, &request(Some(successor_hex.as_str())))
+                .await
+                .expect("repeat request accepted");
+            let repaired = snapshot().await;
+            assert!(
+                repaired
+                    .tags
+                    .iter()
+                    .any(|tag| tag.as_slice() == with_replacement),
+                "the repeat request repairs the list"
+            );
+
+            // A current list is left alone, and repairs publish no delta.
+            handle_identity_archive_event(&tenant, &state, &request(Some(successor_hex.as_str())))
+                .await
+                .expect("second repeat accepted");
+            assert_eq!(snapshot().await.id, repaired.id);
+            assert_eq!(deltas().await, 1);
+        }
+
+        #[tokio::test]
+        #[ignore = "requires Postgres and Redis"]
+        async fn rotated_archive_publishes_replacement_once_successor_exists() {
+            // Ignored, so it runs only where Postgres and Redis are provided: a
+            // missing one is a failure, never a silent pass.
+            let pool = test_pool().await.expect("Postgres for an ignored test");
+            let state = test_state(pool.clone())
+                .await
+                .expect("Redis for an ignored test");
+            let tenant = seed_test_community(&pool).await;
+            let old_keys = Keys::generate();
+            let old_hex = old_keys.public_key().to_hex();
+            let successor_hex = Keys::generate().public_key().to_hex();
+            let request = |replaced_by: Option<&str>| {
+                let mut tags = vec![
+                    Tag::parse(["-"]).expect("protected tag"),
+                    Tag::parse(["p", old_hex.as_str()]).expect("p tag"),
+                    Tag::parse(["reason", "rotated"]).expect("reason tag"),
+                ];
+                if let Some(successor) = replaced_by {
+                    tags.push(Tag::parse(["replaced-by", successor]).expect("replaced-by tag"));
+                }
+                EventBuilder::new(Kind::Custom(KIND_IA_ARCHIVE_REQUEST as u16), "")
+                    .tags(tags)
+                    .allow_self_tagging()
+                    .sign_with_keys(&old_keys)
+                    .expect("sign archive request")
+            };
+            let deltas = || async {
+                state
+                    .db
+                    .query_events(&EventQuery {
+                        kinds: Some(vec![buzz_core::kind::KIND_IA_ARCHIVED as i32]),
+                        pubkey: Some(state.relay_keypair.public_key().to_bytes().to_vec()),
+                        global_only: true,
+                        ..EventQuery::for_community(tenant.community())
+                    })
+                    .await
+                    .expect("query archive deltas")
+            };
+            let replacement = |event: &Event| {
+                event.tags.iter().find_map(|tag| {
+                    let fields = tag.as_slice();
+                    (fields.first().map(String::as_str) == Some("replaced-by"))
+                        .then(|| fields.get(1).cloned())
+                        .flatten()
+                })
+            };
+
+            for replaced_by in [
+                None,
+                None,
+                Some(successor_hex.as_str()),
+                Some(successor_hex.as_str()),
+            ] {
+                handle_identity_archive_event(&tenant, &state, &request(replaced_by))
+                    .await
+                    .expect("self archive accepted");
+            }
+
+            let published = deltas().await;
+            assert_eq!(
+                published.len(),
+                2,
+                "one delta for the archive and one for the added replacement; repeats publish nothing"
+            );
+            let mut replacements: Vec<_> =
+                published.iter().map(|e| replacement(&e.event)).collect();
+            replacements.sort();
+            assert_eq!(replacements, vec![None, Some(successor_hex.clone())]);
+            let row = state
+                .db
+                .list_archived(tenant.community())
+                .await
+                .expect("list archived")
+                .into_iter()
+                .find(|row| row.pubkey == old_hex)
+                .expect("archived row");
+            assert_eq!(row.replaced_by.as_deref(), Some(successor_hex.as_str()));
+
+            // The snapshot carries the replacement next to the archived key.
+            let snapshot = state
+                .db
+                .query_events(&EventQuery {
+                    kinds: Some(vec![buzz_core::kind::KIND_IA_ARCHIVED_LIST as i32]),
+                    pubkey: Some(state.relay_keypair.public_key().to_bytes().to_vec()),
+                    global_only: true,
+                    limit: Some(1),
+                    ..EventQuery::for_community(tenant.community())
+                })
+                .await
+                .expect("query snapshot")
+                .into_iter()
+                .next()
+                .expect("snapshot exists");
+            assert!(
+                snapshot.event.tags.iter().any(|tag| tag.as_slice()
+                    == ["p".to_string(), old_hex.clone(), successor_hex.clone()]),
+                "snapshot lists the archived key with its replacement"
+            );
+        }
         /// NIP-IA: every snapshot's `created_at` is strictly past the previous
         /// one's, even when publishers race on one head. Concurrent publishers
         /// each read the head behind the replacement lock. RED-on-revert: with the
@@ -751,71 +861,238 @@ mod tests {
                 "snapshots must never share a created_at: {stamps:?}"
             );
         }
-    }
 
-    #[tokio::test]
-    async fn owner_archive_rejects_stale_request_after_live_kind0_owner_flip() {
-        let Some(pool) = test_pool().await else {
-            return;
-        };
-        if sqlx::query("SELECT 1 FROM archived_identities LIMIT 1")
-            .execute(&pool)
-            .await
-            .is_err()
-        {
-            return;
-        }
-        let Some(state) = test_state(pool.clone()).await else {
-            return;
-        };
-        let tenant = seed_test_community(&pool).await;
+        #[tokio::test]
+        #[ignore = "requires Postgres and Redis"]
+        async fn archival_snapshot_advances_timestamp_for_rapid_state_replacement() {
+            let pool = test_pool().await.expect("Postgres for an ignored test");
+            let state = test_state(pool.clone())
+                .await
+                .expect("Redis for an ignored test");
+            let tenant = seed_test_community(&pool).await;
+            let target_hex = Keys::generate().public_key().to_hex();
+            let request_id = "a".repeat(64);
 
-        let owner_keys = Keys::generate();
-        let other_owner_keys = Keys::generate();
-        let target_keys = Keys::generate();
-        let target_pubkey = target_keys.public_key();
-        let target_hex = target_pubkey.to_hex();
-        let now = nostr::Timestamp::now().as_secs();
-
-        let live_profile = profile_event(&target_keys, auth_tag(&owner_keys, &target_pubkey), now);
-        state
-            .db
-            .replace_addressable_event(tenant.community(), &live_profile, None)
-            .await
-            .expect("insert initial target kind:0");
-
-        let request_auth = auth_tag(&owner_keys, &target_pubkey);
-        let archive_request = owner_archive_request(&owner_keys, &target_hex, request_auth.clone());
-        handle_identity_archive_event(&tenant, &state, &archive_request)
-            .await
-            .expect("owner archive accepted while live kind:0 attests owner");
-        assert!(
             state
                 .db
-                .is_archived(tenant.community(), &target_hex)
+                .archive(
+                    tenant.community(),
+                    &target_hex,
+                    "self",
+                    &target_hex,
+                    None,
+                    None,
+                    &request_id,
+                )
                 .await
-                .expect("is_archived"),
-            "first owner archive should mutate archive state"
-        );
+                .expect("archive identity");
+            publish_nipia_archival_list(&tenant, &state)
+                .await
+                .expect("publish archived snapshot");
+            let archived_snapshot = state
+                .db
+                .query_events(&EventQuery {
+                    kinds: Some(vec![buzz_core::kind::KIND_IA_ARCHIVED_LIST as i32]),
+                    pubkey: Some(state.relay_keypair.public_key().to_bytes().to_vec()),
+                    global_only: true,
+                    limit: Some(1),
+                    ..EventQuery::for_community(tenant.community())
+                })
+                .await
+                .expect("query archived snapshot")
+                .into_iter()
+                .next()
+                .expect("archived snapshot exists");
 
-        let revoked_profile = profile_event(
-            &target_keys,
-            auth_tag(&other_owner_keys, &target_pubkey),
-            now + 1,
-        );
-        state
-            .db
-            .replace_addressable_event(tenant.community(), &revoked_profile, None)
-            .await
-            .expect("replace target kind:0");
+            state
+                .db
+                .unarchive(tenant.community(), &target_hex)
+                .await
+                .expect("unarchive identity");
+            publish_nipia_archival_list(&tenant, &state)
+                .await
+                .expect("publish unarchived snapshot");
+            let final_snapshot = state
+                .db
+                .query_events(&EventQuery {
+                    kinds: Some(vec![buzz_core::kind::KIND_IA_ARCHIVED_LIST as i32]),
+                    pubkey: Some(state.relay_keypair.public_key().to_bytes().to_vec()),
+                    global_only: true,
+                    limit: Some(1),
+                    ..EventQuery::for_community(tenant.community())
+                })
+                .await
+                .expect("query final snapshot")
+                .into_iter()
+                .next()
+                .expect("final snapshot exists");
 
-        let stale_request = owner_archive_request(&owner_keys, &target_hex, request_auth);
-        let err = handle_identity_archive_event(&tenant, &state, &stale_request)
-            .await
-            .expect_err("stale owner request must be rejected after live kind:0 owner flip");
-        assert!(
-            err.contains("live kind:0 no longer attests"),
-            "unexpected error: {err}"
-        );
+            assert!(
+                final_snapshot.event.created_at > archived_snapshot.event.created_at,
+                "replacement snapshots must not rely on random same-second event-id ordering"
+            );
+            assert!(
+                !final_snapshot.event.tags.iter().any(|tag| {
+                    let fields = tag.as_slice();
+                    fields.first().map(String::as_str) == Some("p")
+                        && fields.get(1).map(String::as_str) == Some(target_hex.as_str())
+                }),
+                "final snapshot must reflect the canonical empty archive set"
+            );
+        }
+
+        /// Carl review 4954871389 test (b): a stale (pre-unarchive) publisher whose
+        /// canonical read predates the unarchive must not strand `target` in the
+        /// authoritative 13535. Deterministic via the `publish_test_hooks` barrier:
+        /// the stale publisher is held right after it reads `{target}`; the
+        /// unarchive and the compliant `{}` publish then run; only then is the stale
+        /// publisher released to attempt its write. Its post-insert
+        /// `snapshot_is_current` drift check sees canonical `{}` ≠ its `{target}`
+        /// snapshot, so it rebuilds and converges. RED-on-revert: replace that guard
+        /// with `let snapshot_is_current = true;` and the released stale publisher
+        /// commits `{target}` last, stranding the unarchived identity.
+        #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+        #[ignore = "requires Postgres and Redis"]
+        async fn concurrent_archival_publishers_converge_on_canonical_state() {
+            let pool = test_pool().await.expect("Postgres for an ignored test");
+            let state = test_state(pool.clone())
+                .await
+                .expect("Redis for an ignored test");
+            let tenant = seed_test_community(&pool).await;
+            let target_hex = Keys::generate().public_key().to_hex();
+            let request_id = "b".repeat(64);
+
+            // canonical -> {target}
+            state
+                .db
+                .archive(
+                    tenant.community(),
+                    &target_hex,
+                    "self",
+                    &target_hex,
+                    None,
+                    None,
+                    &request_id,
+                )
+                .await
+                .expect("archive identity");
+
+            // Arm the barrier, then spawn the stale publisher. It reads the
+            // `{target}` view, reaches the hook, and blocks until released.
+            let (reached_hook, release) =
+                crate::handlers::side_effects::publish_test_hooks::arm(tenant.community());
+            let stale_tenant = tenant.clone();
+            let stale_state = state.clone();
+            let stale_publisher = tokio::spawn(async move {
+                publish_nipia_archival_list(&stale_tenant, &stale_state).await
+            });
+            // Deterministically wait until the stale publisher has read `{target}`.
+            reached_hook
+                .await
+                .expect("stale publisher reached the post-list_archived hook");
+
+            // canonical -> {} while the stale publisher holds its `{target}` view.
+            state
+                .db
+                .unarchive(tenant.community(), &target_hex)
+                .await
+                .expect("unarchive identity");
+            // Production publishes after every archive-state mutation; do the same.
+            publish_nipia_archival_list(&tenant, &state)
+                .await
+                .expect("publish after unarchive");
+
+            // Release the stale publisher: it must detect drift and converge on `{}`.
+            release.notify_one();
+            stale_publisher
+                .await
+                .expect("join stale publisher")
+                .expect("stale publisher converges without error");
+
+            let final_snapshot = state
+                .db
+                .query_events(&EventQuery {
+                    kinds: Some(vec![buzz_core::kind::KIND_IA_ARCHIVED_LIST as i32]),
+                    pubkey: Some(state.relay_keypair.public_key().to_bytes().to_vec()),
+                    global_only: true,
+                    limit: Some(1),
+                    ..EventQuery::for_community(tenant.community())
+                })
+                .await
+                .expect("query final snapshot")
+                .into_iter()
+                .next()
+                .expect("final snapshot exists");
+
+            assert!(
+                !final_snapshot.event.tags.iter().any(|tag| {
+                    let fields = tag.as_slice();
+                    fields.first().map(String::as_str) == Some("p")
+                        && fields.get(1).map(String::as_str) == Some(target_hex.as_str())
+                }),
+                "a stale publisher must converge on the canonical empty set, never \
+                 strand the unarchived identity in the authoritative 13535"
+            );
+        }
+
+        #[tokio::test]
+        #[ignore = "requires Postgres and Redis"]
+        async fn owner_archive_rejects_stale_request_after_live_kind0_owner_flip() {
+            let pool = test_pool().await.expect("Postgres for an ignored test");
+            let state = test_state(pool.clone())
+                .await
+                .expect("Redis for an ignored test");
+            let tenant = seed_test_community(&pool).await;
+
+            let owner_keys = Keys::generate();
+            let other_owner_keys = Keys::generate();
+            let target_keys = Keys::generate();
+            let target_pubkey = target_keys.public_key();
+            let target_hex = target_pubkey.to_hex();
+            let now = nostr::Timestamp::now().as_secs();
+
+            let live_profile =
+                profile_event(&target_keys, auth_tag(&owner_keys, &target_pubkey), now);
+            state
+                .db
+                .replace_addressable_event(tenant.community(), &live_profile, None)
+                .await
+                .expect("insert initial target kind:0");
+
+            let request_auth = auth_tag(&owner_keys, &target_pubkey);
+            let archive_request =
+                owner_archive_request(&owner_keys, &target_hex, request_auth.clone());
+            handle_identity_archive_event(&tenant, &state, &archive_request)
+                .await
+                .expect("owner archive accepted while live kind:0 attests owner");
+            assert!(
+                state
+                    .db
+                    .is_archived(tenant.community(), &target_hex)
+                    .await
+                    .expect("is_archived"),
+                "first owner archive should mutate archive state"
+            );
+
+            let revoked_profile = profile_event(
+                &target_keys,
+                auth_tag(&other_owner_keys, &target_pubkey),
+                now + 1,
+            );
+            state
+                .db
+                .replace_addressable_event(tenant.community(), &revoked_profile, None)
+                .await
+                .expect("replace target kind:0");
+
+            let stale_request = owner_archive_request(&owner_keys, &target_hex, request_auth);
+            let err = handle_identity_archive_event(&tenant, &state, &stale_request)
+                .await
+                .expect_err("stale owner request must be rejected after live kind:0 owner flip");
+            assert!(
+                err.contains("live kind:0 no longer attests"),
+                "unexpected error: {err}"
+            );
+        }
     }
 }

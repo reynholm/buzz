@@ -68,28 +68,30 @@ fn database_metrics_and_slow_logs_exclude_sensitive_or_unbounded_fields() {
 }
 
 #[test]
-fn relay_admin_db_wrappers_have_exactly_one_datastore_span() {
-    for (domain, source) in [
+fn relay_admin_wrappers_have_exactly_one_datastore_span() {
+    for (domain, implementation, source) in [
         (
             "relay_admin_actions",
+            "impl crate::Db {",
             include_str!("../src/store/relay_admin_actions.rs"),
         ),
         (
             "relay_operators",
+            "impl crate::ControlPlane {",
             include_str!("../src/store/relay_operators.rs"),
         ),
     ] {
-        let db_impl = source
-            .split_once("impl crate::Db {")
-            .unwrap_or_else(|| panic!("{domain} must own its Db wrappers"))
+        let wrappers = source
+            .split_once(implementation)
+            .unwrap_or_else(|| panic!("{domain} must own its {implementation} wrappers"))
             .1
             .split_once("\n#[cfg(test)]")
-            .unwrap_or_else(|| panic!("{domain} Db wrappers must precede focused tests"))
+            .unwrap_or_else(|| panic!("{domain} wrappers must precede focused tests"))
             .0;
         let mut pending_spans = 0;
         let mut methods = 0;
 
-        for line in db_impl.lines() {
+        for line in wrappers.lines() {
             if line.contains("#[datastore_span(") {
                 pending_spans += 1;
             }
@@ -100,7 +102,7 @@ fn relay_admin_db_wrappers_have_exactly_one_datastore_span() {
             }
         }
 
-        assert!(methods > 0, "{domain} must own public Db wrappers");
+        assert!(methods > 0, "{domain} must own public wrappers");
         assert_eq!(
             pending_spans, 0,
             "{domain} has an unattached datastore span"
@@ -154,7 +156,15 @@ fn p0_pool_acquisitions_use_typed_operation_pairs_without_other() {
         .split_once("async fn reader_aurora_capability_on(")
         .expect("routed-reader checkout must precede capability probing")
         .0;
-    assert!(routed_reader.contains("acquire_reader_with_legacy_metrics(read_pool, operation)"));
+    assert!(routed_reader.contains("Self::checkout_reader(read_pool, operation)"));
+    let reader_checkout = runtime
+        .split_once("async fn checkout_reader(")
+        .expect("runtime must expose the instrumented reader checkout")
+        .1
+        .split_once("async fn proved_reader(")
+        .expect("reader checkout must precede the routed-reader checkout")
+        .0;
+    assert!(reader_checkout.contains("acquire_reader_with_legacy_metrics(read_pool, operation)"));
     let event_write_transaction = runtime
         .split_once("pub async fn begin_event_write_transaction(")
         .expect("runtime must expose the public event-write transaction seam")
@@ -196,8 +206,19 @@ fn p0_pool_acquisitions_use_typed_operation_pairs_without_other() {
     assert!(soft_delete_discovery.contains("execute(tx.conn())"));
 
     let side_effects = include_str!("../../buzz-relay/src/handlers/side_effects.rs");
-    assert!(side_effects.contains("query_events_for_event_write"));
-    assert!(side_effects.contains("query_events_for_bootstrap"));
+    // The DM visibility snapshot reads its prior version in its write transaction.
+    let dm_snapshot = side_effects
+        .split_once("async fn write_dm_visibility_snapshot(")
+        .expect("side effects must write DM visibility snapshots")
+        .1
+        .split_once("\n}\n")
+        .expect("the DM snapshot writer must end")
+        .0;
+    assert!(dm_snapshot.contains("tx: &mut buzz_db::AdmittedTx"));
+    assert!(dm_snapshot.contains("buzz_db::dm::lock_dm_visibility(tx,"));
+    let group_discovery = include_str!("../src/store/group_discovery.rs");
+    assert!(group_discovery
+        .contains("acquire_writer(pool, observability::WriterOperation::Maintenance)"));
     assert!(side_effects.contains(".list_channels_for_bootstrap("));
 
     let deletion = include_str!("../src/store/deletion.rs");
@@ -374,16 +395,37 @@ fn p0_pool_acquisitions_use_typed_operation_pairs_without_other() {
         .split_once("/// Fetch the full ban/timeout row")
         .expect("restriction state must precede full ban reads")
         .0;
-    assert!(restriction_state.contains("WriterOperation::Authorization"));
-    assert!(restriction_state.contains("acquire_writer("));
-    // Cardinality is independent of the typed-connection invariant: aggregate
-    // queries return one row even when no restrictions match.
-    assert!(
-        restriction_state.contains("fetch_optional(&mut *connection)")
-            || restriction_state.contains("fetch_one(&mut *connection)")
-    );
+    let (wrapper, query) = restriction_state
+        .split_once("pub(crate) async fn restriction_state_on(")
+        .expect("restriction state must reuse the connection-scoped query");
+    assert!(wrapper.contains("WriterOperation::Authorization"));
+    assert!(wrapper.contains("restriction_state_on(&mut connection, community, pubkey)"));
+    assert!(query.contains("connection: &mut sqlx::PgConnection"));
+    assert!(query.contains("fetch_one(connection)"));
     assert!(!restriction_state.contains("fetch_optional(pool)"));
     assert!(!restriction_state.contains("fetch_one(pool)"));
+
+    let relay_members = include_str!("../src/store/relay_members.rs");
+    let grant_write = relay_members
+        .split_once("pub async fn set_relay_member_grant(")
+        .expect("relay members store must expose the grant write")
+        .1
+        .split_once("/// Ensures the configured owner pubkey")
+        .expect("grant writes must precede owner bootstrap")
+        .0;
+    let admission_lock = grant_write
+        .find("lock_admission(tx.conn(), community).await?")
+        .expect("grant write must hold the admission lock");
+    let restriction_check = grant_write
+        .find("restriction_state_on(tx.conn(), community, &actor_pubkey)")
+        .expect("grant write must reuse the restriction query on its transaction");
+    let grant_update = grant_write
+        .find("UPDATE relay_members SET grants")
+        .expect("grant write must update the grant list");
+    assert!(
+        admission_lock < restriction_check && restriction_check < grant_update,
+        "grant writes must check the restriction after taking the admission lock and before updating grants"
+    );
 
     let community_store = include_str!("../src/store/community.rs");
     let ensure_community = community_store
@@ -672,8 +714,8 @@ fn p0_pool_acquisitions_use_typed_operation_pairs_without_other() {
 fn pool_level_insert_mentions_opens_the_tenant_local_chokepoint() {
     let runtime = include_str!("../src/runtime/mod.rs");
     let insert_mentions = runtime
-        .split_once("pub async fn insert_mentions(\n")
-        .expect("runtime must expose pool-level insert_mentions")
+        .split_once("pub(crate) async fn insert_mentions(\n")
+        .expect("runtime must define pool-level insert_mentions")
         .1
         .split_once("pub(crate) async fn insert_mentions_in_transaction(")
         .expect("pool-level insert_mentions must precede its transaction seam")
@@ -892,7 +934,7 @@ fn legacy_compatibility_metrics_remain_pinned_to_the_preexisting_event_write_ent
 ///
 /// A raw `&mut Transaction` or `&mut PgConnection` parameter is not a route:
 /// nothing about its type says the transaction was admitted.
-const GUARDED_TABLE_WRITE_MARKERS: [&str; 9] = [
+const GUARDED_TABLE_WRITE_MARKERS: [&str; 12] = [
     "INSERT INTO events",
     "UPDATE events",
     "DELETE FROM events",
@@ -902,6 +944,9 @@ const GUARDED_TABLE_WRITE_MARKERS: [&str; 9] = [
     "INSERT INTO event_mentions",
     "UPDATE event_mentions",
     "DELETE FROM event_mentions",
+    "INSERT INTO user_mentions",
+    "UPDATE user_mentions",
+    "DELETE FROM user_mentions",
 ];
 
 const COMMUNITY_CHOKEPOINT_MARKER: &str = "begin_community_event_write_transaction(";
@@ -930,7 +975,42 @@ const GUARDED_TX_ADAPTER_METHOD_PINS: [(&str, &str); 1] = [(
 fn production_contains_guarded_write(production_source: &str) -> bool {
     GUARDED_TABLE_WRITE_MARKERS
         .iter()
-        .any(|marker| production_source.contains(marker))
+        .any(|marker| contains_write_marker(production_source, marker))
+}
+
+/// Whether `source` holds `marker` as a whole table name: the next character
+/// is not part of an identifier, so `INSERT INTO user_mentions(` and
+/// `INSERT INTO user_mentions\n` match while `INSERT INTO
+/// user_mentions_activation` (another table) does not.
+fn contains_write_marker(source: &str, marker: &str) -> bool {
+    source.match_indices(marker).any(|(at, _)| {
+        !source[at + marker.len()..]
+            .chars()
+            .next()
+            .is_some_and(|next| next.is_ascii_alphanumeric() || next == '_')
+    })
+}
+
+#[test]
+fn a_write_marker_matches_a_whole_table_name_only() {
+    let marker = "INSERT INTO user_mentions";
+    for write in [
+        "INSERT INTO user_mentions(community_id) VALUES ($1)",
+        "INSERT INTO user_mentions (community_id)",
+        "INSERT INTO user_mentions\n(community_id)",
+        "\"INSERT INTO user_mentions",
+        "INSERT INTO user_mentions_activation DEFAULT VALUES; INSERT INTO user_mentions(",
+    ] {
+        assert!(contains_write_marker(write, marker), "{write}");
+    }
+    for other in [
+        "INSERT INTO user_mentions_activation DEFAULT VALUES",
+        "INSERT INTO user_mentions_activation (singleton)",
+        "INSERT INTO user_mentions2 (a)",
+        "INSERT INTO events",
+    ] {
+        assert!(!contains_write_marker(other, marker), "{other}");
+    }
 }
 
 fn fn_signature_starts_here(trimmed_line: &str) -> bool {
@@ -1337,8 +1417,21 @@ fn should_scan_guarded_write_source_file(path: &std::path::Path) -> bool {
         // Whole files loaded only via `#[cfg(test)] #[path = "..."] mod ...;` are
         // entirely test code but carry no internal `#[cfg(test)]` marker of their
         // own to slice against. Standalone `*_tests.rs` modules share that shape.
+        && file_name != "test_support.rs"
         && file_name != "tests.rs"
         && !file_name.ends_with("_tests.rs")
+}
+
+fn collect_production_rs_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+    for entry in std::fs::read_dir(dir).expect("read source directory") {
+        let entry = entry.expect("read directory entry");
+        let path = entry.path();
+        if path.is_dir() {
+            collect_production_rs_files(&path, out);
+        } else if should_scan_guarded_write_source_file(&path) {
+            out.push(path);
+        }
+    }
 }
 
 #[test]
@@ -1360,6 +1453,10 @@ fn serving_table_policy_skips_standalone_test_modules() {
         "the suffix-based rule must cover other standalone test-only modules"
     );
     assert!(
+        !should_scan_guarded_write_source_file(Path::new("src/test_support.rs")),
+        "test_support.rs is loaded only under cfg(test)"
+    );
+    assert!(
         should_scan_guarded_write_source_file(Path::new("src/store/event.rs")),
         "production source must remain in scope"
     );
@@ -1367,19 +1464,7 @@ fn serving_table_policy_skips_standalone_test_modules() {
 
 #[test]
 fn serving_table_writes_expose_syntactic_chokepoint_or_guarded_tx_routes() {
-    use std::path::{Path, PathBuf};
-
-    fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
-        for entry in std::fs::read_dir(dir).expect("read source directory") {
-            let entry = entry.expect("read directory entry");
-            let path = entry.path();
-            if path.is_dir() {
-                collect_rs_files(&path, out);
-            } else if should_scan_guarded_write_source_file(&path) {
-                out.push(path);
-            }
-        }
-    }
+    use std::path::Path;
 
     // `buzz-relay` is scanned too: relay code reaches fenced tables only through
     // `buzz-db` helpers, and a direct relay write must meet the same rule.
@@ -1390,7 +1475,7 @@ fn serving_table_writes_expose_syntactic_chokepoint_or_guarded_tx_routes() {
         ("buzz-relay", manifest.join("../buzz-relay/src")),
     ] {
         let mut files = Vec::new();
-        collect_rs_files(&src_root, &mut files);
+        collect_production_rs_files(&src_root, &mut files);
         assert!(
             !files.is_empty(),
             "guarded-table scan must see {crate_name} production source files"
@@ -1436,6 +1521,9 @@ const EVENT_INSERT_FOLLOW_UP_EXCEPTIONS: [&str; 1] = ["pub async fn verify_floor
 fn strip_cfg_test_items(source: &str) -> String {
     const MARKER: &str = "#[cfg(test)]";
     let masked = mask_comments_and_literals(source);
+    if masked.trim_start().starts_with("#![cfg(test)]") {
+        return String::new();
+    }
     let mut kept = String::with_capacity(source.len());
     let mut copied = 0usize;
     let mut search = 0usize;
@@ -1679,15 +1767,16 @@ fn events_insert_tails(source: &str) -> Vec<String> {
     tails
 }
 
-/// An events insert must run both follow-ups: the push enqueue and the
-/// pre-commit TTL refresh. `after_admitted_insert` does both; a writer that
-/// inserts inside a savepoint calls the two halves separately.
+/// An events insert must run every follow-up: the push enqueue, the search
+/// outbox row and the pre-commit TTL refresh. `after_admitted_insert` does
+/// all three; a writer that inserts inside a savepoint calls them separately.
 ///
 /// Only real calls count: a hook in a comment or a string literal does not.
 fn runs_event_follow_ups(function_source: &str) -> bool {
     let code = mask_comments_and_literals(function_source);
     code.contains("event_follow_up::after_admitted_insert(")
         || (code.contains("event_follow_up::enqueue_push_match(")
+            && code.contains("search_outbox::enqueue_in_transaction(")
             && code.contains(".record_channel_event("))
 }
 
@@ -1737,6 +1826,16 @@ pub(crate) async fn hooked_writer(tx: &mut AdmittedTx) {
         .await
         .expect("follow up");
 }
+pub(crate) async fn unsearched_writer(tx: &mut AdmittedTx) {
+    sqlx::query("INSERT INTO events (community_id, id) VALUES ($1, $2)")
+        .execute(tx.conn())
+        .await
+        .expect("write");
+    crate::store::event_follow_up::enqueue_push_match(tx.conn(), community, id, kind)
+        .await
+        .expect("enqueue");
+    tx.record_channel_event(channel, kind);
+}
 pub(crate) async fn savepoint_writer(tx: &mut AdmittedTx) {
     sqlx::query("INSERT INTO events (community_id, id) VALUES ($1, $2)")
         .execute(tx.conn())
@@ -1745,6 +1844,9 @@ pub(crate) async fn savepoint_writer(tx: &mut AdmittedTx) {
     crate::store::event_follow_up::enqueue_push_match(tx.conn(), community, id, kind)
         .await
         .expect("enqueue");
+    crate::search_outbox::enqueue_in_transaction(tx, id, created_at, kind)
+        .await
+        .expect("search");
     tx.record_channel_event(channel, kind);
 }
 pub(crate) async fn mention_writer(tx: &mut AdmittedTx) {
@@ -1884,6 +1986,7 @@ mod tests {
             "pub(crate) async fn unhooked_writer(tx: &mut AdmittedTx) {",
             "pub(crate) async fn quoted_writer(tx: &mut AdmittedTx) {",
             "pub(crate) async fn push_only_writer(tx: &mut AdmittedTx) {",
+            "pub(crate) async fn unsearched_writer(tx: &mut AdmittedTx) {",
             "pub(crate) async fn lowercase_writer(tx: &mut AdmittedTx) {",
             "pub(crate) async fn continued_writer(tx: &mut AdmittedTx) {",
             "pub(crate) async fn writer_under_doc_mention(tx: &mut AdmittedTx) {",
@@ -1899,23 +2002,12 @@ mod tests {
             "pub(crate) async fn writer_after_raw_string_example(tx: &mut AdmittedTx) {",
             "pub(crate) async fn writer_after_test_helper(tx: &mut AdmittedTx) {",
         ],
-        "an events insert must run the push enqueue and record the TTL refresh"
+        "an events insert must run the push enqueue, queue the search row and record the TTL refresh"
     );
 }
 
 fn production_event_writer_source_files() -> Vec<std::path::PathBuf> {
-    use std::path::{Path, PathBuf};
-
-    fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
-        for entry in std::fs::read_dir(dir).expect("read source directory") {
-            let path = entry.expect("read directory entry").path();
-            if path.is_dir() {
-                collect_rs_files(&path, out);
-            } else if should_scan_guarded_write_source_file(&path) {
-                out.push(path);
-            }
-        }
-    }
+    use std::path::Path;
 
     let crates_root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
@@ -1924,7 +2016,7 @@ fn production_event_writer_source_files() -> Vec<std::path::PathBuf> {
     for entry in std::fs::read_dir(crates_root).expect("read crates directory") {
         let src = entry.expect("read crates entry").path().join("src");
         if src.is_dir() {
-            collect_rs_files(&src, &mut files);
+            collect_production_rs_files(&src, &mut files);
         }
     }
 
@@ -2262,23 +2354,26 @@ fn every_production_event_insert_names_d_tag() {
 /// This supplements the real PostgreSQL seam tests in `event_hydration`.
 #[test]
 fn every_search_hydrator_preserves_the_exact_hit_timestamp() {
-    for (source, path) in [
+    for (source, path, dispatch) in [
         (
             include_str!("../../buzz-relay/src/handlers/req.rs"),
             "req_search_hydrate",
+            ".hydrate_hits(&state.db,tenant.community(),",
         ),
         (
             include_str!("../../buzz-relay/src/api/bridge.rs"),
             "bridge_search_hydrate",
+            ".hydrate_hits(&state.db,tenant.community(),",
         ),
         (
             include_str!("../../buzz-relay/src/api/profiles.rs"),
             "profile_search_hydrate",
+            ".get_events_by_ids_at_routed(",
         ),
     ] {
         let compact: String = source.chars().filter(|c| !c.is_whitespace()).collect();
         assert!(
-            compact.contains(&format!(".get_events_by_ids_at_routed(\"{path}\"")),
+            compact.contains(&format!("{dispatch}\"{path}\"")),
             "{path}: must use exact-key hydration"
         );
         assert!(
@@ -2287,6 +2382,14 @@ fn every_search_hydrator_preserves_the_exact_hit_timestamp() {
             "{path}: retain timestamp"
         );
     }
+    let search = include_str!("../../buzz-search/src/lib.rs");
+    let hydrate = function_slices(search)
+        .into_iter()
+        .find(|function| function_header(function).contains("fn hydrate_hits("))
+        .expect("shared exact-hit hydration");
+    let compact: String = hydrate.chars().filter(|c| !c.is_whitespace()).collect();
+    assert!(compact.contains(".get_events_by_ids_at_routed(path,community,hits)"));
+    assert!(compact.contains("hydrate_search_results(pool,community,hits,reader)"));
 }
 
 // These startup probes always roll back; they deliberately exercise the DB
@@ -2636,4 +2739,1125 @@ fn admin_seed_refuses_remote_database_before_invoking_psql() {
             "{name}: missing refusal"
         );
     }
+}
+
+// This policy covers the supported Rust writers while the retiring database
+// guards remain in place for mixed-version pods. SQL is read from the original
+// source; calls and struct fields use the existing masked view.
+const SINGLE_TABLE_GUARD_TABLES: [&str; 5] = [
+    "channels",
+    "communities",
+    "community_deletion_requests",
+    "community_deletion_approvals",
+    "community_deletion_manifest_keys",
+];
+const DELETION_STORE_PATH: &str = "buzz-db/src/store/deletion.rs";
+
+/// The text after each occurrence of `marker` that sits on identifier
+/// boundaries, so `on conflict` matches before a space or `(` alike.
+fn sql_token_suffixes<'a>(source: &'a str, marker: &str) -> Vec<&'a str> {
+    let is_ident = |ch: char| ch.is_ascii_alphanumeric() || ch == '_';
+    source
+        .match_indices(marker)
+        .filter_map(|(at, found)| {
+            let rest = &source[at + found.len()..];
+            (!source[..at].chars().next_back().is_some_and(is_ident)
+                && !rest.chars().next().is_some_and(is_ident))
+            .then_some(rest)
+        })
+        .collect()
+}
+
+fn sql_table_suffixes<'a>(source: &'a str, verb: &str, table: &str) -> Vec<&'a str> {
+    [format!("{verb} {table}"), format!("{verb} public.{table}")]
+        .iter()
+        .flat_map(|marker| sql_token_suffixes(source, marker))
+        .collect()
+}
+
+// Keep SET and WHERE from the same statement, including an INSERT's conflict UPDATE.
+fn sql_update_sets<'a>(source: &'a str, table: &str) -> Vec<(&'a str, &'a str)> {
+    let updates = sql_table_suffixes(source, "update", table)
+        .into_iter()
+        .filter_map(|rest| {
+            let rest = rest.split(['"', ';']).next()?.trim_start();
+            // UPDATE table [[AS] alias] SET ..., including SET(a, b) = ...
+            let set = *sql_token_suffixes(rest, "set").first()?;
+            let alias = &rest[..rest.len() - set.len() - "set".len()];
+            (alias.split_whitespace().count() <= 2).then_some(set.trim_start())
+        });
+    let conflict_updates = sql_table_suffixes(source, "insert into", table)
+        .into_iter()
+        .filter_map(|rest| {
+            let statement = rest.split(['"', ';']).next()?;
+            let conflict = *sql_token_suffixes(statement, "on conflict").first()?;
+            sql_token_suffixes(conflict, "do update set")
+                .first()
+                .map(|set| set.trim_start())
+        });
+    updates
+        .chain(conflict_updates)
+        .map(|set| set.split_once(" where ").unwrap_or((set, "")))
+        .collect()
+}
+
+const DESTRUCTIVE_FROZEN_OR_EQUAL: &str =
+    "destructive_storage_frozen_at is null or destructive_storage_manifest =";
+
+/// A guard admits a statement only as a plain conjunct of its own WHERE: it
+/// follows the WHERE start or an `AND` (never `NOT`), and there is no `OR`
+/// word outside the known frozen-or-equal groups, and no subquery.
+fn plain_guard(predicate: &str, guard: &str) -> bool {
+    let conjunct = predicate.match_indices(guard).any(|(at, _)| {
+        let before = &predicate[..at];
+        // Allow a table qualifier: `communities.deletion_state = ...`.
+        let before = before
+            .strip_suffix('.')
+            .map_or(before, |qualified| {
+                qualified.trim_end_matches(|ch: char| ch.is_ascii_alphanumeric() || ch == '_')
+            })
+            .trim_end_matches([' ', '(']);
+        before.is_empty() || before.ends_with(" and")
+    });
+    let rest = predicate.replace(DESTRUCTIVE_FROZEN_OR_EQUAL, "").replace(
+        "destructive_storage_manifest is null or destructive_storage_manifest =",
+        "",
+    );
+    let words = || rest.split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'));
+    conjunct && !words().any(|word| word == "or" || word == "select")
+}
+
+fn sql_assigned_columns(set: &str) -> Vec<&str> {
+    set.match_indices('=')
+        .flat_map(|(at, _)| -> Vec<&str> {
+            let left = set[..at].trim_end();
+            if left.ends_with(')') {
+                // Tuple assignment: SET (a, b) = (...).
+                let mut depth = 0;
+                for (at, ch) in left.char_indices().rev() {
+                    match ch {
+                        ')' => depth += 1,
+                        '(' => {
+                            depth -= 1;
+                            if depth == 0 {
+                                return left[at + 1..left.len() - 1]
+                                    .split(',')
+                                    .map(str::trim)
+                                    .collect();
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            left.rsplit(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
+                .next()
+                .filter(|column| !column.is_empty())
+                .into_iter()
+                .collect()
+        })
+        .collect()
+}
+
+fn single_table_guard_violations(
+    path: &str,
+    production: &str,
+    // Lifecycle exemption, stamp exemption, chunk guard, active predicate, request freezes.
+    rule_hits: &mut [Vec<String>; 5],
+) -> Vec<String> {
+    let mut violations = Vec::new();
+    let code = mask_comments_and_literals(production);
+    if let Some((_, fields)) = code.split_once("struct ChannelUpdate") {
+        let fields = fields
+            .split_once('{')
+            .expect("struct body")
+            .1
+            .split('}')
+            .next()
+            .expect("struct fields");
+        if fields.split(',').any(|field| {
+            field.split_once(':').is_some_and(|(name, _)| {
+                name.split_whitespace()
+                    .last()
+                    .is_some_and(|name| name.starts_with("community"))
+            })
+        }) {
+            violations.push("ChannelUpdate must not expose a community field".to_owned());
+        }
+    }
+    for function in function_slices(production) {
+        let header = function_header(function);
+        let sql = normalized_sql(function);
+        let code = mask_comments_and_literals(function);
+        let mut reject = |reason: &str| violations.push(format!("{header}: {reason}"));
+        let name = header
+            .split_once("fn ")
+            .expect("function name")
+            .1
+            .split('(')
+            .next()
+            .expect("function arguments");
+        let lifecycle_writer =
+            path == DELETION_STORE_PATH && header.starts_with("async fn transition_community(");
+        let channel_sets = sql_update_sets(&sql, "channels");
+        if channel_sets
+            .iter()
+            .any(|(set, _)| sql_assigned_columns(set).contains(&"community_id"))
+            || (!channel_sets.is_empty()
+                && sql.split("set_parts.push(").skip(1).any(|part| {
+                    let assignment = part.split(';').next().expect("dynamic SET fragment");
+                    sql_assigned_columns(assignment).contains(&"community_id")
+                }))
+        {
+            reject("channels.community_id UPDATE");
+        }
+        let community_sets = sql_update_sets(&sql, "communities");
+        if community_sets.iter().any(|(set, _)| {
+            sql_assigned_columns(set).iter().any(|column| {
+                ["deletion_state", "deletion_fence_generation", "deleted_at"].contains(column)
+            })
+        }) {
+            if lifecycle_writer {
+                rule_hits[0].push(name.to_owned());
+            } else {
+                reject("community lifecycle UPDATE outside transition_community");
+            }
+        }
+        if !community_sets.is_empty() && !lifecycle_writer {
+            rule_hits[3].push(name.to_owned());
+            if community_sets
+                .iter()
+                .any(|(_, predicate)| !plain_guard(predicate, "deletion_state = 'active'"))
+            {
+                reject("community UPDATE requires an active predicate in its statement");
+            }
+        }
+        if sql_table_suffixes(&sql, "insert into", "communities")
+            .iter()
+            .any(|rest| {
+                let Some(columns) = rest.trim_start().strip_prefix('(') else {
+                    return true;
+                };
+                columns
+                    .split(')')
+                    .next()
+                    .expect("INSERT columns")
+                    .split(',')
+                    .any(|column| {
+                        ["deletion_state", "deletion_fence_generation", "deleted_at"]
+                            .contains(&column.trim())
+                    })
+            })
+        {
+            reject(
+                "community creation requires explicit columns without deletion lifecycle fields",
+            );
+        }
+        if !sql_table_suffixes(&sql, "delete from", "communities").is_empty() {
+            reject("production community DELETE");
+        }
+        let request_sets = sql_update_sets(&sql, "community_deletion_requests");
+        if request_sets.iter().any(|(set, _)| {
+            sql_assigned_columns(set).iter().any(|column| {
+                [
+                    "community_id",
+                    "community_host",
+                    "request_origin",
+                    "owner_pubkey",
+                    "mediating_operator_pubkey",
+                    "acknowledgement_version",
+                ]
+                .contains(column)
+            })
+        }) {
+            reject("deletion request identity/provenance UPDATE");
+        }
+        let mut freezes_inventory = false;
+        let mut freezes_destructive_storage = false;
+        for (set, predicate) in &request_sets {
+            let columns = sql_assigned_columns(set);
+            if columns.iter().any(|column| {
+                [
+                    "schema_manifest",
+                    "storage_manifest",
+                    "inventory_manifest",
+                    "inventory_digest",
+                    "inventory_frozen_at",
+                ]
+                .contains(column)
+            }) {
+                freezes_inventory = true;
+                if !plain_guard(predicate, "inventory_frozen_at is null") {
+                    reject(
+                        "request inventory UPDATE requires inventory_frozen_at IS NULL in WHERE",
+                    );
+                }
+            }
+            if columns
+                .iter()
+                .any(|column| column.starts_with("destructive_storage_"))
+            {
+                freezes_destructive_storage = true;
+                if !plain_guard(predicate, DESTRUCTIVE_FROZEN_OR_EQUAL) {
+                    reject("request destructive storage UPDATE requires the frozen-or-equal guard in WHERE");
+                }
+                if columns
+                    .iter()
+                    .filter(|column| column.starts_with("destructive_storage_"))
+                    .any(|column| !set.contains(&format!("{column} = coalesce({column},")))
+                {
+                    reject("request destructive storage UPDATE must preserve a frozen value with COALESCE");
+                }
+            }
+        }
+        if freezes_inventory || freezes_destructive_storage {
+            rule_hits[4].push(name.to_owned());
+        }
+        if ["update", "delete from"]
+            .iter()
+            .any(|verb| !sql_table_suffixes(&sql, verb, "community_deletion_approvals").is_empty())
+            || !sql_update_sets(&sql, "community_deletion_approvals").is_empty()
+        {
+            reject("approval UPDATE, upsert or DELETE");
+        }
+        let manifest = "community_deletion_manifest_keys";
+        let manifest_updates = sql_table_suffixes(&sql, "update", manifest).len();
+        let manifest_writes = manifest_updates
+            + sql_table_suffixes(&sql, "insert into", manifest).len()
+            + sql_table_suffixes(&sql, "delete from", manifest).len();
+        if manifest_writes > 0 {
+            // Chunk content never changes. The only UPDATE is the one-way
+            // `deleted_at` stamp, held to the same plain-conjunct rule as guards.
+            let sets = sql_update_sets(&sql, manifest);
+            let deletion_stamp = path == DELETION_STORE_PATH
+                && header.starts_with("pub async fn mark_manifest_chunk_deleted(")
+                && manifest_writes == 1
+                && manifest_updates == 1
+                && matches!(sets.as_slice(), [(set, predicate)]
+                    if set.trim() == "deleted_at = now()"
+                        && ["request_id = $1", "chunk_no = $2", "deleted_at is null"]
+                            .iter()
+                            .all(|guard| plain_guard(predicate, guard)));
+            let guarded = code.contains("guard_manifest_chunk_write(");
+            if deletion_stamp {
+                rule_hits[1].push(name.to_owned());
+            } else if manifest_updates > 0 || !sets.is_empty() {
+                reject("manifest chunk UPDATE other than the one-way deleted_at stamp");
+            } else if path == DELETION_STORE_PATH && guarded {
+                rule_hits[2].push(name.to_owned());
+            } else {
+                reject("manifest chunk INSERT or DELETE must use guard_manifest_chunk_write");
+            }
+        }
+    }
+    violations
+}
+
+#[test]
+fn single_table_policy_rejects_channel_retenanting() {
+    for source in [
+        r#"async fn retenant() { query("UPDATE channels SET community_id = $1 WHERE id = $2"); }"#,
+        r#"async fn retenant() { query("update public.channels as c set name = $1, community_id=$2 where id=$3"); }"#,
+        r#"async fn retenant() { set_parts.push(format!("community_id = $1")); query("UPDATE channels SET {} WHERE id = $2"); }"#,
+        "pub struct ChannelUpdate { pub community_id: Option<CommunityId>, }",
+        "pub struct ChannelUpdate { pub community: CommunityId, }",
+    ] {
+        assert_eq!(
+            single_table_guard_violations(DELETION_STORE_PATH, source, &mut Default::default())
+                .len(),
+            1,
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn single_table_policy_requires_active_community_updates() {
+    let source = r#"async fn bypass() {
+        query("UPDATE communities SET icon = NULL WHERE id = $1");
+    }"#;
+    assert_eq!(
+        single_table_guard_violations(DELETION_STORE_PATH, source, &mut Default::default()).len(),
+        1
+    );
+    let guarded = source.replace(
+        "WHERE id = $1",
+        "WHERE id = $1 AND deletion_state = 'active'",
+    );
+    assert!(
+        single_table_guard_violations(DELETION_STORE_PATH, &guarded, &mut Default::default())
+            .is_empty()
+    );
+    // A predicate in a SELECT or another UPDATE does not admit this statement.
+    let separate = source.replace(
+        "query(",
+        "query(\"SELECT id FROM communities WHERE deletion_state = 'active'\"); query(",
+    );
+    assert_eq!(
+        single_table_guard_violations(DELETION_STORE_PATH, &separate, &mut Default::default())
+            .len(),
+        1
+    );
+    let two_updates = r#"async fn bypass() {
+        query("UPDATE communities SET icon = NULL WHERE id = $1 AND deletion_state = 'active'");
+        query("UPDATE communities SET icon = NULL WHERE id = $2");
+    }"#;
+    assert_eq!(
+        single_table_guard_violations(DELETION_STORE_PATH, two_updates, &mut Default::default())
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn single_table_policy_rejects_weakened_guards() {
+    for sql in [
+        "UPDATE communities SET icon = NULL WHERE id = $1 AND (deletion_state = 'active' OR true)",
+        "UPDATE communities SET icon = NULL WHERE id = $1 OR deletion_state = 'active'",
+        "UPDATE communities SET icon = NULL WHERE id IN (SELECT id FROM communities WHERE deletion_state = 'active')",
+        "UPDATE communities SET icon = NULL WHERE id = $1 AND NOT deletion_state = 'active'",
+        "UPDATE communities SET icon = NULL WHERE id = $1 AND NOT communities.deletion_state = 'active'",
+        "UPDATE communities SET icon = NULL WHERE id = $1 AND (deletion_state = 'active')OR(true)",
+        "UPDATE community_deletion_requests SET inventory_digest = NULL WHERE id = $1 AND (inventory_frozen_at IS NULL OR true)",
+        "UPDATE community_deletion_requests SET destructive_storage_manifest = COALESCE(destructive_storage_manifest, $2) WHERE id = $1 AND (destructive_storage_frozen_at IS NULL OR destructive_storage_manifest = $2 OR true)",
+    ] {
+        let source = format!("async fn bypass() {{ query(\"{sql}\"); }}");
+        assert_eq!(
+            single_table_guard_violations(DELETION_STORE_PATH, &source, &mut Default::default())
+                .len(),
+            1,
+            "{sql}"
+        );
+    }
+}
+
+#[test]
+fn single_table_policy_requires_inventory_freeze_predicate() {
+    for column in [
+        "schema_manifest",
+        "storage_manifest",
+        "inventory_manifest",
+        "inventory_digest",
+        "inventory_frozen_at",
+    ] {
+        let source = format!("async fn bypass() {{ query(\"UPDATE community_deletion_requests SET {column} = NULL WHERE id = $1\"); }}");
+        assert_eq!(
+            single_table_guard_violations(DELETION_STORE_PATH, &source, &mut Default::default())
+                .len(),
+            1,
+            "{column}"
+        );
+        let guarded = source.replace(
+            "WHERE id = $1",
+            "WHERE id = $1 AND inventory_frozen_at IS NULL",
+        );
+        assert!(
+            single_table_guard_violations(DELETION_STORE_PATH, &guarded, &mut Default::default())
+                .is_empty(),
+            "{column}"
+        );
+    }
+}
+
+#[test]
+fn single_table_policy_requires_destructive_freeze_predicate() {
+    for column in [
+        "destructive_storage_manifest",
+        "destructive_storage_frozen_at",
+    ] {
+        let source = format!("async fn bypass() {{ query(\"UPDATE community_deletion_requests SET {column} = COALESCE({column}, $2) WHERE id = $1\"); }}");
+        assert_eq!(
+            single_table_guard_violations(DELETION_STORE_PATH, &source, &mut Default::default())
+                .len(),
+            1,
+            "{column}"
+        );
+        let guarded = source.replace("WHERE id = $1", "WHERE id = $1 AND (destructive_storage_frozen_at IS NULL OR destructive_storage_manifest = $2)");
+        assert!(
+            single_table_guard_violations(DELETION_STORE_PATH, &guarded, &mut Default::default())
+                .is_empty(),
+            "{column}"
+        );
+        // The guard keeps an equal manifest admissible, so SET must not overwrite it.
+        let overwrite = guarded.replace(&format!("COALESCE({column}, $2)"), "NULL");
+        let violations =
+            single_table_guard_violations(DELETION_STORE_PATH, &overwrite, &mut Default::default());
+        assert!(
+            violations.len() == 1 && violations[0].contains("preserve a frozen value"),
+            "{column}: {violations:?}"
+        );
+    }
+}
+
+#[test]
+fn single_table_policy_checks_conflict_updates() {
+    for (sql, reason) in [
+        ("INSERT INTO communities (host) VALUES ($1) ON CONFLICT (host) DO UPDATE SET icon = NULL", "requires an active predicate"),
+        ("INSERT INTO communities (host) VALUES ($1) ON CONFLICT (host) DO UPDATE SET deleted_at = now() WHERE communities.deletion_state = 'active'", "lifecycle UPDATE"),
+        ("INSERT INTO community_deletion_requests (id) VALUES ($1) ON CONFLICT (id) DO UPDATE SET community_id = $2", "identity/provenance UPDATE"),
+        ("INSERT INTO community_deletion_requests (id) VALUES ($1) ON CONFLICT (id) DO UPDATE SET inventory_digest = NULL", "inventory_frozen_at IS NULL"),
+        ("INSERT INTO community_deletion_requests (id) VALUES ($1) ON CONFLICT (id) DO UPDATE SET destructive_storage_manifest = NULL", "frozen-or-equal guard"),
+    ] {
+        let source = format!("async fn bypass() {{ query(\"{sql}\"); }}");
+        let violations = single_table_guard_violations(DELETION_STORE_PATH, &source, &mut Default::default());
+        assert!(violations.iter().any(|violation| violation.contains(reason)), "{sql}: {violations:?}");
+    }
+    let source = r#"async fn guarded() {
+        query("INSERT INTO communities (host) VALUES ($1) ON CONFLICT (host) DO UPDATE SET host = communities.host WHERE communities.deletion_state = 'active'");
+        query("INSERT INTO community_deletion_requests (id) VALUES ($1) ON CONFLICT (id) DO UPDATE SET inventory_digest = $2 WHERE inventory_frozen_at IS NULL");
+        query("INSERT INTO community_deletion_requests (id) VALUES ($1) ON CONFLICT (id) DO UPDATE SET destructive_storage_manifest = COALESCE(destructive_storage_manifest, $2) WHERE destructive_storage_frozen_at IS NULL OR destructive_storage_manifest = $2");
+    }"#;
+    assert!(
+        single_table_guard_violations(DELETION_STORE_PATH, source, &mut Default::default())
+            .is_empty()
+    );
+}
+
+#[test]
+fn single_table_policy_rejects_implicit_community_insert_columns() {
+    for sql in [
+        "INSERT INTO communities VALUES ($1, $2)",
+        "INSERT INTO communities SELECT * FROM staging",
+    ] {
+        let source = format!("async fn bypass() {{ query(\"{sql}\"); }}");
+        assert_eq!(
+            single_table_guard_violations(DELETION_STORE_PATH, &source, &mut Default::default())
+                .len(),
+            1,
+            "{sql}"
+        );
+    }
+    let explicit = r#"async fn create() { query("INSERT INTO communities (host) SELECT host FROM staging"); }"#;
+    assert!(
+        single_table_guard_violations(DELETION_STORE_PATH, explicit, &mut Default::default())
+            .is_empty()
+    );
+}
+
+#[test]
+fn single_table_policy_checks_tuple_assignments() {
+    for (sql, reason) in [
+        ("UPDATE channels SET (name, community_id) = ($1, $2) WHERE id = $3", "channels.community_id UPDATE"),
+        ("UPDATE channels SET(name, community_id) = ($1, $2) WHERE id = $3", "channels.community_id UPDATE"),
+        ("UPDATE communities SET (icon, deletion_state) = (NULL, 'active') WHERE id = $1 AND deletion_state = 'active'", "lifecycle UPDATE"),
+        ("UPDATE community_deletion_requests SET (stage, community_id) = ($1, $2) WHERE id = $3", "identity/provenance UPDATE"),
+        ("UPDATE community_deletion_requests SET (inventory_digest, inventory_manifest) = (NULL, NULL) WHERE id = $1", "inventory_frozen_at IS NULL"),
+        ("UPDATE community_deletion_requests SET (destructive_storage_manifest, destructive_storage_frozen_at) = (NULL, NULL) WHERE id = $1", "frozen-or-equal guard"),
+    ] {
+        let source = format!("async fn bypass() {{ query(\"{sql}\"); }}");
+        let violations = single_table_guard_violations(DELETION_STORE_PATH, &source, &mut Default::default());
+        assert!(violations.iter().any(|violation| violation.contains(reason)), "{sql}: {violations:?}");
+    }
+    let guarded = r#"async fn freeze() { query("UPDATE community_deletion_requests SET (inventory_manifest, inventory_digest) = ($2, $3) WHERE id = $1 AND inventory_frozen_at IS NULL"); }"#;
+    assert!(
+        single_table_guard_violations(DELETION_STORE_PATH, guarded, &mut Default::default())
+            .is_empty()
+    );
+}
+
+#[test]
+fn single_table_policy_rejects_community_lifecycle_bypasses() {
+    for column in ["deletion_state", "deletion_fence_generation", "deleted_at"] {
+        let source = format!("async fn bypass() {{ query(\"UPDATE communities SET {column} = $1 WHERE id = $2 AND deletion_state = 'active'\"); }}");
+        assert_eq!(
+            single_table_guard_violations(DELETION_STORE_PATH, &source, &mut Default::default())
+                .len(),
+            1,
+            "{column}"
+        );
+        let transition = source.replace("bypass", "transition_community");
+        assert!(single_table_guard_violations(
+            DELETION_STORE_PATH,
+            &transition,
+            &mut Default::default()
+        )
+        .is_empty());
+        assert_eq!(
+            single_table_guard_violations(
+                "buzz-relay/src/bypass.rs",
+                &transition,
+                &mut Default::default()
+            )
+            .len(),
+            1
+        );
+    }
+    for column in ["deletion_state", "deletion_fence_generation", "deleted_at"] {
+        let source = format!("async fn bypass() {{ query(\"INSERT INTO communities (id, {column}) VALUES ($1, $2)\"); }}");
+        assert_eq!(
+            single_table_guard_violations(DELETION_STORE_PATH, &source, &mut Default::default())
+                .len(),
+            1,
+            "{column}"
+        );
+    }
+    let deletion = r#"async fn bypass() { query("DELETE FROM communities WHERE id = $1"); }"#;
+    assert_eq!(
+        single_table_guard_violations(DELETION_STORE_PATH, deletion, &mut Default::default()).len(),
+        1
+    );
+}
+
+#[test]
+fn single_table_policy_rejects_request_retargeting() {
+    for column in [
+        "community_id",
+        "community_host",
+        "request_origin",
+        "owner_pubkey",
+        "mediating_operator_pubkey",
+        "acknowledgement_version",
+    ] {
+        let source = format!("async fn bypass() {{ query(\"UPDATE community_deletion_requests SET {column} = $1 WHERE id = $2\"); }}");
+        assert_eq!(
+            single_table_guard_violations(DELETION_STORE_PATH, &source, &mut Default::default())
+                .len(),
+            1,
+            "{column}"
+        );
+    }
+}
+
+#[test]
+fn single_table_policy_rejects_approval_mutations() {
+    for sql in [
+        "UPDATE community_deletion_approvals SET approved_by = $1 WHERE request_id = $2",
+        "DELETE FROM community_deletion_approvals WHERE request_id = $1",
+        "INSERT INTO community_deletion_approvals (request_id, note) VALUES ($1, $2) ON CONFLICT (request_id) DO UPDATE SET note = EXCLUDED.note",
+        "INSERT INTO community_deletion_approvals (request_id, note) VALUES ($1, $2) ON CONFLICT(request_id) DO UPDATE SET note = EXCLUDED.note",
+        "INSERT INTO community_deletion_approvals (request_id, note) VALUES ($1, $2) ON CONFLICT(request_id) DO UPDATE SET(note) = ROW(EXCLUDED.note)",
+    ] {
+        let source = format!("async fn bypass() {{ query(\"{sql}\"); }}");
+        assert_eq!(
+            single_table_guard_violations(DELETION_STORE_PATH, &source, &mut Default::default())
+                .len(),
+            1,
+            "{sql}"
+        );
+    }
+    let append = r#"async fn approve() {
+        query("INSERT INTO community_deletion_approvals (request_id, note) VALUES ($1, $2)");
+        query("INSERT INTO community_deletion_approvals (request_id, note) VALUES ($1, $2) ON CONFLICT (request_id) DO NOTHING");
+        query("INSERT INTO community_deletion_approvals (request_id, note) VALUES ($1, $2) ON CONFLICT(request_id) DO NOTHING");
+    }"#;
+    assert!(
+        single_table_guard_violations(DELETION_STORE_PATH, append, &mut Default::default())
+            .is_empty()
+    );
+}
+
+#[test]
+fn single_table_policy_rejects_unguarded_manifest_writers() {
+    for sql in [
+        "INSERT INTO community_deletion_manifest_keys (keys) VALUES ($1)",
+        "DELETE FROM community_deletion_manifest_keys WHERE request_id = $1",
+    ] {
+        let source = format!("async fn bypass() {{ query(\"{sql}\"); }}");
+        assert_eq!(
+            single_table_guard_violations(DELETION_STORE_PATH, &source, &mut Default::default())
+                .len(),
+            1,
+            "{sql}"
+        );
+        // A guard in another function or a literal does not admit this writer.
+        let mixed = format!("async fn guarded() {{ guard_manifest_chunk_write(); }}\n{source}");
+        assert_eq!(
+            single_table_guard_violations(DELETION_STORE_PATH, &mixed, &mut Default::default())
+                .len(),
+            1
+        );
+        let fake = source.replace("query(", "let _ = \"guard_manifest_chunk_write(\"; query(");
+        assert_eq!(
+            single_table_guard_violations(DELETION_STORE_PATH, &fake, &mut Default::default())
+                .len(),
+            1
+        );
+        let guarded = source.replace("query(", "guard_manifest_chunk_write(); query(");
+        assert!(single_table_guard_violations(
+            DELETION_STORE_PATH,
+            &guarded,
+            &mut Default::default()
+        )
+        .is_empty());
+        assert_eq!(
+            single_table_guard_violations(
+                "buzz-relay/src/bypass.rs",
+                &guarded,
+                &mut Default::default()
+            )
+            .len(),
+            1
+        );
+    }
+}
+
+#[test]
+fn single_table_policy_rejects_manifest_content_updates() {
+    // The chunk guard admits INSERT and DELETE only: content never changes.
+    for sql in [
+        "UPDATE community_deletion_manifest_keys SET keys = $1 WHERE request_id = $2",
+        "INSERT INTO community_deletion_manifest_keys (request_id, chunk_no, keys) VALUES ($1, $2, $3) ON CONFLICT (request_id, chunk_no) DO UPDATE SET keys = EXCLUDED.keys",
+        "INSERT INTO community_deletion_manifest_keys (request_id, chunk_no, keys) VALUES ($1, $2, $3) ON CONFLICT(request_id, chunk_no) DO UPDATE SET keys = EXCLUDED.keys",
+    ] {
+        let source = format!("async fn append() {{ guard_manifest_chunk_write(); query(\"{sql}\"); }}");
+        let violations =
+            single_table_guard_violations(DELETION_STORE_PATH, &source, &mut Default::default());
+        assert_eq!(violations.len(), 1, "{sql}: {violations:?}");
+        assert!(violations[0].contains("other than the one-way deleted_at stamp"));
+    }
+}
+
+#[test]
+fn single_table_policy_holds_the_manifest_stamp_to_plain_conjuncts() {
+    let stamp = r#"pub async fn mark_manifest_chunk_deleted() {
+        query("UPDATE community_deletion_manifest_keys SET deleted_at = now() WHERE request_id = $1 AND chunk_no = $2 AND deleted_at IS NULL");
+    }"#;
+    let mut hits: [Vec<String>; 5] = Default::default();
+    assert!(single_table_guard_violations(DELETION_STORE_PATH, stamp, &mut hits).is_empty());
+    assert_eq!(hits[1], ["mark_manifest_chunk_deleted"]);
+    for (from, to) in [
+        (" AND deleted_at IS NULL", ""),
+        ("deleted_at = now()", "deleted_at = now(), keys = $3"),
+        ("deleted_at = now()", "deleted_at = NULL"),
+        ("deleted_at IS NULL", "deleted_at IS NULL OR true"),
+        (
+            "chunk_no = $2 AND deleted_at IS NULL",
+            "chunk_no IN (SELECT chunk_no FROM chunks WHERE request_id = $1 AND deleted_at IS NULL)",
+        ),
+        ("request_id = $1 AND ", ""),
+        ("chunk_no = $2 AND ", ""),
+        // A second write in the stamp function does not share its exemption.
+        (
+            "deleted_at IS NULL\");",
+            "deleted_at IS NULL\"); query(\"DELETE FROM community_deletion_manifest_keys WHERE request_id = $1\");",
+        ),
+        // The stamp must be a plain UPDATE, not a conflict upsert.
+        (
+            "UPDATE community_deletion_manifest_keys SET",
+            "INSERT INTO community_deletion_manifest_keys (request_id, chunk_no) VALUES ($1, $2) ON CONFLICT (request_id, chunk_no) DO UPDATE SET",
+        ),
+    ] {
+        let weakened = stamp.replace(from, to);
+        assert_ne!(weakened, stamp);
+        assert_eq!(
+            single_table_guard_violations(DELETION_STORE_PATH, &weakened, &mut Default::default())
+                .len(),
+            1,
+            "{weakened}"
+        );
+    }
+    let renamed_stamp = stamp.replace("mark_manifest_chunk_deleted", "restamp");
+    assert_eq!(
+        single_table_guard_violations(DELETION_STORE_PATH, &renamed_stamp, &mut Default::default())
+            .len(),
+        1
+    );
+    assert_eq!(
+        single_table_guard_violations("buzz-relay/src/bypass.rs", stamp, &mut Default::default())
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn every_production_single_table_guard_writer_preserves_its_invariants() {
+    use std::path::Path;
+
+    let crates_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("crates root");
+    let mut files = Vec::new();
+    for entry in std::fs::read_dir(crates_root).expect("read crates directory") {
+        let src = entry.expect("read crate entry").path().join("src");
+        if src.is_dir() {
+            collect_production_rs_files(&src, &mut files);
+        }
+    }
+    let mut writers = [0usize; 5];
+    let mut rule_hits: [Vec<String>; 5] = Default::default();
+    let mut violations = Vec::new();
+    for path in files {
+        let source = std::fs::read_to_string(&path).expect("read production source");
+        let production = strip_cfg_test_items(&source);
+        for function in function_slices(&production) {
+            let sql = normalized_sql(function);
+            for (index, table) in SINGLE_TABLE_GUARD_TABLES.iter().enumerate() {
+                if ["insert into", "update", "delete from"]
+                    .iter()
+                    .any(|verb| !sql_table_suffixes(&sql, verb, table).is_empty())
+                {
+                    writers[index] += 1;
+                }
+            }
+        }
+        let relative = path
+            .strip_prefix(crates_root)
+            .expect("crate source")
+            .to_string_lossy()
+            .replace('\\', "/");
+        violations.extend(
+            single_table_guard_violations(&relative, &production, &mut rule_hits)
+                .into_iter()
+                .map(|violation| format!("{relative}: {violation}")),
+        );
+    }
+    assert!(
+        violations.is_empty(),
+        "single-table guard policy: {violations:#?}"
+    );
+    // Exact rule hits pin the parser to the known production seams.
+    for (hits, expected) in rule_hits.iter_mut().zip([
+        vec!["transition_community"],
+        vec!["mark_manifest_chunk_deleted"],
+        vec![
+            "append_manifest_key_chunk",
+            "clear_manifest_key_chunks",
+            "mark_logically_verified",
+        ],
+        vec![
+            "archive_community_owned_by",
+            "ensure_configured_community_with_operation",
+            "mark_legacy_artifact_access_change",
+            "set_community_icon",
+            "set_community_nip_fi_policy",
+            "set_community_require_relay_membership",
+            "set_nip_fi_allowlist_enabled",
+            "unarchive_community_owned_by",
+        ],
+        vec![
+            "complete_owner_preparation",
+            "freeze_destructive_storage_manifest",
+            "freeze_inventory",
+        ],
+    ]) {
+        hits.sort();
+        assert_eq!(*hits, expected, "production single-table rule hits");
+    }
+    // Lower bounds pin discovery without fixing the exact number of writers.
+    for ((table, seen), floor) in SINGLE_TABLE_GUARD_TABLES
+        .iter()
+        .zip(writers)
+        .zip([7, 4, 15, 2, 4])
+    {
+        assert!(
+            seen >= floor,
+            "{table}: expected at least {floor} writers, found {seen}"
+        );
+    }
+}
+
+fn is_events_table(table: &str) -> bool {
+    table == "events"
+        || table
+            .strip_prefix("events_p")
+            .is_some_and(|rest| rest.starts_with(|ch: char| ch == '_' || ch.is_ascii_digit()))
+}
+
+/// Whether `source` updates or deletes `events` rows (or a partition's), in
+/// the same normalized forms [`inserts_events_row`] recognizes.
+fn changes_events_rows(source: &str) -> bool {
+    let normalized = normalized_sql(source);
+    ["update ", "delete from "].iter().any(|verb| {
+        normalized.match_indices(verb).any(|(index, _)| {
+            let rest = &normalized[index + verb.len()..];
+            let rest = rest.strip_prefix("public.").unwrap_or(rest);
+            let table_len = rest
+                .find(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
+                .unwrap_or(rest.len());
+            is_events_table(&rest[..table_len])
+        })
+    })
+}
+
+fn queues_search_outbox(function_source: &str) -> bool {
+    let code = mask_comments_and_literals(function_source);
+    code.contains("search_outbox::enqueue_in_transaction(")
+        || code.contains("search_outbox::enqueue_events_in_transaction(")
+}
+
+/// Production functions that update or delete `events` rows without queuing a
+/// search outbox row, as `file: header`, each because it only ever touches
+/// kinds that are never searchable (or columns search never reads). A slice
+/// runs to the next function, so a module-level SQL constant counts toward the
+/// function above it.
+const SEARCH_OUTBOX_EXEMPT_EVENT_WRITERS: [(&str, &str); 17] = [
+    (
+        "runtime/replica_fence.rs: pub async fn verify_floor_guard_behavior(",
+        "isolated floor validation in a transaction that always rolls back",
+    ),
+    (
+        "store/channel_members.rs: pub async fn replace_member_event(",
+        "the function enforces kind 39002",
+    ),
+    (
+        "store/event_deletion.rs: pub async fn soft_delete_by_coordinate(",
+        "the NIP-09 relay caller only permits parameterized replaceable kinds",
+    ),
+    (
+        "store/relay_members.rs: pub(crate) async fn write_nip43_membership_snapshot(",
+        "relay-signed roster kind 13534",
+    ),
+    (
+        "store/replaceable.rs: pub(crate) async fn replace_addressable_event_under_lock(",
+        "replaceable snapshots use kinds outside the OpenSearch message set",
+    ),
+    (
+        "store/event.rs: pub async fn soft_delete_discovery_events(",
+        "NIP-29 discovery kinds 39000-39002",
+    ),
+    (
+        "store/scheduled_send.rs: async fn delete_schedule_event(",
+        "NIP-SL private schedule kinds 30360 and 30361 are never searchable",
+    ),
+    (
+        "store/scheduled_send.rs: async fn delete_schedule_events_batch(",
+        "NIP-SL private schedule kinds 30360 and 30361 are never searchable",
+    ),
+    (
+        "store/event_deletion.rs: pub async fn soft_delete_by_coordinate(",
+        "addressable coordinates, plus the known-event SQL constants of \
+         soft_delete_event_and_update_thread_in_tx, which queues",
+    ),
+    (
+        "store/replaceable.rs: async fn replace_parameterized_event_in_transaction_impl(",
+        "replaceable and addressable kinds, plus the module's supersede macros",
+    ),
+    (
+        "store/push.rs: pub async fn accept_lease_event(",
+        "push lease kind 30350",
+    ),
+    (
+        "store/pins.rs: async fn delete_erased_command_records(",
+        "pin command kinds",
+    ),
+    (
+        "store/reminder.rs: pub async fn claim_due_reminder_with_stamp(",
+        "reminder kind 30300 delivery stamp",
+    ),
+    (
+        "store/reminder.rs: pub async fn release_due_reminder(",
+        "reminder kind 30300 delivery stamp",
+    ),
+    (
+        "store/workflow/deletion.rs: async fn delete_workflow_in_transaction(",
+        "workflow definition kind",
+    ),
+    (
+        "store/user_deletion/account_batches/memberships.rs: pub(super) async fn rebuild(",
+        "channel metadata kinds 39000-39002",
+    ),
+    (
+        "store/user_deletion/profile_batches/events.rs: pub(super) async fn replace_snapshot(",
+        "profile and identity kinds",
+    ),
+];
+
+#[test]
+fn search_outbox_policy_rejects_event_writers_without_the_hook() {
+    let source = r#"
+pub(crate) async fn silent_delete(tx: &mut AdmittedTx) {
+    sqlx::query("UPDATE events SET deleted_at = NOW() WHERE id = $1");
+}
+pub(crate) async fn silent_purge(tx: &mut AdmittedTx) {
+    sqlx::query("DELETE FROM \"public\".\"events_p2026_01\" WHERE id = $1");
+}
+pub(crate) async fn queued_delete(tx: &mut AdmittedTx) {
+    sqlx::query("UPDATE events e SET content = '' WHERE id = $1");
+    crate::search_outbox::enqueue_in_transaction(tx, id, created_at, kind).await?;
+}
+pub(crate) async fn other_table(tx: &mut AdmittedTx) {
+    sqlx::query("UPDATE event_mentions SET pubkey_hex = '' WHERE id = $1");
+    sqlx::query("DELETE FROM events_outbox WHERE id = $1");
+}
+pub(crate) async fn commented_hook(tx: &mut AdmittedTx) {
+    sqlx::query("UPDATE events SET content = '' WHERE id = $1");
+    // crate::search_outbox::enqueue_in_transaction(tx, id, created_at, kind)
+}
+"#;
+    let violations: Vec<&str> = function_slices(source)
+        .into_iter()
+        .filter(|function| changes_events_rows(function) && !queues_search_outbox(function))
+        .map(function_header)
+        .collect();
+    assert_eq!(
+        violations,
+        [
+            "pub(crate) async fn silent_delete(tx: &mut AdmittedTx) {",
+            "pub(crate) async fn silent_purge(tx: &mut AdmittedTx) {",
+            "pub(crate) async fn commented_hook(tx: &mut AdmittedTx) {",
+        ]
+    );
+}
+
+/// Every production write that changes or removes an `events` row queues a
+/// search outbox row in its transaction, unless it is listed in
+/// [`SEARCH_OUTBOX_EXEMPT_EVENT_WRITERS`]. A new delete, scrub or edit path
+/// that skips the outbox would leave stale documents in the search index.
+#[test]
+fn every_production_event_change_queues_the_search_outbox() {
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let files = production_event_writer_source_files();
+    let mut queued = Vec::new();
+    let mut unlisted = Vec::new();
+    let mut exempt_seen = Vec::new();
+    for path in files {
+        let source = std::fs::read_to_string(&path).expect("read source file");
+        let production = strip_cfg_test_items(&source);
+        if !changes_events_rows(&production) {
+            continue;
+        }
+        let name = path
+            .strip_prefix(&src)
+            .map(|relative| relative.display().to_string())
+            .unwrap_or_else(|_| path.display().to_string());
+        for function in function_slices(&production) {
+            if !changes_events_rows(function) {
+                continue;
+            }
+            let key = format!("{name}: {}", function_header(function));
+            if queues_search_outbox(function) {
+                queued.push(key);
+            } else if SEARCH_OUTBOX_EXEMPT_EVENT_WRITERS
+                .iter()
+                .any(|(exempt, _)| key.starts_with(exempt))
+            {
+                exempt_seen.push(key);
+            } else {
+                unlisted.push(key);
+            }
+        }
+    }
+    assert!(
+        unlisted.is_empty(),
+        "these production functions update or delete `events` rows without queuing a \
+         search_outbox row; call search_outbox::enqueue_in_transaction (or \
+         enqueue_events_in_transaction) in the same transaction, or add the function to \
+         SEARCH_OUTBOX_EXEMPT_EVENT_WRITERS with why it never touches searchable content: \
+         {unlisted:?}"
+    );
+    assert_eq!(
+        queued,
+        [
+            "store/user_deletion/content_batches/grouped.rs: async fn erase_events(tx: &mut AdmittedTx, number: i64) -> Result<()> {"
+        ],
+        "the scan stopped seeing a queuing writer"
+    );
+    // The shared soft delete (NIP-09, NIP-29 and moderation deletes) runs SQL
+    // constants defined above it, which the slice scan attributes to the
+    // function before them, so pin its hook by name.
+    let deletion = strip_cfg_test_items(
+        &std::fs::read_to_string(src.join("store/event_deletion.rs")).expect("read source"),
+    );
+    let soft_delete = function_slices(&deletion)
+        .into_iter()
+        .find(|function| {
+            function_header(function)
+                .starts_with("pub(crate) async fn soft_delete_event_and_update_thread_in_tx(")
+        })
+        .expect("the shared soft delete exists");
+    assert!(soft_delete.contains("SOFT_DELETE_KNOWN_EVENT_SQL"));
+    assert!(queues_search_outbox(soft_delete));
+    for (exempt, _) in SEARCH_OUTBOX_EXEMPT_EVENT_WRITERS {
+        assert!(
+            exempt_seen.iter().any(|key| key.starts_with(exempt)),
+            "stale exemption, no longer an events writer: {exempt}"
+        );
+    }
+}
+
+/// Store log lines name an error by its fixed kind (`error_kind = %e.kind()`),
+/// never by its text: a Postgres message can repeat a bound value
+/// (`invalid input syntax for type uuid: "<value>"`), and domain errors carry
+/// tenant data such as a channel name.
+///
+/// A source scan, so it catches the usual spellings, not every one: it reads
+/// `trace!` through `error!` calls, with or without the `tracing::` prefix,
+/// in non-test `src/store` files, and flags an error variable named `e`,
+/// `err` or `error` formatted as a `%`/`?` field, inline in the format
+/// string, or as a positional argument. An error bound to another name, or
+/// formatted into a string before the call, is not caught.
+#[test]
+fn store_logs_never_format_error_text() {
+    fn rust_sources(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(dir).expect("read store dir") {
+            let path = entry.expect("store entry").path();
+            if path.is_dir() {
+                rust_sources(&path, out);
+            } else if path.extension().is_some_and(|ext| ext == "rs") {
+                out.push(path);
+            }
+        }
+    }
+
+    let store = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/store");
+    let mut files = Vec::new();
+    rust_sources(&store, &mut files);
+    let forbidden = [
+        "%e,",
+        "%e)",
+        "?e,",
+        "?e)",
+        "%err,",
+        "%err)",
+        "%error,",
+        "%error)",
+        "?error,",
+        "?error)",
+        "{e}",
+        "{e:?}",
+        "{err}",
+        "{err:?}",
+        "{error}",
+        "{error:?}",
+        // Positional arguments to a `{}` / `{:?}` placeholder.
+        ",e)",
+        ",e,",
+        ",err)",
+        ",err,",
+        ",error)",
+        ",error,",
+    ];
+    let is_test_path = |path: &std::path::Path| {
+        path.strip_prefix(&store)
+            .unwrap_or(path)
+            .with_extension("")
+            .components()
+            .any(|c| c.as_os_str().to_string_lossy().ends_with("tests"))
+    };
+    let mut violations = Vec::new();
+    let mut scanned_calls = 0;
+    for file in files {
+        if is_test_path(&file) {
+            continue;
+        }
+        let name = file.display().to_string();
+        let source = std::fs::read_to_string(&file).expect("read store source");
+        let source = source.split("\n#[cfg(test)]").next().unwrap_or_default();
+        for level in ["trace", "debug", "info", "warn", "error"] {
+            let call_start = format!("{level}!(");
+            for (start, _) in source.match_indices(&call_start) {
+                // `tracing::warn!(` and a bare `warn!(` both count; skip
+                // identifiers that only end in a level name (`prewarn!(`).
+                let preceding = source[..start].chars().next_back();
+                if preceding.is_some_and(|c| c.is_alphanumeric() || c == '_') {
+                    continue;
+                }
+                let call = &source[start..];
+                // Keep the closing paren, so `%e)` and `,e)` match a final
+                // argument.
+                let end = call.find(");").map_or(call.len(), |i| i + 1);
+                let invocation = call[..end].replace(char::is_whitespace, "");
+                scanned_calls += 1;
+                if let Some(pattern) = forbidden.iter().find(|p| invocation.contains(*p)) {
+                    violations.push(format!("{name}: `{pattern}` in {invocation}"));
+                }
+            }
+        }
+    }
+    assert!(scanned_calls > 0, "the scan stopped seeing store log calls");
+    assert!(
+        violations.is_empty(),
+        "store logs format error text:\n{}",
+        violations.join("\n")
+    );
 }

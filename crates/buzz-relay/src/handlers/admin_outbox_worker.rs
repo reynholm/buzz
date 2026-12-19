@@ -54,7 +54,18 @@ pub fn run(state: Arc<AppState>) -> impl std::future::Future<Output = ()> {
                     idle_delay = Duration::from_millis(500);
                     let mut complete = true;
                     for row in rows {
-                        complete &= deliver_one(&state, &row).await;
+                        if lifecycle.is_quiescing() {
+                            if let Err(error) = state
+                                .db
+                                .release_admin_outbox_row(row.id, row.claim_token)
+                                .await
+                            {
+                                warn!(outbox_id = %row.id, %error, "Release of unstarted delivery failed");
+                                complete = false;
+                            }
+                        } else {
+                            complete &= deliver_one(&state, &row).await;
+                        }
                     }
                     if complete {
                         Ok(Duration::ZERO)
@@ -155,7 +166,7 @@ async fn resolve_tenant(
 ) -> Result<buzz_core::tenant::TenantContext, String> {
     let host = state
         .db
-        .lookup_community_host(community_id)
+        .lookup_community_host(buzz_db::Scope::Fleet, community_id)
         .await
         .map_err(|e| format!("{task_type}: host lookup failed: {e}"))?
         .ok_or_else(|| format!("{task_type}: community not found"))?;
@@ -228,7 +239,7 @@ async fn deliver_tombstone(state: &Arc<AppState>, row: &OutboxRecord) -> Result<
     .map_err(|e| format!("tombstone: system message failed: {e}"))
 }
 
-/// Deliver a system message for a kick action.
+/// Deliver a system message for a kick action; a group gets none.
 async fn deliver_system_message(state: &Arc<AppState>, row: &OutboxRecord) -> Result<(), String> {
     let payload = &row.payload;
     let community_uuid: Uuid = payload["community_id"]
@@ -248,10 +259,16 @@ async fn deliver_system_message(state: &Arc<AppState>, row: &OutboxRecord) -> Re
     let community_id = buzz_core::CommunityId::from_uuid(community_uuid);
     let tenant = resolve_tenant(state, community_id, "system_message").await?;
 
-    crate::handlers::side_effects::emit_system_message(
+    // A group keeps no member notices (see `emit_member_notice`); a failed
+    // type read fails the row, which is retried.
+    let group = crate::handlers::side_effects::channel_is_group(&tenant, state, channel_id)
+        .await
+        .map_err(|e| format!("system_message: channel type read failed: {e}"))?;
+    crate::handlers::side_effects::emit_member_notice(
         &tenant,
         state,
         channel_id,
+        group,
         serde_json::json!({
             "type": "admin_kick",
             "target": target_hex,

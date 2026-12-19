@@ -14,8 +14,10 @@
 //! full-table scan with an indexed lookup, keeping feed queries
 //! sub-millisecond at scale (>100k events).
 //!
-//! **Phase 2 implemented**: the `event_mentions` table is populated by
-//! [`crate::insert_mentions`] on every event insert.  `query_mentions` and
+//! **Phase 2 implemented**: event writes populate the `event_mentions` table
+//! inside their own transaction (`insert_mentions_in_transaction`). Huddle
+//! mention events (kind 48101) index after commit through
+//! [`crate::Db::insert_mentions`].  `query_mentions` and
 //! `query_needs_action` now use `INNER JOIN event_mentions` instead of
 //! scanning tags JSON.
 //!
@@ -60,11 +62,13 @@ const EVENT_COLS_UNALIASED: &str =
 /// means "global only", never "all channels".
 fn push_visible_channel_filter(qb: &mut QueryBuilder<sqlx::Postgres>, col: &str, ids: &[Uuid]) {
     if ids.is_empty() {
-        qb.push(format!(" AND {col} IS NULL"));
+        qb.push(" AND ").push(crate::channel_less_sql(col));
         return;
     }
 
-    qb.push(format!(" AND ({col} IS NULL OR {col} IN ("));
+    qb.push(" AND (")
+        .push(crate::channel_less_sql(col))
+        .push(format!(" OR {col} IN ("));
     let mut sep = qb.separated(", ");
     for id in ids {
         sep.push_bind(*id);
@@ -388,7 +392,7 @@ impl Db {
                     Err(e)
                 }
                 Err(e) => {
-                    tracing::warn!(path, "replica read failed; re-running on writer: {e}");
+                    tracing::warn!(path, error_kind = %e.kind(), "replica read failed; re-running on writer");
                     Self::record_route(path, "writer", "replica_error");
                     // Release the reader and its history permit before the
                     // writer re-run, so a replica-error burst can't fill the cap.
@@ -482,7 +486,7 @@ impl Db {
                         Err(e)
                     }
                     Err(e) => {
-                        tracing::warn!(path, "replica read failed; re-running on writer: {e}");
+                        tracing::warn!(path, error_kind = %e.kind(), "replica read failed; re-running on writer");
                         Self::record_route(path, "writer", "replica_error");
                         // Release the reader and its history permit before the
                         // writer re-run, so a replica-error burst can't fill the cap.
@@ -566,7 +570,7 @@ impl Db {
                     Err(e)
                 }
                 Err(e) => {
-                    tracing::warn!(path, "replica read failed; re-running on writer: {e}");
+                    tracing::warn!(path, error_kind = %e.kind(), "replica read failed; re-running on writer");
                     Self::record_route(path, "writer", "replica_error");
                     // Release the reader and its history permit before the
                     // writer re-run, so a replica-error burst can't fill the cap.
@@ -660,7 +664,7 @@ mod postgres_tests {
         crate::event::insert_event(pool, community, &event, channel_id)
             .await
             .expect("insert feed event");
-        crate::insert_mentions(pool, community, &event, channel_id)
+        crate::runtime::insert_mentions(pool, community, &event, channel_id)
             .await
             .expect("insert mentions");
         event
@@ -1082,7 +1086,7 @@ mod postgres_tests {
             "activity feed must bind the tenant community: {sql}"
         );
         assert!(
-            sql.contains("AND channel_id IS NULL"),
+            sql.contains("AND (channel_id IS NULL OR channel_id = '00000000-0000-0000-0000-000000000000'::uuid)"),
             "empty accessible-channel list must mean global-only, not all tenant channels: {sql}"
         );
         assert!(
@@ -1101,7 +1105,9 @@ mod postgres_tests {
         let sql = sql_str.as_str();
 
         assert!(
-            sql.contains("AND (channel_id IS NULL OR channel_id IN ("),
+            sql.contains(
+                "AND ((channel_id IS NULL OR channel_id = '00000000-0000-0000-0000-000000000000'::uuid) OR channel_id IN ("
+            ),
             "feed should include community-global events plus accessible channels: {sql}"
         );
     }

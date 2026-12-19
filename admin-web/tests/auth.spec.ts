@@ -65,11 +65,17 @@ test("nip98 mode: attachments are fetched with a signed credential and rendered 
 
   const attachmentRequests: { path: string; authorization?: string }[] = [];
   await page.route(`**/api/admin/v1/feedback/${id}/attachments/**`, (route) => {
+    const path = new URL(route.request().url()).pathname;
     attachmentRequests.push({
-      path: new URL(route.request().url()).pathname,
+      path,
       authorization: route.request().headers().authorization,
     });
-    route.fulfill({ contentType: "application/octet-stream", body: "bytes" });
+    return route.fulfill({
+      contentType: path.endsWith(imageHash)
+        ? "image/png"
+        : "application/octet-stream",
+      body: "bytes",
+    });
   });
   await page.route(`**/api/admin/v1/feedback/${id}`, (route) =>
     route.fulfill({
@@ -200,7 +206,14 @@ test("attachment object urls are revoked when the view is left", async ({
   await page.route(
     `**/api/admin/v1/feedback/${FEEDBACK_ID}/attachments/**`,
     (route) =>
-      route.fulfill({ contentType: "application/octet-stream", body: "bytes" }),
+      route.fulfill({
+        contentType: new URL(route.request().url()).pathname.endsWith(
+          IMAGE_HASH,
+        )
+          ? "image/png"
+          : "application/octet-stream",
+        body: "bytes",
+      }),
   );
 
   await page.goto(`/feedback/${FEEDBACK_ID}`);

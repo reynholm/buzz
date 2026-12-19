@@ -53,8 +53,7 @@ async fn deployment_scheduler_claim_racing_begin_retains_run_and_fences_later_cl
     });
     let workflow = db
         .create_workflow(
-            community,
-            Some(channel.id),
+            buzz_db::Scope::channel_or_home(community, Some(channel.id)),
             &owner,
             "Drain race",
             &definition.to_string(),

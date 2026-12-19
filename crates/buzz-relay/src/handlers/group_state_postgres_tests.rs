@@ -23,7 +23,10 @@ pub(crate) async fn state() -> Arc<AppState> {
         .connect(&crate::test_support::database_url())
         .await
         .expect("connect isolated PostgreSQL fixture");
-    crate::state::tests::test_state_with_database_pool(pool).await
+    let mut state = crate::state::tests::test_state_with_database_pool(pool).await;
+    let state_mut = Arc::make_mut(&mut state);
+    Arc::make_mut(&mut state_mut.config).groups_enabled = true;
+    state
 }
 
 pub(crate) async fn community(state: &AppState, label: &str) -> TenantContext {
@@ -47,6 +50,7 @@ pub(crate) fn http_auth(keys: &Keys) -> IngestAuth {
             Scope::ChannelsRead,
         ],
         auth_method: HttpAuthMethod::Nip98,
+        issuer: None,
     }
 }
 
@@ -74,6 +78,49 @@ pub(crate) async fn create_channel(
         .await
         .unwrap_or_else(|error| panic!("create channel: {error:?}"));
     channel_id
+}
+
+/// Create a group named `name` by ingesting the kind:9007 that `creator`
+/// signs, with `members` as its initial `p` tags. `Err` is ingest's refusal,
+/// such as a taken group name.
+pub(crate) async fn try_make_group(
+    state: &Arc<AppState>,
+    tenant: &TenantContext,
+    creator: &Keys,
+    name: &str,
+    members: &[&Keys],
+) -> Result<Uuid, String> {
+    let id = Uuid::new_v4();
+    let mut tags = vec![
+        Tag::parse(["h", &id.to_string()]).unwrap(),
+        Tag::parse(["name", name]).unwrap(),
+        Tag::parse(["channel_type", "group"]).unwrap(),
+    ];
+    for member in members {
+        tags.push(Tag::parse(["p", &member.public_key().to_hex()]).unwrap());
+    }
+    let event = EventBuilder::new(Kind::Custom(9007), "")
+        .tags(tags)
+        .sign_with_keys(creator)
+        .expect("sign 9007");
+    match ingest_event(state, tenant, event, http_auth(creator)).await {
+        Ok(result) if result.accepted => Ok(id),
+        Ok(result) => Err(result.message),
+        Err(error) => Err(format!("{error:?}")),
+    }
+}
+
+/// [`try_make_group`] with a fresh name, which must succeed.
+pub(crate) async fn make_group(
+    state: &Arc<AppState>,
+    tenant: &TenantContext,
+    creator: &Keys,
+    members: &[&Keys],
+) -> Uuid {
+    let name = format!("group-{}", Uuid::new_v4().simple());
+    try_make_group(state, tenant, creator, &name, members)
+        .await
+        .expect("make group")
 }
 
 /// The current relay-signed group-state event of `kind` for `channel_id`.
@@ -626,7 +673,49 @@ pub(crate) fn test_conn(
     Arc<crate::connection::ConnectionState>,
     tokio::sync::mpsc::Receiver<axum::extract::ws::Message>,
 ) {
-    let (send_tx, send_rx) = tokio::sync::mpsc::channel(256);
+    test_conn_with_buffer(tenant, reader, 256)
+}
+
+/// A [`test_conn`] that local fan-out reaches: registered with the
+/// connection manager under `reader`'s pubkey.
+pub(crate) fn live_test_conn(
+    state: &crate::state::AppState,
+    tenant: &TenantContext,
+    reader: &Keys,
+) -> (
+    Arc<crate::connection::ConnectionState>,
+    tokio::sync::mpsc::Receiver<axum::extract::ws::Message>,
+) {
+    let (conn, rx) = test_conn(tenant, reader);
+    state.conn_manager.register(
+        conn.conn_id,
+        conn.send_tx.clone(),
+        tokio::sync::mpsc::channel(4).0,
+        tokio::sync::mpsc::channel(1).0,
+        None,
+        conn.cancel.clone(),
+        tenant.community(),
+        Arc::new(std::sync::atomic::AtomicU8::new(0)),
+        Arc::new(tokio::sync::Mutex::new(Default::default())),
+        3,
+        crate::state::CommunityConnectionControl::new(conn.cancel.clone()),
+    );
+    state
+        .conn_manager
+        .set_authenticated_pubkey(conn.conn_id, reader.public_key().to_bytes().to_vec());
+    (conn, rx)
+}
+
+/// [`test_conn`] with an outbound buffer of `buffer` frames.
+pub(crate) fn test_conn_with_buffer(
+    tenant: &TenantContext,
+    reader: &Keys,
+    buffer: usize,
+) -> (
+    Arc<crate::connection::ConnectionState>,
+    tokio::sync::mpsc::Receiver<axum::extract::ws::Message>,
+) {
+    let (send_tx, send_rx) = tokio::sync::mpsc::channel(buffer);
     let (ctrl_tx, _ctrl_rx) = tokio::sync::mpsc::channel(4);
     let cancel = tokio_util::sync::CancellationToken::new();
     let conn = Arc::new(crate::connection::ConnectionState {
@@ -1360,6 +1449,7 @@ async fn a_relay_operator_may_only_rename_a_channel() {
     for (keys, role) in [(&operator, "operator"), (&moderator, "moderator")] {
         state
             .db
+            .control_plane()
             .upsert_relay_operator(
                 &keys.public_key().to_bytes(),
                 role,
@@ -1530,6 +1620,7 @@ async fn an_operator_rename_is_refused_when_the_channel_stops_being_listed() {
     let operator = Keys::generate();
     state
         .db
+        .control_plane()
         .upsert_relay_operator(
             &operator.public_key().to_bytes(),
             "operator",
@@ -1603,6 +1694,7 @@ async fn a_relay_operator_may_not_rename_an_unlisted_channel() {
     let operator = Keys::generate();
     state
         .db
+        .control_plane()
         .upsert_relay_operator(
             &operator.public_key().to_bytes(),
             "operator",
@@ -1622,6 +1714,8 @@ async fn a_relay_operator_may_not_rename_an_unlisted_channel() {
                 &other.public_key().to_bytes(),
             ],
             &owner.public_key().to_bytes(),
+            false,
+            &|_: &str, _: &[u8]| Ok(()),
         )
         .await
         .expect("open dm");

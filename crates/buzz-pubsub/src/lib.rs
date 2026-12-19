@@ -21,12 +21,15 @@
 //! The shared [`RedisConnection`] handles all other commands.
 //! Lagged receivers get `RecvError::Lagged`.
 
+/// The payload of an addressed topic.
+pub mod addressed;
 /// Cross-pod cache-key invalidation over Redis pub/sub.
 pub mod cache_invalidation;
 /// Cross-pod connection-control commands over Redis pub/sub.
 pub mod conn_control;
 /// The shared Redis command connection.
 pub mod connection;
+mod keepalive;
 pub use connection::{
     redis_connection, RedisConnection, REDIS_CONNECT_TIMEOUT, REDIS_RESPONSE_TIMEOUT,
 };
@@ -56,15 +59,16 @@ use std::time::Duration;
 
 use buzz_core::TenantContext;
 use nostr::PublicKey;
-use tokio::sync::{broadcast, mpsc, oneshot, watch, Mutex};
+use tokio::sync::{broadcast, mpsc, oneshot, watch, Mutex, Notify};
 
+pub use crate::addressed::AddressedEnvelope;
 use crate::cache_invalidation::{
     cache_invalidation_channel, CacheInvalidation, ScopedCacheInvalidation,
 };
-pub use crate::conn_control::NipFiDisconnect;
 use crate::conn_control::{conn_control_channel, ConnControl, ScopedConnControl};
 pub use crate::conn_control::{decode_nip_fi_disconnect, encode_nip_fi_disconnect};
-pub use crate::topic::{channel_key, global_key, EventTopic, EventTopicKey};
+pub use crate::conn_control::{NipFiDisconnect, NipFiSubscription};
+pub use crate::topic::{addressed_key, channel_key, global_key, EventTopic, EventTopicKey};
 
 /// A Nostr event received on a scoped Redis event topic, broadcast to local subscribers.
 #[derive(Debug, Clone)]
@@ -73,6 +77,10 @@ pub struct ChannelEvent {
     pub community_id: buzz_core::CommunityId,
     /// Tenant-local routing scope for this event.
     pub topic: EventTopic,
+    /// The channel the publishing relay resolved for the event: the topic's
+    /// channel, the addressed envelope's channel, or `None` for a
+    /// community-global event. Never derived from the event's `h` tag.
+    pub channel_id: Option<uuid::Uuid>,
     /// The Nostr event payload.
     pub event: nostr::Event,
 }
@@ -119,6 +127,10 @@ impl PubSubConfig {
     }
 }
 
+/// Capacity of the subscriber command queue. A full queue loses only a
+/// subscribe hint: the desired-topic map is reconciled separately.
+const SUBSCRIPTION_COMMAND_CAPACITY: usize = 4096;
+
 /// Central pub/sub manager for a Buzz relay instance.
 pub struct PubSubManager {
     pool: crate::RedisConnection,
@@ -130,10 +142,13 @@ pub struct PubSubManager {
     desired_topics: subscriber::DesiredTopics,
     subscription_tx: mpsc::Sender<subscriber::SubscriptionCommand>,
     subscription_rx: Mutex<Option<mpsc::Receiver<subscriber::SubscriptionCommand>>>,
+    /// Coalesced wake-up: reconcile desired topics with the live Redis link.
+    subscription_changed: Arc<Notify>,
     broadcast_tx: broadcast::Sender<ChannelEvent>,
     cache_invalidation_tx: broadcast::Sender<ScopedCacheInvalidation>,
     conn_control_tx: broadcast::Sender<ScopedConnControl>,
     nip_fi_disconnect_tx: broadcast::Sender<NipFiDisconnect>,
+    nip_fi_subscription: watch::Sender<NipFiSubscription>,
     link: watch::Sender<LinkState>,
 }
 
@@ -152,7 +167,7 @@ impl PubSubManager {
         let (cache_invalidation_tx, _) = broadcast::channel(4096);
         let (conn_control_tx, _) = broadcast::channel(4096);
         let (nip_fi_disconnect_tx, _) = broadcast::channel(4096);
-        let (subscription_tx, subscription_rx) = mpsc::channel(4096);
+        let (subscription_tx, subscription_rx) = mpsc::channel(SUBSCRIPTION_COMMAND_CAPACITY);
 
         Ok(Self {
             pool,
@@ -161,10 +176,12 @@ impl PubSubManager {
             desired_topics: Arc::new(Mutex::new(HashMap::new())),
             subscription_tx,
             subscription_rx: Mutex::new(Some(subscription_rx)),
+            subscription_changed: Arc::new(Notify::new()),
             broadcast_tx,
             cache_invalidation_tx,
             conn_control_tx,
             nip_fi_disconnect_tx,
+            nip_fi_subscription: watch::Sender::new(NipFiSubscription::default()),
             link: watch::Sender::new(LinkState::default()),
         })
     }
@@ -184,6 +201,7 @@ impl PubSubManager {
             self.broadcast_tx.clone(),
             self.desired_topics.clone(),
             subscription_rx,
+            self.subscription_changed.clone(),
             self.link.clone(),
         )
         .await;
@@ -222,6 +240,7 @@ impl PubSubManager {
         conn_control::run_nip_fi_disconnect_subscriber(
             self.redis_url.clone(),
             self.nip_fi_disconnect_tx.clone(),
+            self.nip_fi_subscription.clone(),
             channels,
         )
         .await;
@@ -235,9 +254,15 @@ impl PubSubManager {
     /// Retain local interest in a scoped Redis event topic.
     ///
     /// The first retain for a topic asks the subscriber task to `SUBSCRIBE`.
-    /// Additional retains only increment the local desired refcount.
+    /// Additional retains only increment the local desired refcount. It never
+    /// waits on the subscriber: callers hold a connection's lifecycle lock.
     pub async fn retain_topic(&self, ctx: &TenantContext, topic: EventTopic) {
-        let topic_key = EventTopicKey::from_context(ctx, topic);
+        self.retain_topic_key(EventTopicKey::from_context(ctx, topic))
+            .await;
+    }
+
+    /// [`Self::retain_topic`] for a fully qualified topic.
+    pub async fn retain_topic_key(&self, topic_key: EventTopicKey) {
         let should_subscribe = {
             let mut desired = self.desired_topics.lock().await;
             let count = desired.entry(topic_key).or_insert(0);
@@ -247,10 +272,25 @@ impl PubSubManager {
         };
 
         if should_subscribe {
-            let _ = self
+            match self
                 .subscription_tx
-                .send(subscriber::SubscriptionCommand::Subscribe(topic_key))
-                .await;
+                .try_send(subscriber::SubscriptionCommand::Subscribe(topic_key))
+            {
+                // A queued command subscribes in order; a closed queue means
+                // the subscriber is gone, and a restart re-subscribes the
+                // whole desired-topic map.
+                Ok(()) | Err(mpsc::error::TrySendError::Closed(_)) => {}
+                Err(mpsc::error::TrySendError::Full(_)) => {
+                    // The wake-up is lossless and coalesced: the subscriber
+                    // reconciles the desired-topic map on the live link
+                    // instead of waiting for a Redis reconnect.
+                    self.subscription_changed.notify_one();
+                    tracing::warn!(
+                        ?topic_key,
+                        "pubsub subscription command queue full; reconciliation scheduled"
+                    );
+                }
+            }
         }
     }
 
@@ -259,9 +299,19 @@ impl PubSubManager {
         self.link.subscribe()
     }
 
+    /// Advance the link epoch as the subscriber does when the link drops and
+    /// recovers, so a test can drive the production link watchers through a
+    /// real transition without cutting a shared Redis connection. Not for
+    /// production code.
+    #[doc(hidden)]
+    pub fn record_link_loss_for_tests(&self) {
+        subscriber::mark_loss(&self.link, true);
+    }
+
     /// Wait until Redis has confirmed a subscription to an already retained
     /// topic, and return the link epoch it was confirmed on. Fails when the
-    /// link drops before it answers; the caller bounds the wait.
+    /// link drops or all subscribers release the topic before it answers.
+    /// The caller bounds the wait.
     pub async fn confirm_topic(
         &self,
         ctx: &TenantContext,
@@ -273,7 +323,10 @@ impl PubSubManager {
             .send(subscriber::SubscriptionCommand::Confirm(topic_key, reply))
             .await
             .map_err(|_| PubSubError::SubscriberStopped)?;
-        answer.await.map_err(|_| PubSubError::SubscriberStopped)
+        answer
+            .await
+            .map_err(|_| PubSubError::SubscriberStopped)?
+            .ok_or(PubSubError::TopicNotRetained)
     }
 
     /// Release local interest in a scoped Redis event topic.
@@ -282,7 +335,14 @@ impl PubSubManager {
     /// debounce. If another retain arrives during that delay, the pending
     /// unsubscribe becomes a no-op.
     pub async fn release_topic(&self, ctx: &TenantContext, topic: EventTopic) {
-        let topic_key = EventTopicKey::from_context(ctx, topic);
+        self.release_topic_key(EventTopicKey::from_context(ctx, topic))
+            .await;
+    }
+
+    /// [`Self::release_topic`] for a fully qualified topic, for a caller that
+    /// holds a community id from a registered subscription and no request
+    /// context.
+    pub async fn release_topic_key(&self, topic_key: EventTopicKey) {
         let became_zero = {
             let mut desired = self.desired_topics.lock().await;
             let Some(count) = desired.get_mut(&topic_key) else {
@@ -337,6 +397,12 @@ impl PubSubManager {
     /// Returns a new broadcast receiver for cross-pod NIP-FI disconnect commands.
     pub fn subscribe_nip_fi_disconnect(&self) -> broadcast::Receiver<NipFiDisconnect> {
         self.nip_fi_disconnect_tx.subscribe()
+    }
+
+    /// Watch the NIP-FI disconnect subscription: every confirmed subscribe
+    /// and every loss bumps its epoch.
+    pub fn watch_nip_fi_subscription(&self) -> watch::Receiver<NipFiSubscription> {
+        self.nip_fi_subscription.subscribe()
     }
 
     /// Publish a cache-key drop to all pods. Fire-and-forget at the call site:
@@ -435,6 +501,18 @@ impl PubSubManager {
             .await?)
     }
 
+    /// Publish a channel event to the community's addressed topic.
+    /// `channel_id` is the channel the relay stored the event under;
+    /// receivers route by it and never read it from the event's tags.
+    pub async fn publish_addressed_event(
+        &self,
+        ctx: &TenantContext,
+        channel_id: uuid::Uuid,
+        event: &nostr::Event,
+    ) -> Result<i64, PubSubError> {
+        publisher::publish_addressed_event(&self.pool, ctx, channel_id, event).await
+    }
+
     /// Set presence with 180s TTL. Call on connect and every 60s heartbeat.
     pub async fn set_presence(
         &self,
@@ -494,15 +572,21 @@ impl PubSubManager {
 
 #[cfg(test)]
 pub(crate) mod test_util {
+    pub fn redis_url() -> String {
+        std::env::var("BUZZ_TEST_REDIS_URL")
+            .or_else(|_| std::env::var("REDIS_URL"))
+            .unwrap_or_else(|_| "redis://127.0.0.1:6379".to_owned())
+    }
+
     pub fn make_test_pool() -> crate::RedisConnection {
-        crate::redis_connection("redis://127.0.0.1:6379").expect("Failed to build Redis connection")
+        crate::redis_connection(&redis_url()).expect("Failed to build Redis connection")
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_util::make_test_pool;
+    use crate::test_util::{make_test_pool, redis_url};
     use buzz_core::{CommunityId, TenantContext};
     use nostr::{EventBuilder, Keys, Kind};
     use uuid::Uuid;
@@ -510,7 +594,7 @@ mod tests {
     async fn make_manager() -> Arc<PubSubManager> {
         let pool = make_test_pool();
         Arc::new(
-            PubSubManager::new("redis://127.0.0.1:6379", pool)
+            PubSubManager::new(&redis_url(), pool)
                 .await
                 .expect("Failed to create PubSubManager"),
         )
@@ -639,8 +723,7 @@ mod tests {
         let pool = make_test_pool();
         let manager = Arc::new(
             PubSubManager::with_config(
-                PubSubConfig::new("redis://127.0.0.1:6379")
-                    .with_unsubscribe_debounce(Duration::from_millis(25)),
+                PubSubConfig::new(redis_url()).with_unsubscribe_debounce(Duration::from_millis(25)),
                 pool,
             )
             .await
@@ -715,12 +798,193 @@ mod tests {
         assert_eq!(manager.topic_refcount(&ctx_b, topic).await, 0);
     }
 
+    /// A retain past a full command queue neither waits for the subscriber
+    /// (callers hold a lifecycle lock) nor loses the topic: it leaves a
+    /// reconciliation wake-up, and the topic is in the desired map the
+    /// subscriber re-reads. Retains that fit in the queue leave no wake-up,
+    /// so first retains do not each make the subscriber rescan the map.
+    /// Mutation: `send().await` instead of `try_send` hangs at the timeout
+    /// below; no `notify_one` fails the wake-up check; `notify_one` on every
+    /// first retain fails the no-wake-up check.
+    #[tokio::test]
+    async fn queue_full_retain_does_not_wait_and_schedules_reconciliation() {
+        let manager = make_manager().await;
+        let filler = ctx(0xaaaa, "a.example");
+        for id in 0..SUBSCRIPTION_COMMAND_CAPACITY {
+            manager
+                .retain_topic(&filler, EventTopic::Channel(Uuid::from_u128(id as u128)))
+                .await;
+        }
+        // Retains that fit in the queue leave no reconciliation wake-up.
+        assert!(
+            tokio::time::timeout(
+                Duration::from_millis(10),
+                manager.subscription_changed.notified()
+            )
+            .await
+            .is_err(),
+            "a queued subscribe needs no reconciliation"
+        );
+
+        let dropped_ctx = ctx(0xbbbb, "b.example");
+        let dropped = EventTopic::Channel(Uuid::from_u128(0xcccc));
+        tokio::time::timeout(
+            Duration::from_secs(1),
+            manager.retain_topic(&dropped_ctx, dropped),
+        )
+        .await
+        .expect("a retain must not wait on a full command queue");
+        assert_eq!(manager.topic_refcount(&dropped_ctx, dropped).await, 1);
+
+        tokio::time::timeout(
+            Duration::from_millis(10),
+            manager.subscription_changed.notified(),
+        )
+        .await
+        .expect("a queue-full retain must leave a reconciliation wake-up");
+        let missing = subscriber::missing_desired_topics(
+            &manager.desired_topics,
+            &std::collections::HashSet::new(),
+        )
+        .await;
+        assert!(missing.contains(&EventTopicKey::from_context(&dropped_ctx, dropped)));
+    }
+
+    /// Fill the command queue with first retains of fresh topics, then retain
+    /// `topic`, without yielding: on this single-threaded runtime the
+    /// subscriber cannot drain the queue in between, so `topic`'s subscribe
+    /// hint is dropped.
+    async fn retain_with_dropped_hint(
+        manager: &PubSubManager,
+        filler: &TenantContext,
+        first_filler: u128,
+        target: &TenantContext,
+        topic: EventTopic,
+    ) {
+        tokio::task::unconstrained(async {
+            let mut id = first_filler;
+            while manager.subscription_tx.capacity() > 0 {
+                manager
+                    .retain_topic(filler, EventTopic::Channel(Uuid::from_u128(id)))
+                    .await;
+                id += 1;
+            }
+            manager.retain_topic(target, topic).await;
+        })
+        .await;
+    }
+
+    /// Publish to `topic` until the live link delivers it.
+    async fn delivered(
+        manager: &PubSubManager,
+        rx: &mut broadcast::Receiver<ChannelEvent>,
+        ctx: &TenantContext,
+        topic: EventTopic,
+    ) -> bool {
+        let event = EventBuilder::new(Kind::TextNote, "reconciled")
+            .sign_with_keys(&Keys::generate())
+            .expect("sign");
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                manager
+                    .publish_event(ctx, topic, &event)
+                    .await
+                    .expect("publish");
+                let wait = tokio::time::sleep(Duration::from_millis(100));
+                tokio::pin!(wait);
+                loop {
+                    tokio::select! {
+                        () = &mut wait => break,
+                        received = rx.recv() => match received {
+                            Ok(received) if received.event.id == event.id => return,
+                            Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
+                            Err(broadcast::error::RecvError::Closed) => panic!("closed"),
+                        },
+                    }
+                }
+            }
+        })
+        .await
+        .is_ok()
+    }
+
+    /// A subscribe hint lost to a full command queue is recovered by the
+    /// running subscriber on the same Redis link: first for a new topic, then
+    /// for one released, unsubscribed, and retained again. The link never
+    /// reconnects and nothing sends `Confirm` for the topic, so only the
+    /// reconciliation wake-up can subscribe it. Mutation: drop the
+    /// subscriber's `subscription_changed` arm, or the `notify_one` in
+    /// `retain_topic` → the topic is never delivered → RED.
+    #[tokio::test]
+    #[ignore = "requires Redis"]
+    async fn live_subscriber_recovers_a_dropped_subscribe_hint() {
+        let redis_url = redis_url();
+        let manager = Arc::new(
+            PubSubManager::with_config(
+                PubSubConfig::new(&redis_url).with_unsubscribe_debounce(Duration::from_millis(1)),
+                crate::redis_connection(&redis_url).expect("Redis publisher"),
+            )
+            .await
+            .unwrap(),
+        );
+        let mut rx = manager.subscribe_local();
+        let mut link = manager.link_state();
+        let subscriber = tokio::spawn(Arc::clone(&manager).run_subscriber());
+        tokio::time::timeout(Duration::from_secs(5), link.wait_for(|state| state.up))
+            .await
+            .expect("Redis link comes up")
+            .expect("link remains owned");
+        let epoch = link.borrow().epoch;
+
+        let filler = ctx(Uuid::new_v4().as_u128(), "filler.example");
+        let target = ctx(Uuid::new_v4().as_u128(), "target.example");
+        let topic = EventTopic::Channel(Uuid::new_v4());
+
+        retain_with_dropped_hint(&manager, &filler, 0, &target, topic).await;
+        assert!(
+            delivered(&manager, &mut rx, &target, topic).await,
+            "a dropped hint for a new topic must be reconciled"
+        );
+
+        manager.release_topic(&target, topic).await;
+        // Wait until Redis shows the debounced unsubscribe took effect, so
+        // the re-retain below starts from an unsubscribed topic.
+        let channel = EventTopicKey::from_context(&target, topic).redis_channel();
+        let mut redis = redis::Client::open(redis_url)
+            .unwrap()
+            .get_multiplexed_async_connection()
+            .await
+            .expect("redis");
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let (_, subscribers): (String, i64) = redis::cmd("PUBSUB")
+                    .arg("NUMSUB")
+                    .arg(&channel)
+                    .query_async(&mut redis)
+                    .await
+                    .expect("numsub");
+                if subscribers == 0 {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the released topic must be unsubscribed");
+        retain_with_dropped_hint(&manager, &filler, 1 << 32, &target, topic).await;
+        assert!(
+            delivered(&manager, &mut rx, &target, topic).await,
+            "a dropped hint after an unsubscribe must be reconciled"
+        );
+        assert_eq!(link.borrow().epoch, epoch, "the link must not reconnect");
+        subscriber.abort();
+    }
+
     #[tokio::test]
     async fn retain_release_refcounts_and_debounces_last_release() {
         let pool = make_test_pool();
         let manager = PubSubManager::with_config(
-            PubSubConfig::new("redis://127.0.0.1:6379")
-                .with_unsubscribe_debounce(Duration::from_millis(1)),
+            PubSubConfig::new(redis_url()).with_unsubscribe_debounce(Duration::from_millis(1)),
             pool,
         )
         .await

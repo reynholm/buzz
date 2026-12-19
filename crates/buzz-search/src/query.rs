@@ -11,6 +11,7 @@
 use sqlx::{PgPool, QueryBuilder, Row};
 use uuid::Uuid;
 
+use buzz_core::kind::{KIND_SCHEDULE_INSTRUCTION, KIND_SCHEDULE_STATUS};
 use buzz_core::CommunityId;
 use buzz_datastore_tracing::datastore_span;
 
@@ -39,25 +40,27 @@ use crate::error::SearchError;
 /// `Channels(vec![])` emits `channel_id = ANY('{}')` which Postgres
 /// evaluates as false-for-all-rows (zero hits), and
 /// `ChannelsOrChannelLess(vec![])` emits `(channel_id = ANY('{}') OR
-/// channel_id IS NULL)` which is equivalent to `ChannelLessOnly`.
+/// <channel-less>)` which is equivalent to `ChannelLessOnly`. A channel-less
+/// row stores SQL NULL or [`buzz_db::HOME_CHANNEL_ID`].
 #[derive(Debug, Clone)]
 pub enum ChannelScope {
     /// No channel constraint. Matches every event in the community.
     Any,
-    /// Restrict to `channel_id IS NULL` events only — what the legacy
+    /// Restrict to channel-less events only — what the legacy
     /// Typesense `channel_id:=__global__` sentinel meant.
     ChannelLessOnly,
     /// Restrict to events whose `channel_id` is in this list.
     Channels(Vec<Uuid>),
     /// Restrict to events whose `channel_id` is in this list, OR are
-    /// channel-less (`channel_id IS NULL`).
+    /// channel-less.
     ChannelsOrChannelLess(Vec<Uuid>),
 }
 
 /// Search matching semantics.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SearchMode {
-    /// Standard NIP-50-ish word/lexeme search using `websearch_to_tsquery`.
+    /// Standard NIP-50-ish word/lexeme search: `websearch_to_tsquery` on
+    /// Postgres; on OpenSearch, every query word matches exactly or by stem.
     FullText,
     /// Prefix-match the trailing normalized query token (`pro` matches `project`).
     ///
@@ -67,18 +70,62 @@ pub enum SearchMode {
     /// the newest 1000 matches. It does not change the access boundary. A
     /// trailing token that yields a lexeme shorter than three characters
     /// returns no hits unless the query is kind:0-only (see `PREFIX_MIN_CHARS`).
+    /// OpenSearch matches whole words and stems and ranks every match. The
+    /// trailing word is optional in multi-word relevance searches.
     Prefix,
 }
 
 /// Result ordering for a search.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SearchSort {
-    /// `ts_rank_cd` relevance, newest first among equal ranks. In
-    /// [`SearchMode::Prefix`] outside profile search, only the newest 1000
-    /// matches are ranked, so pages end with them.
+    /// On Postgres, `ts_rank_cd` relevance, newest first among equal ranks;
+    /// in [`SearchMode::Prefix`] outside profile search, only the newest 1000
+    /// matches are ranked, so pages end with them. On OpenSearch, the query
+    /// match times an age factor (see [`ScoreParts`]).
     Relevance,
     /// Newest first, ignoring relevance; ties ordered by event id.
     Newest,
+}
+
+/// The kind of author a search keeps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AuthorKind {
+    /// Authors with no agent owner, other than the relay itself.
+    Person,
+    /// Authors with an agent owner (`users.agent_owner_pubkey`), and the
+    /// relay, which signs workflow output.
+    Agent,
+}
+
+/// Keep only the messages one kind of author wrote.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AuthorFilter {
+    /// The kind of author to keep.
+    pub kind: AuthorKind,
+    /// The relay's own public key. Workflow output is signed with it and
+    /// counts as an agent's.
+    pub relay: [u8; 32],
+}
+
+/// Content or attachment facet required on a searched message (`search_has`).
+///
+/// Supported on OpenSearch only (`buzz-search-has`). Multiple entries in
+/// [`SearchQuery::has`] are ANDed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SearchHas {
+    /// External HTTP(S) URL (excluding Buzz `/media/` attachments) or a
+    /// `buzz://message?...` / `buzz://repo?...` cross-link.
+    Link,
+    /// Image or video attachment (`image` OR `video`).
+    Media,
+    /// Image attachment (`imeta` with `m image/*`).
+    Image,
+    /// Video attachment (`imeta` with `m video/*`).
+    Video,
+    /// Generic non-image, non-video file attachment (`imeta`).
+    File,
+    /// Fenced code block (```` ``` ```` or `~~~` at line start).
+    Code,
 }
 
 /// A community-scoped FTS query.
@@ -90,8 +137,9 @@ pub enum SearchSort {
 pub struct SearchQuery {
     /// Server-resolved community. Required.
     pub community: CommunityId,
-    /// NIP-50 search text. Empty string is rejected by `search()` early
-    /// (no hits, no SQL roundtrip).
+    /// NIP-50 search text. Empty string is rejected by Postgres `search()`
+    /// early (no hits, no SQL roundtrip); on OpenSearch it is allowed when
+    /// [`Self::has`] is non-empty.
     pub q: String,
     /// How to scope hits by channel. See [`ChannelScope`] — the four variants
     /// are 1-to-1 with the legacy `(accessible_channels, include_global)`
@@ -114,6 +162,10 @@ pub struct SearchQuery {
     pub mode: SearchMode,
     /// Result ordering. Paging is over this order.
     pub sort: SearchSort,
+    /// Keep only one kind of author. None = every author.
+    pub from: Option<AuthorFilter>,
+    /// Require every listed content or attachment facet (ANDed). OpenSearch only.
+    pub has: Vec<SearchHas>,
 }
 
 /// A single FTS hit. The relay refetches the canonical `StoredEvent` and
@@ -131,7 +183,8 @@ pub struct SearchHit {
     pub channel_id: Option<Uuid>,
     /// Unix seconds.
     pub created_at: i64,
-    /// `ts_rank_cd` relevance score (higher = better).
+    /// Relevance score (higher = better): `ts_rank_cd` on Postgres. Zero
+    /// for an OpenSearch hit sorted by time, which is not scored.
     pub rank: f32,
 }
 
@@ -142,6 +195,77 @@ pub struct SearchResult {
     pub hits: Vec<SearchHit>,
     /// 1-indexed page returned.
     pub page: u32,
+}
+
+impl SearchResult {
+    /// Whether a hit is Git metadata, which must be hydrated with fresh
+    /// authority. A hit's kind is part of its signed event ID.
+    pub fn includes_git_metadata(&self) -> bool {
+        self.hits
+            .iter()
+            .any(|hit| buzz_db::git_visibility::KINDS.contains(&hit.kind))
+    }
+}
+
+/// The parts of a hit's relevance score, for tests, tuning and ranking
+/// evaluation; never sent to clients. An OpenSearch hit ranked by relevance
+/// has the rank Q × T: those results end at the age rescore's window, so
+/// every hit is in it. A hit sorted by time, or from Postgres, has T = 1.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ScoreParts {
+    /// Q, how well the message matches the query.
+    pub query_match: f32,
+    /// T, the age factor: 1 for a new message, falling towards 0.5. It remains
+    /// 1 for date-bounded searches, time sorting and PostgreSQL results.
+    pub age: f32,
+}
+
+/// A hit with the parts of its score.
+#[derive(Debug, Clone)]
+pub struct ScoredHit {
+    /// The hit, as [`SearchService::search`](crate::SearchService::search)
+    /// returns it.
+    pub hit: SearchHit,
+    /// How its rank was made.
+    pub parts: ScoreParts,
+}
+
+/// A search result with each hit's score parts.
+#[derive(Debug, Clone)]
+pub struct ScoredResult {
+    /// Hits on this page, in the query's `sort` order.
+    pub hits: Vec<ScoredHit>,
+    /// 1-indexed page returned.
+    pub page: u32,
+}
+
+impl From<SearchResult> for ScoredResult {
+    /// Each hit's rank as its query match, with no age factor.
+    fn from(result: SearchResult) -> Self {
+        Self {
+            hits: result
+                .hits
+                .into_iter()
+                .map(|hit| ScoredHit {
+                    parts: ScoreParts {
+                        query_match: hit.rank,
+                        age: 1.0,
+                    },
+                    hit,
+                })
+                .collect(),
+            page: result.page,
+        }
+    }
+}
+
+impl From<ScoredResult> for SearchResult {
+    fn from(result: ScoredResult) -> Self {
+        Self {
+            hits: result.hits.into_iter().map(|scored| scored.hit).collect(),
+            page: result.page,
+        }
+    }
 }
 
 const PER_PAGE_MAX: u32 = 500;
@@ -225,7 +349,33 @@ fn push_tsquery(
         }
     }
 }
-fn normalized_search_text(q: &str) -> Option<String> {
+/// The page a [`SearchQuery`] asks for, clamped the same way by every
+/// backend.
+pub(crate) struct PageBounds {
+    /// 1-indexed page, at most [`PAGE_MAX`].
+    pub(crate) page: u32,
+    /// Hits per page: `per_page` clamped to `1..=PER_PAGE_MAX`, or the
+    /// default when it is 0.
+    pub(crate) per_page: u32,
+    /// Hits before this page.
+    pub(crate) offset: i64,
+}
+
+pub(crate) fn page_bounds(query: &SearchQuery) -> PageBounds {
+    let per_page = if query.per_page == 0 {
+        PER_PAGE_DEFAULT
+    } else {
+        query.per_page.clamp(1, PER_PAGE_MAX)
+    };
+    let page = query.page.clamp(1, PAGE_MAX);
+    PageBounds {
+        page,
+        per_page,
+        offset: i64::from(page - 1) * i64::from(per_page),
+    }
+}
+
+pub(crate) fn normalized_search_text(q: &str) -> Option<String> {
     let trimmed = q.trim();
     if trimmed.is_empty() {
         return None;
@@ -265,8 +415,16 @@ fn normalized_search_text(q: &str) -> Option<String> {
 ///
 /// `community_id = $ctx` is the first predicate and is non-negotiable. There
 /// is no code path through this function that omits it.
-#[datastore_span(name = "search", system = "postgresql")]
+#[datastore_span(name = "search", system = "postgresql", pool = "search")]
 pub async fn search(pool: &PgPool, query: &SearchQuery) -> Result<SearchResult, SearchError> {
+    search_authorized(pool, query, None).await
+}
+
+pub(crate) async fn search_authorized(
+    pool: &PgPool,
+    query: &SearchQuery,
+    git_reader: Option<&buzz_db::git_visibility::Reader>,
+) -> Result<SearchResult, SearchError> {
     let profile_only = query.kinds.as_deref() == Some(&[0][..]);
     let Some(search_text) = normalized_search_text(&query.q) else {
         return Ok(SearchResult {
@@ -275,14 +433,11 @@ pub async fn search(pool: &PgPool, query: &SearchQuery) -> Result<SearchResult, 
         });
     };
 
-    let per_page = query.per_page.clamp(1, PER_PAGE_MAX);
-    let per_page_actual = if query.per_page == 0 {
-        PER_PAGE_DEFAULT
-    } else {
-        per_page
-    };
-    let page = query.page.clamp(1, PAGE_MAX);
-    let offset = ((page - 1) as i64) * (per_page_actual as i64);
+    let PageBounds {
+        page,
+        per_page: per_page_actual,
+        offset,
+    } = page_bounds(query);
     // Profile typeahead uses broad prefix matching. For one- and two-character
     // queries, a busy community can have enough newer prefix matches to push a
     // short exact display name off the bounded first page. Keep the same result
@@ -332,6 +487,12 @@ pub async fn search(pool: &PgPool, query: &SearchQuery) -> Result<SearchResult, 
     // Search is a current-state surface; old artifact snapshots cannot match.
     qb.push(" AND (events.kind <> 45010 OR EXISTS (SELECT 1 FROM artifact_heads ah WHERE ah.community_id=events.community_id AND ah.event_id=events.id AND NOT ah.deleted))");
 
+    // NIP-SL kinds are private. `search_tsv` cannot learn a kind without
+    // rewriting `events` (docs/database.md rule 6), so the query excludes them.
+    qb.push(format_args!(
+        " AND events.kind NOT IN ({KIND_SCHEDULE_INSTRUCTION}, {KIND_SCHEDULE_STATUS})"
+    ));
+
     // Channel scope — see `ChannelScope` doc for the four-case mapping. The
     // emitted SQL fragments are identical to the legacy 2x2 tuple for the
     // three carry-over cases; `ChannelLessOnly` is the new fence that the
@@ -341,7 +502,7 @@ pub async fn search(pool: &PgPool, query: &SearchQuery) -> Result<SearchResult, 
             // No channel constraint.
         }
         ChannelScope::ChannelLessOnly => {
-            qb.push(" AND channel_id IS NULL");
+            qb.push(" AND (channel_id IS NULL OR channel_id = '00000000-0000-0000-0000-000000000000'::uuid)");
         }
         ChannelScope::Channels(ids) => {
             qb.push(" AND channel_id = ANY(");
@@ -351,7 +512,7 @@ pub async fn search(pool: &PgPool, query: &SearchQuery) -> Result<SearchResult, 
         ChannelScope::ChannelsOrChannelLess(ids) => {
             qb.push(" AND (channel_id = ANY(");
             qb.push_bind(ids.clone());
-            qb.push(") OR channel_id IS NULL)");
+            qb.push(") OR channel_id IS NULL OR channel_id = '00000000-0000-0000-0000-000000000000'::uuid)");
         }
     }
 
@@ -371,6 +532,26 @@ pub async fn search(pool: &PgPool, query: &SearchQuery) -> Result<SearchResult, 
         }
     }
 
+    if let Some(from) = query.from {
+        // A primary-key probe per candidate; a pubkey with no users row is a
+        // person.
+        let agent = "EXISTS (SELECT 1 FROM users u WHERE u.community_id = events.community_id \
+                     AND u.pubkey = events.pubkey AND u.agent_owner_pubkey IS NOT NULL)";
+        qb.push(match from.kind {
+            AuthorKind::Person => " AND pubkey <> ",
+            AuthorKind::Agent => " AND (pubkey = ",
+        });
+        qb.push_bind(from.relay.to_vec());
+        qb.push(match from.kind {
+            AuthorKind::Person => " AND NOT ",
+            AuthorKind::Agent => " OR ",
+        });
+        qb.push(agent);
+        if from.kind == AuthorKind::Agent {
+            qb.push(")");
+        }
+    }
+
     if let Some(since) = query.since {
         qb.push(" AND created_at >= to_timestamp(");
         qb.push_bind(since);
@@ -381,6 +562,10 @@ pub async fn search(pool: &PgPool, query: &SearchQuery) -> Result<SearchResult, 
         qb.push(" AND created_at <= to_timestamp(");
         qb.push_bind(until);
         qb.push(")");
+    }
+
+    if let Some(reader) = git_reader {
+        buzz_db::git_visibility::restrict_search_results(&mut qb, reader);
     }
 
     if let Some(window) = rank_window {
@@ -422,7 +607,7 @@ pub async fn search(pool: &PgPool, query: &SearchQuery) -> Result<SearchResult, 
             event_id: id,
             kind: row.try_get("kind")?,
             pubkey,
-            channel_id: row.try_get("channel_id")?,
+            channel_id: buzz_db::channel_from_db(row.try_get("channel_id")?),
             created_at: row.try_get("created_at_s")?,
             rank: row.try_get("rank")?,
         });
@@ -465,7 +650,7 @@ pub const PROFILE_NAMES_PER_PAGE_MAX: u32 = 100;
 /// Each person yields their current kind:0, when they have one, then, with
 /// `verified_by`, their current verified profile, when they have one,
 /// whichever of the two matched.
-#[datastore_span(name = "search_profile_names", system = "postgresql")]
+#[datastore_span(name = "search_profile_names", system = "postgresql", pool = "search")]
 pub async fn search_profile_names(
     pool: &PgPool,
     community: CommunityId,
@@ -501,7 +686,7 @@ pub async fn search_profile_names(
     qb.push(" WHERE e.community_id = ");
     qb.push_bind(*community.as_uuid());
     qb.push(
-        " AND e.kind = 0 AND e.channel_id IS NULL AND e.deleted_at IS NULL \
+        " AND e.kind = 0 AND (e.channel_id IS NULL OR e.channel_id = '00000000-0000-0000-0000-000000000000'::uuid) AND e.deleted_at IS NULL \
          AND e.search_tsv @@ search_query.query \
          AND names.tsv @@ search_query.query",
     );
@@ -537,7 +722,7 @@ pub async fn search_profile_names(
              AND e.kind = 30382 AND e.pubkey = ",
         );
         qb.push_bind(author.to_vec());
-        qb.push(" AND e.channel_id IS NULL AND e.deleted_at IS NULL)");
+        qb.push(" AND (e.channel_id IS NULL OR e.channel_id = '00000000-0000-0000-0000-000000000000'::uuid) AND e.deleted_at IS NULL)");
     }
     qb.push(
         // Each person ranks by their single best match, not by mixing sources.
@@ -559,7 +744,7 @@ pub async fn search_profile_names(
     qb.push_bind(*community.as_uuid());
     qb.push(
         " AND pubkey = people.person AND kind = 0 \
-         AND channel_id IS NULL AND deleted_at IS NULL \
+         AND (channel_id IS NULL OR channel_id = '00000000-0000-0000-0000-000000000000'::uuid) AND deleted_at IS NULL \
          ORDER BY created_at DESC, id LIMIT 1)",
     );
     if let Some(author) = verified_by {
@@ -573,7 +758,7 @@ pub async fn search_profile_names(
         qb.push_bind(*community.as_uuid());
         qb.push(" AND h.pubkey = encode(people.person, 'hex') AND e.kind = 30382 AND e.pubkey = ");
         qb.push_bind(author.to_vec());
-        qb.push(" AND e.channel_id IS NULL AND e.deleted_at IS NULL)");
+        qb.push(" AND (e.channel_id IS NULL OR e.channel_id = '00000000-0000-0000-0000-000000000000'::uuid) AND e.deleted_at IS NULL)");
     }
     qb.push(
         ") AS ev ORDER BY people.tier, people.rank DESC, people.created_at DESC, \
@@ -595,7 +780,7 @@ pub async fn search_profile_names(
             event_id: id,
             kind: row.try_get("kind")?,
             pubkey,
-            channel_id: row.try_get("channel_id")?,
+            channel_id: buzz_db::channel_from_db(row.try_get("channel_id")?),
             created_at: row.try_get("created_at_s")?,
             rank: row.try_get("rank")?,
         });

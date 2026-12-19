@@ -110,6 +110,10 @@ async fn optional_leases_on_another_pod_expire_before_acceptance_with_or_without
             10_000,
             std::time::Duration::from_millis(500),
         ));
+        pod_b.policy_host_reads = Arc::new(crate::shared_reads::SharedReads::new(
+            10_000,
+            std::time::Duration::from_millis(500),
+        ));
         let request = UpgradeRequest {
             operation_id: uuid::Uuid::new_v4(),
             community_id: *row.id.as_uuid(),
@@ -158,7 +162,7 @@ async fn optional_leases_on_another_pod_expire_before_acceptance_with_or_without
             .unwrap();
         let mut h = HeaderMap::new();
         h.insert(header::HOST, host.to_uppercase().parse().unwrap());
-        assert!(!resolve(&pod_b, &h).await.unwrap().stored_required);
+        assert!(!resolve(&pod_b, &h).await.unwrap().policy_required);
         let primed_at = pod_b
             .tenant_host_cache
             .policy_read_started_at(&host)
@@ -225,13 +229,23 @@ async fn optional_leases_on_another_pod_expire_before_acceptance_with_or_without
             .community_auth_policy_lease_for_host(&host.to_uppercase())
             .await
             .is_err());
-        assert_eq!(
-            sqlx::query_scalar::<_, i32>("SELECT 1")
-                .fetch_one(pod_b.db.pool())
-                .await
-                .unwrap(),
-            1
-        );
+        // The refused fill rolled back: every lease connection is usable and
+        // holds no advisory lock.
+        let lease_pool = pod_b.db.host_policy_pool();
+        let mut lease_connections = Vec::new();
+        for _ in 0..lease_pool.size() {
+            lease_connections.push(lease_pool.acquire().await.unwrap());
+        }
+        for connection in &mut lease_connections {
+            let locks: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND pid=pg_backend_pid()",
+            )
+            .fetch_one(&mut **connection)
+            .await
+            .unwrap();
+            assert_eq!(locks, 0, "a refused fill left its lease transaction open");
+        }
+        drop(lease_connections);
         assert!(
             !remap.is_finished(),
             "single/double remap must remain blocked until acceptance commits"
@@ -263,7 +277,7 @@ async fn optional_leases_on_another_pod_expire_before_acceptance_with_or_without
             headers.insert(header::HOST, candidate.parse().unwrap());
             let serving = candidate == if double_remap { &host } else { &remapped };
             if serving {
-                assert!(resolve(&pod_b, &headers).await.unwrap().stored_required);
+                assert!(resolve(&pod_b, &headers).await.unwrap().policy_required);
                 assert_eq!(
                     crate::nip_fi_http::admit_nip_fi_http_on_state(
                         &pod_b,
@@ -355,80 +369,89 @@ async fn bound_row_policy_wins_when_required_host_becomes_serving_after_initial_
     .unwrap();
     let key = Keys::generate();
     let token = sign_assertion("nip-fi+jwt", &key.public_key().to_hex(), None);
-    for global in [NipFiMode::Shadow, NipFiMode::Enforce] {
-        for path in ["/", "/huddle/00000000-0000-4000-8000-000000000001/audio"] {
-            for assertion in [false, true] {
-                sqlx::query("UPDATE communities SET archived_at = now() WHERE id = $1")
+    // A stored-Optional community inside the shadow rollout cohort must be
+    // enforced by the bound row alone; outside the cohort it stays free.
+    let bucket = crate::nip_fi_config::rollout_bucket(*community.id.as_uuid());
+    for (stored, cohort) in [(true, false), (false, true), (false, false)] {
+        for global in [NipFiMode::Shadow, NipFiMode::Enforce] {
+            let required = stored || cohort || global.enforces();
+            for path in ["/", "/huddle/00000000-0000-4000-8000-000000000001/audio"] {
+                for assertion in [false, true] {
+                    sqlx::query("UPDATE communities SET archived_at = now(), requires_nip_fi = $2 WHERE id = $1")
                     .bind(community.id.as_uuid())
+                    .bind(stored)
                     .execute(base.db.pool())
                     .await
                     .unwrap();
-                let pause = Arc::new(PausedPolicyRead {
-                    db: base.db.clone(),
-                    read: Default::default(),
-                    resume: Default::default(),
-                });
-                let mut state = (*base).clone();
-                let config = Arc::make_mut(&mut state.config);
-                config.nip_fi.mode = global;
-                config.nip_fi.max_connection_lifetime_secs = 3600;
-                config.nip_fi.communities =
-                    crate::nip_fi_core::test_support::any_host(TEST_COMMUNITY_URI);
-                state.nip_fi_policy = pause.clone();
-                state.nip_fi_verifier = Some(Arc::new(assertion_verifier(
-                    buzz_auth::TokenClass::DedicatedNipFi,
-                )));
-                state.nip_fi_deny_map = Some(Arc::new(buzz_auth::NipFiDenyMap::new(100, vec![])));
-                let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-                let address = listener.local_addr().unwrap();
-                let app = crate::router::build_router(Arc::new(state))
-                    .into_make_service_with_connect_info::<std::net::SocketAddr>();
-                let server = tokio::spawn(async move { axum::serve(listener, app).await });
-                let mut request = format!("ws://{address}{path}")
-                    .into_client_request()
-                    .unwrap();
-                request.headers_mut().insert("host", host.parse().unwrap());
-                if assertion {
-                    request.headers_mut().insert(
-                        "nostr-federated-identity",
-                        format!("Bearer {token}").parse().unwrap(),
-                    );
-                }
-                let connect = tokio::spawn(async move { connect_async(request).await });
-                tokio::time::timeout(std::time::Duration::from_secs(5), pause.read.notified())
-                    .await
-                    .unwrap();
-                // The initial primary query already observed no serving row.
-                // Make that SAME required row serving before its result reaches
-                // mode selection and the authoritative row-zero binding.
-                sqlx::query("UPDATE communities SET archived_at = NULL WHERE id = $1")
-                    .bind(community.id.as_uuid())
-                    .execute(base.db.pool())
-                    .await
-                    .unwrap();
-                pause.resume.notify_one();
-                let result = tokio::time::timeout(std::time::Duration::from_secs(5), connect)
-                    .await
-                    .unwrap()
-                    .unwrap();
-                if assertion {
-                    let (mut socket, response) = result.expect("valid bound-row evidence upgrades");
-                    assert_eq!(response.status(), StatusCode::SWITCHING_PROTOCOLS);
-                    let _ = socket.close(None).await;
-                } else {
-                    match result {
-                        Err(Error::Http(response)) => assert_eq!(
-                            response.status(),
-                            StatusCode::UNAUTHORIZED,
-                            "{global:?} {path}"
-                        ),
-                        other => panic!(
-                            "bound required row must not become free: {global:?} {path} {other:?}"
-                        ),
+                    base.tenant_host_cache.invalidate(&host);
+                    let pause = Arc::new(PausedPolicyRead {
+                        db: base.db.clone(),
+                        read: Default::default(),
+                        resume: Default::default(),
+                    });
+                    let mut state = (*base).clone();
+                    let config = Arc::make_mut(&mut state.config);
+                    config.nip_fi.mode = global;
+                    config.nip_fi.enforce_percent = bucket + u8::from(cohort);
+                    config.nip_fi.max_connection_lifetime_secs = 3600;
+                    config.nip_fi.communities =
+                        crate::nip_fi_core::test_support::any_host(TEST_COMMUNITY_URI);
+                    state.nip_fi_policy = pause.clone();
+                    state.nip_fi_verifier = Some(Arc::new(assertion_verifier(
+                        buzz_auth::TokenClass::DedicatedNipFi,
+                    )));
+                    state.nip_fi_deny_map =
+                        Some(Arc::new(buzz_auth::NipFiDenyMap::new(100, vec![])));
+                    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+                    let address = listener.local_addr().unwrap();
+                    let app = crate::router::build_router(Arc::new(state))
+                        .into_make_service_with_connect_info::<std::net::SocketAddr>();
+                    let server = tokio::spawn(async move { axum::serve(listener, app).await });
+                    let mut request = format!("ws://{address}{path}")
+                        .into_client_request()
+                        .unwrap();
+                    request.headers_mut().insert("host", host.parse().unwrap());
+                    if assertion {
+                        request.headers_mut().insert(
+                            "nostr-federated-identity",
+                            format!("Bearer {token}").parse().unwrap(),
+                        );
                     }
+                    let connect = tokio::spawn(async move { connect_async(request).await });
+                    tokio::time::timeout(std::time::Duration::from_secs(5), pause.read.notified())
+                        .await
+                        .unwrap();
+                    // The initial primary query already observed no serving row.
+                    // Make that same row serving before its result reaches
+                    // mode selection and the authoritative row-zero binding.
+                    sqlx::query("UPDATE communities SET archived_at = NULL WHERE id = $1")
+                        .bind(community.id.as_uuid())
+                        .execute(base.db.pool())
+                        .await
+                        .unwrap();
+                    pause.resume.notify_one();
+                    let result = tokio::time::timeout(std::time::Duration::from_secs(5), connect)
+                        .await
+                        .unwrap()
+                        .unwrap();
+                    let case = format!("{global:?} stored={stored} cohort={cohort} {path}");
+                    if assertion || !required {
+                        let (mut socket, response) = result.expect(&case);
+                        assert_eq!(response.status(), StatusCode::SWITCHING_PROTOCOLS, "{case}");
+                        let _ = socket.close(None).await;
+                    } else {
+                        match result {
+                            Err(Error::Http(response)) => {
+                                assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{case}")
+                            }
+                            other => {
+                                panic!("bound required row must not become free: {case} {other:?}")
+                            }
+                        }
+                    }
+                    server.abort();
+                    let _ = server.await;
                 }
-                server.abort();
-                let _ = server.await;
             }
         }
     }
@@ -841,4 +864,55 @@ async fn remapped_host_uses_one_policy_tenant_for_query_and_discovery() {
             "discovery must describe the same row as its fresh optional policy"
         );
     }
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres"]
+async fn policy_fill_does_not_wait_behind_a_routing_read_on_the_serving_pool() {
+    use crate::tenant::HostResolver;
+    let base = crate::api::bridge::postgres_tests::bridge_handler_test_state()
+        .await
+        .unwrap();
+    let host = format!("routing-gate-{}.example", uuid::Uuid::new_v4().simple());
+    base.db.ensure_configured_community(&host).await.unwrap();
+    let mut state = (*base).clone();
+    state.db = buzz_db::Db::from_pool(
+        sqlx::postgres::PgPoolOptions::new()
+            .max_connections(1)
+            .connect(&crate::test_support::database_url())
+            .await
+            .unwrap(),
+    );
+    state.nip_fi_policy = Arc::new(state.db.clone());
+    state.tenant_host_cache = Arc::new(crate::host_cache::HostCache::new());
+    // Warm the lease pool so the budget below measures only waiting.
+    assert!(state.nip_fi_policy.lookup(&host).await.unwrap().is_some());
+    let state = Arc::new(state);
+    let _held = state.db.pool().acquire().await.unwrap();
+    // A routing miss takes the host's routing gate and queues on the full
+    // serving pool, as during a rollout reconnect storm.
+    let routing = {
+        let (state, host) = (Arc::clone(&state), host.clone());
+        tokio::spawn(async move { state.resolve_host(&host).await })
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while state
+            .tenant_host_reads
+            .gate(&host)
+            .is_none_or(|gate| gate.try_lock().is_ok())
+        {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("routing read holds its gate");
+    let policy = cached_lookup(&state, &host)
+        .await
+        .expect("policy fill waited behind the routing read");
+    assert!(policy.is_some());
+    assert!(
+        !routing.is_finished(),
+        "routing read got a serving connection"
+    );
+    routing.abort();
 }

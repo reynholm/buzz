@@ -1,0 +1,80 @@
+name: Webhook gateway image and chart
+
+on:
+  pull_request:
+    paths:
+      - "Dockerfile.webhook-gateway"
+      - ".dockerignore"
+      - ".github/workflows/webhook-gateway-packaging.yml"
+      - "scripts/smoke-webhook-gateway-image.sh"
+      - "crates/buzz-webhook-gateway/**"
+      - "crates/buzz-core/**"
+      - "crates/buzz-ws-client/**"
+      - "crates/buzz-sdk/**"
+      - "deploy/charts/buzz-webhook-gateway/**"
+      - ".cargo/config.toml"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+  push:
+    branches: [main]
+    paths:
+      - "Dockerfile.webhook-gateway"
+      - ".dockerignore"
+      - ".github/workflows/webhook-gateway-packaging.yml"
+      - "scripts/smoke-webhook-gateway-image.sh"
+      - "crates/buzz-webhook-gateway/**"
+      - "crates/buzz-core/**"
+      - "crates/buzz-ws-client/**"
+      - "crates/buzz-sdk/**"
+      - "deploy/charts/buzz-webhook-gateway/**"
+      - ".cargo/config.toml"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+
+concurrency:
+  group: webhook-gateway-image-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  CHART: deploy/charts/buzz-webhook-gateway
+  IMAGE: ghcr.io/block/buzz-webhook-gateway
+
+jobs:
+  build:
+    name: Build and smoke test (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with: { persist-credentials: false }
+      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4
+        with: { version: v3.16.4 }
+      - name: Check the packaged chart selects the tested image
+        run: |
+          helm package "$CHART" --app-version "sha-$GITHUB_SHA" -d "$RUNNER_TEMP"
+          helm template webhook "$RUNNER_TEMP"/buzz-webhook-gateway-*.tgz > "$RUNNER_TEMP/chart.yaml"
+          for kind in Deployment Job; do
+            image=$(KIND="$kind" yq 'select(.kind == strenv(KIND)) | .spec.template.spec.containers[0].image' "$RUNNER_TEMP/chart.yaml")
+            test "$image" = "$IMAGE:sha-$GITHUB_SHA"
+          done
+      - uses: docker/setup-buildx-action@d7f5e7f509e45cec5c76c4d5afdd7de93d0b3df5 # v4.1.0
+      - uses: docker/build-push-action@f9f3042f7e2789586610d6e8b85c8f03e5195baf # v7.2.0
+        with:
+          context: .
+          file: Dockerfile.webhook-gateway
+          load: true
+          tags: webhook-gateway:${{ matrix.arch }}
+          cache-from: type=gha,scope=webhook-gateway-${{ matrix.arch }}
+          cache-to: type=gha,scope=webhook-gateway-${{ matrix.arch }},mode=max
+      - name: Check the image against an empty PostgreSQL database
+        run: scripts/smoke-webhook-gateway-image.sh webhook-gateway:${{ matrix.arch }}

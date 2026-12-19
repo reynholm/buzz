@@ -9,12 +9,12 @@ ignore = [
     # quick-xml < 0.41: quadratic runtime on duplicate-attribute check (0194) and
     # unbounded namespace-declaration allocation in NsReader (0195). Both DoS-class,
     # requiring attacker-controlled XML. Our two locked versions only parse trusted
-    # input: 0.38.4 (rust-s3/aws-creds — responses from our own S3/MinIO endpoint)
+    # input: 0.38.4 (buzz-media and buzz-push-gateway — S3 and STS responses)
     # and 0.39.4 (mesh-llm → iroh → netdev → plist — local macOS system plists).
-    # Patched release (>= 0.41.0) is unreachable until rust-s3 and plist/netdev bump;
+    # Patched release (>= 0.41.0) is unreachable until the direct XML readers and plist/netdev bump;
     # remove these when upstream catches up.
-    { id = "RUSTSEC-2026-0194", reason = "transitive via rust-s3 and mesh-llm→plist; trusted-input XML only; no upstream fix available yet" },
-    { id = "RUSTSEC-2026-0195", reason = "transitive via rust-s3 and mesh-llm→plist; trusted-input XML only; no upstream fix available yet" },
+    { id = "RUSTSEC-2026-0194", reason = "direct media/gateway XML and mesh-llm→plist; trusted-input XML only; no upstream fix available yet" },
+    { id = "RUSTSEC-2026-0195", reason = "direct media/gateway XML and mesh-llm→plist; trusted-input XML only; no upstream fix available yet" },
     # INFO-only standalone-crate retirements after their APIs moved into zbus 6.
     # Current notify-rust, ashpd and secret-service releases still require zbus
     # 4/5 and these crates. Remove each exception once those parents migrate;
@@ -35,6 +35,9 @@ ignore = [
     # humantime is present only through Xet in the Mesh dependency graphs,
     # including the macOS desktop build with mesh-llm enabled.
     { id = "RUSTSEC-2026-0542", reason = "INFO-only transitive maintenance notice via Xet in Mesh; no compatible parent release without humantime" },
+    # Stable Rust leaves the affected backend out of curve25519-dalek 4.1.3.
+    # crypto_box 0.9.1 still requires 4.x. The 5.x copy is patched in both lockfiles.
+    { id = "RUSTSEC-2026-0620", reason = "crypto_box requires curve25519-dalek 4.1.3, whose affected AVX-512 backend is unavailable on the pinned stable toolchain" },
 ]
 
 [licenses]
@@ -111,5 +114,6 @@ ignore = true
 multiple-versions = "warn"
 wildcards = "allow"
 deny = [
+    { name = "curve25519-dalek", version = ">=5.0.0, <5.1.0", reason = "the 5.x dependency graph must use the fix for RUSTSEC-2026-0620" },
     { name = "ringbuf", version = "<0.5.2", wrappers = ["neteq"], reason = "only audited NetEQ may declare this unused vulnerable dependency; all other consumers must use a patched release" },
 ]

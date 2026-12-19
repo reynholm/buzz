@@ -223,12 +223,16 @@ async fn personal_read_sidebar_is_read_only_and_does_not_wait_for_account() {
     let (db, pool, community, channel, actor, event) = fixture().await;
     unstart(&pool, community).await;
     sidebar(&db, community, &actor).await;
-    let count: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM personal_read_accounts WHERE community_id=$1")
-            .bind(community.as_uuid())
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+    // The message's author gets a row of their own from the background
+    // writer; only the reader's matters here.
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM personal_read_accounts WHERE community_id=$1 AND actor=$2",
+    )
+    .bind(community.as_uuid())
+    .bind(actor.public_key().to_bytes().as_slice())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     assert_eq!(count, 0, "GET must not create private state");
     db.apply_personal_read_intent(
         community,
@@ -264,24 +268,18 @@ async fn personal_read_intent_does_not_lock_shared_conversation_rows() {
     )
     .await
     .unwrap();
-    super::writes::lock_account(&mut held, community, &actor.public_key().to_bytes())
-        .await
-        .unwrap();
+    let intent = mark_channel(channel, &event);
+    let operands = super::writes::operands(&intent).expect("valid intent");
     let result = super::writes::apply(
         &mut held,
         community,
         &actor.public_key().to_bytes(),
-        &ReadIntent::MarkThrough {
-            target: ReadTarget {
-                channel_id: channel,
-                root_id: None,
-            },
-            message_id: event.id.to_hex(),
-        },
+        &intent,
+        &operands,
     )
     .await
     .unwrap();
-    assert!(matches!(result, IntentOutcome::Applied));
+    assert_eq!(result.outcome, IntentOutcome::Applied);
     // Exercise the actual event-insert TTL refresh while private progress is
     // uncommitted, then verify event deletion can update the observed row.
     let incoming = EventBuilder::new(Kind::Custom(9), "concurrent ephemeral ingest")
@@ -475,12 +473,16 @@ async fn personal_read_frontier_is_monotonic_and_rejects_malformed_anchors() {
             .unwrap(),
         IntentOutcome::Invalid
     );
-    let count: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM personal_read_accounts WHERE community_id=$1")
-            .bind(community.as_uuid())
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+    // The message's author gets a row of their own from the background
+    // writer; only the reader's matters here.
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM personal_read_accounts WHERE community_id=$1 AND actor=$2",
+    )
+    .bind(community.as_uuid())
+    .bind(actor.public_key().to_bytes().as_slice())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     assert_eq!(count, 0, "invalid intent rolls back account creation");
     let intent = mark_channel(channel, &event);
     for _ in 0..2 {

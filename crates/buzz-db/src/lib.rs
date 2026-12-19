@@ -23,7 +23,9 @@
 
 /// Wrap `$retire`, an `UPDATE`/`DELETE` on `events` that retires a
 /// coordinate's previous head, so the same statement drops those rows' mention
-/// index entries. Mention-index reads (`#p` filters and feeds) never return a
+/// index entries. The statement returns each deleted mention row as
+/// `(event_id, event_created_at, channel_id, pubkey_hex)`, which the caller
+/// passes to `user_mentions::removed_from_rows` and queues. Mention-index reads (`#p` filters and feeds) never return a
 /// retired row, so its mention rows are dead weight they must walk and
 /// discard: one per member for every kind:39002 roster republish. `$1` must
 /// bind the community.
@@ -36,12 +38,17 @@ macro_rules! superseded_with_mentions_sql {
         concat!(
             "WITH superseded AS (",
             $retire,
-            " RETURNING id) \
-             DELETE FROM event_mentions mention USING superseded \
-             WHERE mention.community_id = $1 AND mention.event_id = superseded.id"
+            " RETURNING id, channel_id), \
+             gone AS (DELETE FROM event_mentions mention USING superseded \
+             WHERE mention.community_id = $1 AND mention.event_id = superseded.id \
+             RETURNING mention.event_id, mention.event_created_at, mention.channel_id, \
+             mention.pubkey_hex) \
+             SELECT event_id, event_created_at, channel_id, pubkey_hex FROM gone"
         )
     };
 }
+
+extern crate self as buzz_db;
 
 mod runtime;
 mod store;
@@ -52,17 +59,21 @@ pub mod concurrency_gate;
 /// Database error types.
 pub mod error;
 
+#[doc(hidden)]
+pub mod datastore_span;
+
 #[cfg(test)]
 mod test_support;
 
+pub(crate) use runtime::channel_less_sql;
 pub use runtime::{
-    insert_mentions, migration, replica_fence, AdmittedTx, ColdStartError, Db, DbConfig,
-    DbConnectionOutcome, DbConnectionStep, DbPoolRole, DbPoolStats, DbReadinessOutcome,
-    ReadSession,
+    channel_from_db, migration, replica_fence, AdmittedTx, ColdStartError, ControlPlane, Db,
+    DbConfig, DbConnectionOutcome, DbConnectionStep, DbPoolRole, DbPoolStats, DbReadinessOutcome,
+    ReadSession, Scope, SessionIdentity, WriteScope, HOME_CHANNEL_ID,
 };
 
 /// Valid low-cardinality `(pool_role, operation)` pairs for pool-acquisition telemetry.
-pub const DB_POOL_ACQUIRE_VALID_PAIRS: [(&str, &str); 11] =
+pub const DB_POOL_ACQUIRE_VALID_PAIRS: [(&str, &str); 12] =
     runtime::observability::POOL_ACQUIRE_VALID_PAIRS;
 
 /// Raw Prometheus series ceiling per relay pod for the operation-aware contract.
@@ -70,15 +81,15 @@ pub const DB_POOL_ACQUIRE_RAW_SERIES_PER_POD: usize =
     runtime::observability::POOL_ACQUIRE_RAW_SERIES_PER_POD;
 
 /// Valid database connection role/step pairs with a start counter.
-pub const DB_CONNECTION_STARTED_STEPS: [(DbPoolRole, DbConnectionStep); 4] =
+pub const DB_CONNECTION_STARTED_STEPS: [(DbPoolRole, DbConnectionStep); 7] =
     runtime::CONNECTION_STARTED_STEPS;
 
 /// Valid database connection role/step pairs with a duration histogram.
-pub const DB_CONNECTION_DURATION_STEPS: [(DbPoolRole, DbConnectionStep); 4] =
+pub const DB_CONNECTION_DURATION_STEPS: [(DbPoolRole, DbConnectionStep); 7] =
     runtime::CONNECTION_DURATION_STEPS;
 
 /// Valid database connection role/step/outcome terminal combinations.
-pub const DB_CONNECTION_TERMINALS: [(DbPoolRole, DbConnectionStep, DbConnectionOutcome); 15] =
+pub const DB_CONNECTION_TERMINALS: [(DbPoolRole, DbConnectionStep, DbConnectionOutcome); 26] =
     runtime::CONNECTION_TERMINALS;
 
 /// Raw Prometheus series ceiling per pod for connection-step telemetry.
@@ -87,15 +98,19 @@ pub(crate) use runtime::{
     begin_community_event_write_transaction,
     begin_community_event_write_transaction_with_legacy_metrics, begin_community_sweep_transaction,
     begin_community_write_transaction, insert_mentions_in_transaction, observability, route_proof,
-    sweep_admitted_communities, ReadSessionInner, RouteDecision, RoutePredicate,
+    sweep_admitted_communities, LiveHistoryRoute, ReadSessionInner, RouteDecision, RoutePredicate,
 };
+pub use store::nip_fi_virtual;
 pub use store::{
-    admin_moderation, allowlist, api_token, archived_identities, artifact, artifact_sync, channel,
-    channel_members, community, community_auth, deletion, dm, entity_deletion, event, feed,
-    git_repo, leader_lock, media, membership_snapshot, moderation, nip_fi_binding,
-    operator_listener, partition, personal_read, product_feedback, push, reaction, read_state,
+    activity, admin_moderation, agent_grant, allowlist, api_token, archived_identities, artifact,
+    artifact_sync, audit, audit_log, backfill, channel, channel_members, community, community_auth,
+    deletion, dm, entity_deletion, event, feed, git_evidence, git_grants, git_land, git_receipts,
+    git_repo, git_visibility, governance, group_discovery, leader_lock, media, media_backfill,
+    membership_snapshot, moderation, nip_fi_binding, nip_fi_disconnect, operator_listener, outbox,
+    partition, personal_read, pins, product_feedback, push, reaction, read_state,
     relay_admin_actions, relay_invite, relay_members, relay_operators, reminder, replaceable,
-    storage_accounting, thread, thread_window, user, user_deletion, user_deletion_fences, workflow,
+    scheduled_send, search_backfill, search_index, search_outbox, storage_accounting, thread,
+    thread_window, user, user_deletion, user_deletion_fences, user_mentions, workflow,
 };
 
 pub use allowlist::AllowlistEntry;
@@ -111,9 +126,14 @@ pub use event::{ChannelHeadPrecondition, ChannelHeadWriteStatus, DeletionTarget}
 pub use event::{EventQuery, DEFAULT_MAX_PAGE_LIMIT};
 pub use leader_lock::SessionLeader;
 pub use nip_fi_binding::{NipFiBindingRecord, NipFiUnbind, RowCapExceeded};
+pub use nip_fi_disconnect::{
+    NipFiClaimOutcome, NipFiCommandClaim, NipFiDisconnectMode, StoredNipFiDeny,
+    DEFAULT_MAX_RETAINED_DISCONNECT_RECORDS_PER_ISSUER,
+};
 pub use reaction::ReactionEventInsertOutcome;
 pub use reminder::DueReminder;
 pub use runtime::migration::MigrationTimeouts;
+pub use search_outbox::SearchIndexerPool;
 pub use store::{ArtifactSnapshot, SnapshotDenied};
 
 /// A value read from the database, with when its reading connection was
