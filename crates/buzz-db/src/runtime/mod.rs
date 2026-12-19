@@ -474,10 +474,9 @@ pub(crate) enum RouteDecision {
 pub(crate) mod route_proof {
     use uuid::Uuid;
 
-    /// Proof that a query/page can only return rows with
-    /// `channel_id IS NOT NULL` — the domain of the commit-time floor guard
-    /// (migration 0021). `channel_ids` (retains channel-NULL rows) and
-    /// `global_only = false` are explicitly NOT proofs.
+    /// Proof that a query or page can only return rows belonging to a real
+    /// channel, the domain of the commit-time floor guard (migration 0021).
+    /// The stored home ID represents a channel-less row just like NULL.
     ///
     /// Each constructor keys off *how* its path proves channel-bearing-ness:
     /// a pinned query filter, a bare `Uuid` argument, or a `NOT NULL` column
@@ -501,7 +500,7 @@ pub(crate) mod route_proof {
         /// and `channel_id = <uuid>` never matches NULL — the pin strictly
         /// narrows and cannot be widened back out to global rows.
         pub(crate) fn from_pinned_channel(q: &crate::event::EventQuery) -> Option<Self> {
-            q.channel_id.map(|_| ChannelScoped(()))
+            q.channel_id.and_then(Self::from_channel_id)
         }
 
         /// Constructor 2 (thread pages): the page is an inner JOIN from
@@ -518,8 +517,8 @@ pub(crate) mod route_proof {
         /// `Uuid` argument and the SQL binds it unconditionally
         /// (`e.channel_id = $2` in `get_channel_window_on`); every served
         /// row is channel-bearing. No `EventQuery` exists on this path.
-        pub(crate) fn from_channel_id(_channel_id: Uuid) -> Self {
-            ChannelScoped(())
+        pub(crate) fn from_channel_id(channel_id: Uuid) -> Option<Self> {
+            (!channel_id.is_nil()).then_some(ChannelScoped(()))
         }
     }
 }
@@ -587,12 +586,9 @@ impl RoutePredicate {
         channel_id: Uuid,
         cursor: &Option<(DateTime<Utc>, Vec<u8>)>,
     ) -> Self {
-        match cursor {
-            Some((ts, _)) => RoutePredicate::Covered {
-                upper: *ts,
-                proof: ChannelScoped::from_channel_id(channel_id),
-            },
-            None => RoutePredicate::Bounded,
+        match (cursor, ChannelScoped::from_channel_id(channel_id)) {
+            (Some((ts, _)), Some(proof)) => RoutePredicate::Covered { upper: *ts, proof },
+            _ => RoutePredicate::Bounded,
         }
     }
 

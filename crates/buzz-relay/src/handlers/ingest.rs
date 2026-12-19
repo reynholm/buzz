@@ -2776,6 +2776,19 @@ async fn ingest_event_inner(
     }
     let event = std::sync::Arc::try_unwrap(event).unwrap_or_else(|arc| (*arc).clone());
 
+    // The all-zero channel ID is reserved for channel-less storage.
+    if event.tags.iter().any(|tag| {
+        tag.kind().to_string() == "h"
+            && tag
+                .content()
+                .and_then(|value| value.parse::<Uuid>().ok())
+                .is_some_and(|id| id.is_nil())
+    }) {
+        return Err(IngestError::Rejected(
+            "invalid: channel ID is reserved".into(),
+        ));
+    }
+
     if kind_u32 == buzz_core::kind::KIND_ARTIFACT
         && event.pubkey == *auth.pubkey()
         && state
@@ -3512,11 +3525,6 @@ async fn ingest_event_inner(
         }
 
         if let Some(client_uuid) = channel_id {
-            if migration_write && client_uuid.is_nil() {
-                return Err(IngestError::Rejected(
-                    "invalid: channel ID is reserved".into(),
-                ));
-            }
             let members = super::side_effects::initial_members(&event)
                 .map_err(|e| IngestError::Rejected(format!("invalid: {e}")))?;
             channel_create = Some(ChannelCreateRequest {

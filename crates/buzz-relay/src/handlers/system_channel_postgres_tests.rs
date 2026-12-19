@@ -39,6 +39,32 @@ async fn fixture() -> Fixture {
     }
 }
 
+#[tokio::test]
+#[ignore = "requires Postgres and Redis"]
+async fn reserved_home_id_is_rejected_as_a_channel_tag() {
+    let f = fixture().await;
+    let keys = Keys::generate();
+    let reserved = Uuid::nil().to_string();
+    let event = EventBuilder::new(Kind::Custom(9), "reserved channel")
+        .tags([Tag::parse(["h", reserved.as_str()]).unwrap()])
+        .sign_with_keys(&keys)
+        .unwrap();
+    let id = event.id;
+    assert!(matches!(
+        ingest_event(&f.state, &f.tenant, event, http_auth(&keys)).await,
+        Err(crate::handlers::ingest::IngestError::Rejected(message))
+            if message == "invalid: channel ID is reserved"
+    ));
+    assert!(f
+        .state
+        .db
+        .get_event_by_id(f.tenant.community(), id.as_bytes())
+        .await
+        .unwrap()
+        .is_none());
+    publish(&f, &keys, 1, "channel-less note", &[]).await;
+}
+
 /// Ingest an event that `keys` signs and return its ID.
 async fn publish(f: &Fixture, keys: &Keys, kind: u16, content: &str, tags: &[&[&str]]) -> String {
     let tags: Vec<Tag> = tags

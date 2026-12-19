@@ -1216,6 +1216,22 @@ fn channel_cursor_predicate_is_not_budget_gated() {
     ));
 }
 
+#[test]
+fn home_rows_cannot_use_the_channel_replica_floor() {
+    let cursor = Some((chrono::Utc::now(), vec![1u8; 32]));
+    assert!(matches!(
+        RoutePredicate::from_channel_cursor(HOME_CHANNEL_ID, &cursor),
+        RoutePredicate::Bounded
+    ));
+    let mut query = EventQuery::for_community(CommunityId::from_uuid(Uuid::new_v4()));
+    query.channel_id = Some(HOME_CHANNEL_ID);
+    query.until = Some(chrono::Utc::now());
+    assert!(matches!(
+        RoutePredicate::for_query(&query, true),
+        RoutePredicate::Bounded
+    ));
+}
+
 /// D5 wiring: `read_pool_stats().max` must be the READER pool's own
 /// ceiling, not the writer's — `buzz_db_read_pool_active / _max` is the
 /// operator's utilisation signal and inheriting the writer's max hides
