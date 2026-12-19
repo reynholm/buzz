@@ -3975,44 +3975,6 @@ pub(crate) mod route_integration_tests {
             .await;
     }
 
-    #[tokio::test]
-    #[ignore = "requires Postgres and Redis"]
-    async fn postgres_command_replay_on_second_pod_is_denied() {
-        use crate::nip_fi_store::PostgresCommandReplayGuard;
-        use buzz_db::NipFiDisconnectMode;
-
-        let fixture = crate::api::bridge::postgres_tests::bridge_handler_test_state()
-            .await
-            .expect("Postgres and Redis");
-        let db = fixture.db.clone();
-        let guard = || -> Arc<dyn buzz_auth::CommandReplayGuard> {
-            Arc::new(PostgresCommandReplayGuard::new(
-                db.clone(),
-                NipFiDisconnectMode::Enforce,
-                3600,
-                50000,
-            ))
-        };
-
-        let target =
-            command_replayed_on_second_pod_is_denied_without_effect(guard(), guard(), false).await;
-        let restored =
-            PostgresCommandReplayGuard::for_restore(db.clone(), NipFiDisconnectMode::Enforce);
-        let entries =
-            buzz_auth::CommandReplayGuard::load_denies(&restored, TEST_ISS, chrono::Utc::now())
-                .await
-                .expect("restore the durable deny");
-        assert!(entries.iter().any(|(pubkey, _)| *pubkey == target));
-        let shadow = PostgresCommandReplayGuard::for_restore(db, NipFiDisconnectMode::Shadow);
-        assert!(
-            buzz_auth::CommandReplayGuard::load_denies(&shadow, TEST_ISS, chrono::Utc::now())
-                .await
-                .expect("load isolated shadow store")
-                .iter()
-                .all(|(pubkey, _)| *pubkey != target)
-        );
-    }
-
     /// Delegates to a real guard and counts `try_claim` calls.
     struct CountingReplayGuard {
         inner: buzz_auth::InMemoryCommandReplayGuard,
@@ -6533,6 +6495,47 @@ return 'claimed'
         use tokio_tungstenite::tungstenite::{self, client::IntoClientRequest, Message};
 
         const DENY_BODY: &[u8] = b"authorization denied\n";
+
+        #[tokio::test]
+        #[ignore = "requires Postgres and Redis"]
+        async fn postgres_command_replay_on_second_pod_is_denied() {
+            use crate::nip_fi_store::PostgresCommandReplayGuard;
+            use buzz_db::NipFiDisconnectMode;
+
+            let fixture = crate::api::bridge::postgres_tests::bridge_handler_test_state()
+                .await
+                .expect("Postgres and Redis");
+            let db = fixture.db.clone();
+            let guard = || -> Arc<dyn buzz_auth::CommandReplayGuard> {
+                Arc::new(PostgresCommandReplayGuard::new(
+                    db.clone(),
+                    NipFiDisconnectMode::Enforce,
+                    3600,
+                    50000,
+                ))
+            };
+
+            let target =
+                command_replayed_on_second_pod_is_denied_without_effect(guard(), guard(), false)
+                    .await;
+            let restored =
+                PostgresCommandReplayGuard::for_restore(db.clone(), NipFiDisconnectMode::Enforce);
+            let entries =
+                buzz_auth::CommandReplayGuard::load_denies(&restored, TEST_ISS, chrono::Utc::now())
+                    .await
+                    .expect("restore the durable deny");
+            assert!(entries.iter().any(|(pubkey, _)| *pubkey == target));
+            let shadow = PostgresCommandReplayGuard::for_restore(db, NipFiDisconnectMode::Shadow);
+            assert!(buzz_auth::CommandReplayGuard::load_denies(
+                &shadow,
+                TEST_ISS,
+                chrono::Utc::now()
+            )
+            .await
+            .expect("load isolated shadow store")
+            .iter()
+            .all(|(pubkey, _)| *pubkey != target));
+        }
 
         fn redis_url() -> String {
             std::env::var("BUZZ_TEST_REDIS_URL")

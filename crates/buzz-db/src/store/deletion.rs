@@ -152,6 +152,7 @@ pub const EXPECTED_SCOPED_TABLES: &[&str] = &[
 /// [`EXPECTED_SCOPED_TABLES`] and [`PURGE_SCOPED_TABLES`]. These tables have
 /// no foreign keys, so purge order does not matter.
 pub const PENDING_SCOPED_TABLES: &[&str] = &[
+    "agent_grant_admissions",
     "identity_retirement_actions",
     "identity_retirement_holds",
     "identity_retirement_workflows",
@@ -172,6 +173,7 @@ pub const PENDING_SCOPED_TABLES: &[&str] = &[
 /// `PENDING_SCOPED_TABLES`, so a request approved before its migration still
 /// runs on the release that requires it.
 pub const APPROVAL_FORWARD_TABLES: &[&str] = &[
+    "agent_grant_admissions",
     "channel_heads",
     "identity_retirement_actions",
     "identity_retirement_holds",
