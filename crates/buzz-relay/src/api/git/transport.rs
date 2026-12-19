@@ -84,6 +84,7 @@ pub struct GitAuth {
     pub tenant: TenantContext,
     /// When the verified NIP-FI assertion lapses; `Some` only in Enforce.
     pub issuer_until: Option<chrono::DateTime<chrono::Utc>>,
+    /// The admitted virtual grant, checked again during the ref transaction.
     pub virtual_grant: Option<buzz_db::nip_fi_virtual::VirtualGrant>,
 }
 

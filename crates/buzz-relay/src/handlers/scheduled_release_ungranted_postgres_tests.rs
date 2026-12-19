@@ -108,6 +108,7 @@ async fn enqueue_virtual_schedule(
         pubkey: author.public_key(),
         scopes: buzz_auth::Scope::all_non_admin(),
         auth_method: HttpAuthMethod::Nip98,
+        issuer: Some(buzz_auth::ActorClass::Client),
     };
     let deferred = DeferredActionAdmission {
         nip_fi: Some(DeferredNipFi {
