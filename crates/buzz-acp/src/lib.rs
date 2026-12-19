@@ -2511,6 +2511,10 @@ impl RespawnGuard {
         // fail only if that overlap meets a full channel, or if the sizing or
         // the respawn_in_flight guard has drifted. A failed send drops the
         // retained worker; Drop then tries to report a failure for the slot.
+        // The overlap needs the stop to outlast the circuit cooldown, which
+        // the bounded wait after SIGKILL rules out in practice; if it did
+        // happen, reaping the retained worker would clear respawn_in_flight
+        // while the refill is still in flight.
         match self.tx.try_send(RespawnResult {
             index: self.index,
             retirement,
@@ -7024,7 +7028,8 @@ fn default_heartbeat_prompt() -> String {
 /// `departure` only after its process was confirmed reaped, so no other
 /// worker resumes a provider session the old adapter may still hold. When
 /// the stop cannot be confirmed, the old worker is handed back to be retained
-/// with its leases and its slot is not refilled.
+/// with its leases and its slot is not refilled until the maintenance tick
+/// sees its process reaped.
 ///
 /// Returns `true` if a respawn task was spawned, `false` if the circuit is open.
 fn spawn_respawn_task(
