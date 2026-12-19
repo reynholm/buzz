@@ -1910,6 +1910,7 @@ fn handle_relay_observer_control_event(
     owner_pubkey_hex: &str,
     event_publisher: RelayEventPublisher,
     controls: &session_controls::SessionControlRuntime,
+    conversation_scoped: &dyn Fn(Uuid) -> bool,
 ) {
     // Defense-in-depth: verify signature even though the relay already checked.
     if let Err(e) = buzz_core::verify_event(&event) {
@@ -1951,6 +1952,16 @@ fn handle_relay_observer_control_event(
     match command_type {
         Some("cancel_turn") => {
             handle_cancel_turn_control_with_status(&payload, pool, queue, observer, Some(controls));
+        }
+        Some("cancel_thread_turn") => {
+            handle_cancel_thread_turn_control(
+                &payload,
+                pool,
+                queue,
+                observer,
+                conversation_scoped,
+                Some(controls),
+            );
         }
         Some("switch_model") => {
             handle_switch_model_control(&payload, pool, observer);
@@ -2111,8 +2122,7 @@ fn emit_project_owner_control_result(
     );
 }
 
-/// Cancel the unambiguous active turn, revoking its background authority even
-/// when a prior ordinary control already consumed the one-shot sender.
+/// Cancel the unambiguous active turn using the channel-only control.
 #[cfg(test)]
 fn handle_cancel_turn_control(
     payload: &serde_json::Value,
@@ -2130,12 +2140,7 @@ fn handle_cancel_turn_control_with_status(
     observer: Option<&observer::ObserverHandle>,
     controls: Option<&session_controls::SessionControlRuntime>,
 ) {
-    let Some(channel_id) = payload
-        .get("channelId")
-        .and_then(|value| value.as_str())
-        .and_then(|value| value.parse::<Uuid>().ok())
-    else {
-        tracing::warn!("observer cancel_turn control frame missing valid channelId");
+    let Some(channel_id) = control_channel_id(payload, "cancel_turn") else {
         return;
     };
 
@@ -2176,6 +2181,94 @@ fn handle_cancel_turn_control_with_status(
             "no_active_turn"
         }
     };
+    emit_cancel_control_result(observer, channel_id, "cancel_turn", status, payload);
+}
+
+/// Handle a `cancel_thread_turn` control frame: signal the in-flight task for
+/// one thread to cancel, scope-exact, as an owner's `!cancel` in the thread
+/// does, so it can never be ambiguous. A frame without a valid `threadRootId`
+/// is dropped unanswered.
+///
+/// `conversation_scoped` tells whether events in a channel are known to share
+/// the channel's one `Conversation` scope: the channel session policy, or a
+/// channel whose metadata says it is a DM. Only then may a threaded stop reach
+/// a `Conversation` turn. Under the thread policy a `Conversation` scope can
+/// also come from a metadata miss (the DM check fails closed), and that turn
+/// may belong to another thread.
+fn handle_cancel_thread_turn_control(
+    payload: &serde_json::Value,
+    pool: &mut AgentPool,
+    queue: &mut EventQueue,
+    observer: Option<&observer::ObserverHandle>,
+    conversation_scoped: &dyn Fn(Uuid) -> bool,
+    controls: Option<&session_controls::SessionControlRuntime>,
+) {
+    let Some(channel_id) = control_channel_id(payload, "cancel_thread_turn") else {
+        return;
+    };
+    // Lowercase hex, the form scope keys use.
+    let Some(root_event_id) = payload
+        .get("threadRootId")
+        .and_then(|value| value.as_str())
+        .and_then(|id| nostr::EventId::from_hex(id).ok())
+        .map(|root| root.to_hex())
+    else {
+        tracing::warn!("observer cancel_thread_turn control frame missing valid threadRootId");
+        return;
+    };
+
+    // The scope `SessionScope::derive` gives an event in this thread.
+    let target = if conversation_scoped(channel_id) {
+        scope::SessionScope::Conversation { channel_id }
+    } else {
+        scope::SessionScope::Thread {
+            channel_id,
+            root_event_id,
+        }
+    };
+    use session_controls::status::StatusCancellation;
+    let cancellation = controls
+        .map(|controls| controls.cancel_status_outcome(&target))
+        .unwrap_or(StatusCancellation::None);
+    let logical_pending = queue.cancel_logical_work(&target);
+    let background_pending = cancel_background_collection_for_scope(pool, queue, &target);
+    let sent = signal_in_flight_task_for_scope(pool, &target, ControlSignal::Cancel);
+    let status = if cancellation == StatusCancellation::Unconfirmed {
+        "unconfirmed"
+    } else if sent
+        || logical_pending
+        || background_pending
+        || cancellation != StatusCancellation::None
+    {
+        "sent"
+    } else {
+        "no_active_turn"
+    };
+    emit_cancel_control_result(observer, channel_id, "cancel_thread_turn", status, payload);
+}
+
+/// The `channelId` of a control frame, or `None` (logged) when it is missing
+/// or not a UUID.
+fn control_channel_id(payload: &serde_json::Value, command_type: &str) -> Option<Uuid> {
+    let channel_id = payload
+        .get("channelId")
+        .and_then(|value| value.as_str())
+        .and_then(|value| value.parse::<Uuid>().ok());
+    if channel_id.is_none() {
+        tracing::warn!("observer {command_type} control frame missing valid channelId");
+    }
+    channel_id
+}
+
+/// Answer a cancel control frame with a `control_result` echoing its
+/// `requestId`.
+fn emit_cancel_control_result(
+    observer: Option<&observer::ObserverHandle>,
+    channel_id: Uuid,
+    command_type: &str,
+    status: &str,
+    payload: &serde_json::Value,
+) {
     if let Some(observer) = observer {
         observer.emit(
             "control_result",
@@ -2187,7 +2280,7 @@ fn handle_cancel_turn_control_with_status(
                 started_at: None,
             },
             serde_json::json!({
-                "type": "cancel_turn",
+                "type": command_type,
                 "status": status,
                 "requestId": payload.get("requestId"),
             }),
@@ -3727,6 +3820,11 @@ async fn run_harness(
                                     owner_hex,
                                     relay.event_publisher(),
                                     &ctx.session_controls,
+                                    &|channel_id| {
+                                        config.session_policy == scope::SessionPolicy::Channel
+                                            || ctx.channel_info.cached_channel_type(channel_id).as_deref()
+                                                == Some("dm")
+                                    },
                                 );
                             } else {
                                 tracing::warn!("observer control frame received but no owner resolved — dropping");
@@ -4882,15 +4980,17 @@ fn mode_gate_signal(
 /// Send a control signal to the in-flight task for `channel_id`.
 ///
 /// Channel-targeted: refuses channels with multiple session scopes. Used only
-/// by desktop observer frames (`cancel_turn` / `switch_model`), which carry a
-/// bare `channelId` and no thread context. Every thread-aware
-/// path — mid-turn steering/interruption and the owner `!cancel` / `!rotate`
-/// commands, whose triggering event carries NIP-10 thread tags — uses
+/// by observer control frames that carry a bare `channelId` and no thread
+/// context (`cancel_turn` and `switch_model`). Every thread-aware path —
+/// mid-turn steering/interruption, the owner `!cancel` / `!rotate` commands,
+/// whose triggering event carries NIP-10 thread tags, and the
+/// `cancel_thread_turn` frame — uses
 /// [`signal_in_flight_task_for_scope`], which targets one exact
 /// [`scope::SessionScope`] so a signal for thread A can never hit thread B
 /// running in the same channel.
 ///
-/// Returns `true` if a signal was sent, `false` if no in-flight task was found.
+/// Returns `true` if the task received a signal, `false` if no in-flight task
+/// was found or it had already stopped listening.
 fn signal_in_flight_task(
     pool: &mut AgentPool,
     channel_id: uuid::Uuid,
@@ -4931,8 +5031,8 @@ fn signal_in_flight_task(
         }
         if let Some(tx) = meta.control_tx.take() {
             tracing::info!(channel = %channel_id, ?mode, "control signal sent to in-flight task");
-            let _ = tx.send(mode);
-            return true;
+            // A finishing task may already have dropped its receiver.
+            return tx.send(mode).is_ok();
         }
     }
     false
@@ -5008,7 +5108,8 @@ fn cancel_background_collection_for_scope(
 /// “whichever task the channel happens to have first” — otherwise two threads
 /// running concurrently in one channel could steer each other.
 ///
-/// Returns `true` if a signal was sent, `false` if no in-flight task matched.
+/// Returns `true` if the task received a signal, `false` if no in-flight task
+/// matched or it had already stopped listening.
 fn signal_in_flight_task_for_scope(
     pool: &mut AgentPool,
     scope: &scope::SessionScope,
@@ -5041,6 +5142,7 @@ fn signal_in_flight_task_for_scope(
                 ?mode,
                 "control signal sent to in-flight task (scope-exact)"
             );
+            // A finishing task may already have dropped its receiver.
             return tx.send(mode).is_ok();
         }
     }
@@ -7819,6 +7921,218 @@ mod owner_control_command_tests {
             assert_eq!(rx.await.unwrap(), signal);
             assert_eq!(observer.snapshot()[0].payload["status"], "sent");
         }
+    }
+
+    #[tokio::test]
+    async fn cancel_thread_turn_stops_only_that_thread() {
+        let mut pool = AgentPool::from_slots(vec![]);
+        let mut queue = EventQueue::new(DedupMode::Queue);
+        let ch = Uuid::new_v4();
+        let (root_a, root_b) = ("a".repeat(64), "b".repeat(64));
+        let (tx_a, mut rx_a) = tokio::sync::oneshot::channel();
+        let (tx_b, mut rx_b) = tokio::sync::oneshot::channel();
+        insert_task_meta(&mut pool, 0, thread_scope(ch, &root_a), tx_a);
+        insert_task_meta(&mut pool, 1, thread_scope(ch, &root_b), tx_b);
+        let observer = observer::ObserverHandle::in_process();
+        let cancel = |root: serde_json::Value, request_id: &str| {
+            serde_json::json!({
+                "type": "cancel_thread_turn", "channelId": ch.to_string(),
+                "threadRootId": root, "requestId": request_id,
+            })
+        };
+
+        // Thread A, spelled in uppercase as NIP-10 allows: only A is cancelled.
+        handle_cancel_thread_turn_control(
+            &cancel(root_a.to_uppercase().into(), "stop-a"),
+            &mut pool,
+            &mut queue,
+            Some(&observer),
+            &|_| false,
+            None,
+        );
+        assert_eq!(rx_a.try_recv(), Ok(ControlSignal::Cancel));
+        assert_eq!(
+            rx_b.try_recv(),
+            Err(tokio::sync::oneshot::error::TryRecvError::Empty)
+        );
+
+        // A thread with no turn, and A again once its signal is spent.
+        handle_cancel_thread_turn_control(
+            &cancel("c".repeat(64).into(), "stop-c"),
+            &mut pool,
+            &mut queue,
+            Some(&observer),
+            &|_| false,
+            None,
+        );
+        handle_cancel_thread_turn_control(
+            &cancel(root_a.into(), "stop-a2"),
+            &mut pool,
+            &mut queue,
+            Some(&observer),
+            &|_| false,
+            None,
+        );
+        // A malformed or missing root is dropped without an answer or a signal.
+        for root in ["zz".into(), serde_json::Value::Null] {
+            handle_cancel_thread_turn_control(
+                &cancel(root, "bad"),
+                &mut pool,
+                &mut queue,
+                Some(&observer),
+                &|_| false,
+                None,
+            );
+        }
+        handle_cancel_thread_turn_control(
+            &serde_json::json!({ "channelId": ch.to_string(), "requestId": "bad" }),
+            &mut pool,
+            &mut queue,
+            Some(&observer),
+            &|_| false,
+            None,
+        );
+        assert_eq!(
+            rx_b.try_recv(),
+            Err(tokio::sync::oneshot::error::TryRecvError::Empty)
+        );
+
+        let results: Vec<_> = observer
+            .snapshot()
+            .into_iter()
+            .map(|result| {
+                assert_eq!(result.kind, "control_result");
+                assert_eq!(result.channel_id, Some(ch.to_string()));
+                assert_eq!(result.payload["type"], "cancel_thread_turn");
+                (
+                    result.payload["requestId"].as_str().unwrap().to_string(),
+                    result.payload["status"].as_str().unwrap().to_string(),
+                )
+            })
+            .collect();
+        let expected = [
+            ("stop-a", "sent"),
+            ("stop-c", "no_active_turn"),
+            ("stop-a2", "no_active_turn"),
+        ]
+        .map(|(id, status)| (id.to_string(), status.to_string()));
+        assert_eq!(results, expected);
+
+        // `cancel_turn` stays channel-wide and ignores a thread root, so the
+        // two threads make it ambiguous and B is still not signalled.
+        handle_cancel_turn_control(
+            &serde_json::json!({
+                "type": "cancel_turn", "channelId": ch.to_string(),
+                "threadRootId": root_b, "requestId": "stop-all",
+            }),
+            &mut pool,
+            &mut queue,
+            Some(&observer),
+        );
+        assert_eq!(
+            observer.snapshot().last().unwrap().payload["status"],
+            "ambiguous_target"
+        );
+        assert_eq!(
+            rx_b.try_recv(),
+            Err(tokio::sync::oneshot::error::TryRecvError::Empty)
+        );
+    }
+
+    #[tokio::test]
+    async fn cancel_thread_turn_reaches_a_conversation_only_when_the_channel_is_one() {
+        let observer = observer::ObserverHandle::in_process();
+        let stop = |ch: Uuid, root: &str| {
+            serde_json::json!({
+                "type": "cancel_thread_turn", "channelId": ch.to_string(),
+                "threadRootId": root, "requestId": "stop",
+            })
+        };
+        let last_status = || {
+            observer.snapshot().last().unwrap().payload["status"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+
+        // Channel policy or a known DM: every thread runs in the channel's one
+        // conversation, which `!cancel` from any thread would stop too.
+        let mut pool = AgentPool::from_slots(vec![]);
+        let mut queue = EventQueue::new(DedupMode::Queue);
+        let ch = Uuid::new_v4();
+        let (tx, mut rx) = tokio::sync::oneshot::channel();
+        insert_task_meta(
+            &mut pool,
+            0,
+            scope::SessionScope::Conversation { channel_id: ch },
+            tx,
+        );
+        handle_cancel_thread_turn_control(
+            &stop(ch, &"d".repeat(64)),
+            &mut pool,
+            &mut queue,
+            Some(&observer),
+            &|c| c == ch,
+            None,
+        );
+        assert_eq!(rx.try_recv(), Ok(ControlSignal::Cancel));
+        assert_eq!(last_status(), "sent");
+
+        // Thread policy after a metadata miss: thread A was admitted as the
+        // channel's conversation, and thread B runs in its own scope. Stops
+        // for B never fall through to A, even once B's signal is spent.
+        let mut pool = AgentPool::from_slots(vec![]);
+        let mut queue = EventQueue::new(DedupMode::Queue);
+        let ch = Uuid::new_v4();
+        let root_b = "b".repeat(64);
+        let (tx_a, mut rx_a) = tokio::sync::oneshot::channel();
+        let (tx_b, mut rx_b) = tokio::sync::oneshot::channel();
+        insert_task_meta(
+            &mut pool,
+            0,
+            scope::SessionScope::Conversation { channel_id: ch },
+            tx_a,
+        );
+        insert_task_meta(&mut pool, 1, thread_scope(ch, &root_b), tx_b);
+        handle_cancel_thread_turn_control(
+            &stop(ch, &root_b),
+            &mut pool,
+            &mut queue,
+            Some(&observer),
+            &|_| false,
+            None,
+        );
+        assert_eq!(rx_b.try_recv(), Ok(ControlSignal::Cancel));
+        assert_eq!(last_status(), "sent");
+        handle_cancel_thread_turn_control(
+            &stop(ch, &root_b),
+            &mut pool,
+            &mut queue,
+            Some(&observer),
+            &|_| false,
+            None,
+        );
+        assert_eq!(last_status(), "no_active_turn");
+        assert_eq!(
+            rx_a.try_recv(),
+            Err(tokio::sync::oneshot::error::TryRecvError::Empty)
+        );
+
+        // A task that already dropped its receiver while finishing got no
+        // signal, so the stop is not reported as sent.
+        let root_c = "c".repeat(64);
+        let (tx_c, rx_c) = tokio::sync::oneshot::channel();
+        insert_task_meta(&mut pool, 2, thread_scope(ch, &root_c), tx_c);
+        drop(rx_c);
+        handle_cancel_thread_turn_control(
+            &stop(ch, &root_c),
+            &mut pool,
+            &mut queue,
+            Some(&observer),
+            &|_| false,
+            None,
+        );
+        assert_eq!(last_status(), "no_active_turn");
     }
 
     // Fix #2: mid-turn steer/interrupt must target the exact thread scope, not

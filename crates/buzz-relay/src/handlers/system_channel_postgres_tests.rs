@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use buzz_core::TenantContext;
-use buzz_db::event::EventQuery;
+use buzz_db::{event::EventQuery, Scope};
 use nostr::{EventBuilder, Keys, Kind, Tag};
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -14,13 +14,13 @@ use super::group_state_postgres_tests::{create_channel, edit_channel, http_auth,
 use crate::handlers::ingest::ingest_event;
 use crate::state::AppState;
 
-struct Fixture {
-    state: Arc<AppState>,
-    tenant: TenantContext,
-    host: String,
+pub(super) struct Fixture {
+    pub(super) state: Arc<AppState>,
+    pub(super) tenant: TenantContext,
+    pub(super) host: String,
 }
 
-async fn fixture() -> Fixture {
+pub(super) async fn fixture() -> Fixture {
     let state = crate::api::bridge::postgres_tests::bridge_handler_test_state()
         .await
         .expect("local Postgres and Redis");
@@ -39,8 +39,40 @@ async fn fixture() -> Fixture {
     }
 }
 
+#[tokio::test]
+#[ignore = "requires Postgres and Redis"]
+async fn reserved_home_id_is_rejected_as_a_channel_tag() {
+    let f = fixture().await;
+    let keys = Keys::generate();
+    let reserved = Uuid::nil().to_string();
+    let event = EventBuilder::new(Kind::Custom(9), "reserved channel")
+        .tags([Tag::parse(["h", reserved.as_str()]).unwrap()])
+        .sign_with_keys(&keys)
+        .unwrap();
+    let id = event.id;
+    assert!(matches!(
+        ingest_event(&f.state, &f.tenant, event, http_auth(&keys)).await,
+        Err(crate::handlers::ingest::IngestError::Rejected(message))
+            if message == "invalid: channel ID is reserved"
+    ));
+    assert!(f
+        .state
+        .db
+        .get_event_by_id(f.tenant.community(), id.as_bytes())
+        .await
+        .unwrap()
+        .is_none());
+    publish(&f, &keys, 1, "channel-less note", &[]).await;
+}
+
 /// Ingest an event that `keys` signs and return its ID.
-async fn publish(f: &Fixture, keys: &Keys, kind: u16, content: &str, tags: &[&[&str]]) -> String {
+pub(super) async fn publish(
+    f: &Fixture,
+    keys: &Keys,
+    kind: u16,
+    content: &str,
+    tags: &[&[&str]],
+) -> String {
     let tags: Vec<Tag> = tags
         .iter()
         .map(|tag| Tag::parse(tag.iter().copied()).unwrap())
@@ -78,13 +110,44 @@ async fn group_state_id(f: &Fixture, channel: Uuid, kind: i32) -> String {
 
 /// Run one historical REQ and return the event IDs sent before EOSE. A
 /// CLOSED reply counts as no events.
-async fn req(f: &Fixture, reader: &Keys, filter: Value) -> Vec<String> {
+pub(super) async fn req(f: &Fixture, reader: &Keys, filter: Value) -> Vec<String> {
     req_all(f, reader, json!([filter])).await
 }
 
 /// [`req`] with several filters in one REQ.
 async fn req_all(f: &Fixture, reader: &Keys, filters: Value) -> Vec<String> {
-    let (conn, mut rx) = test_conn(&f.tenant, reader);
+    req_all_scoped(f, reader, filters, None).await
+}
+
+/// A test connection for `reader`, scoped to `channels` like a token when
+/// given.
+fn scoped_conn(
+    f: &Fixture,
+    reader: &Keys,
+    channels: Option<Vec<Uuid>>,
+) -> (
+    Arc<crate::connection::ConnectionState>,
+    tokio::sync::mpsc::Receiver<axum::extract::ws::Message>,
+) {
+    let (conn, rx) = test_conn(&f.tenant, reader);
+    if channels.is_some() {
+        let mut auth = conn.auth_state.lock().expect("auth state");
+        let crate::connection::AuthState::Authenticated(ctx) = &mut *auth else {
+            panic!("test connection is authenticated");
+        };
+        ctx.channel_ids = channels;
+    }
+    (conn, rx)
+}
+
+/// [`req_all`] on a connection scoped to `channels` when given.
+async fn req_all_scoped(
+    f: &Fixture,
+    reader: &Keys,
+    filters: Value,
+    channels: Option<Vec<Uuid>>,
+) -> Vec<String> {
+    let (conn, mut rx) = scoped_conn(f, reader, channels);
     let filters: Vec<nostr::Filter> = serde_json::from_value(filters).expect("filters");
     let before = vec![None; filters.len()];
     crate::handlers::req::handle_req("s".into(), filters, before, conn, f.state.clone()).await;
@@ -104,13 +167,23 @@ async fn req_all(f: &Fixture, reader: &Keys, filters: Value) -> Vec<String> {
 }
 
 /// Run one WebSocket COUNT and return the count. A CLOSED reply counts as 0.
-async fn count(f: &Fixture, reader: &Keys, filter: Value) -> u64 {
+pub(super) async fn count(f: &Fixture, reader: &Keys, filter: Value) -> u64 {
     count_all(f, reader, json!([filter])).await
 }
 
 /// [`count`] with several filters in one COUNT.
 async fn count_all(f: &Fixture, reader: &Keys, filters: Value) -> u64 {
-    let (conn, mut rx) = test_conn(&f.tenant, reader);
+    count_all_scoped(f, reader, filters, None).await
+}
+
+/// [`count_all`] on a connection scoped to `channels` when given.
+async fn count_all_scoped(
+    f: &Fixture,
+    reader: &Keys,
+    filters: Value,
+    channels: Option<Vec<Uuid>>,
+) -> u64 {
+    let (conn, mut rx) = scoped_conn(f, reader, channels);
     let filters: Vec<nostr::Filter> = serde_json::from_value(filters).expect("filters");
     crate::handlers::count::handle_count("c".into(), filters, conn, f.state.clone()).await;
     while let Ok(frame) = rx.try_recv() {
@@ -129,7 +202,12 @@ async fn count_all(f: &Fixture, reader: &Keys, filters: Value) -> u64 {
 
 /// POST `filters` to an HTTP bridge route as `reader`. Returns the JSON body
 /// of a 200, or `None` for a refusal.
-async fn bridge(f: &Fixture, reader: &Keys, path: &str, filters: Value) -> Option<Value> {
+pub(super) async fn bridge(
+    f: &Fixture,
+    reader: &Keys,
+    path: &str,
+    filters: Value,
+) -> Option<Value> {
     use axum::body::Body;
     use axum::http::{header, Request};
     use tower::ServiceExt;
@@ -163,7 +241,7 @@ async fn bridge(f: &Fixture, reader: &Keys, path: &str, filters: Value) -> Optio
     }
 }
 
-fn bridge_ids(body: Option<Value>) -> Vec<String> {
+pub(super) fn bridge_ids(body: Option<Value>) -> Vec<String> {
     let Some(body) = body else {
         return Vec::new();
     };
@@ -177,7 +255,7 @@ fn bridge_ids(body: Option<Value>) -> Vec<String> {
         .collect()
 }
 
-fn bridge_count(body: Option<Value>) -> u64 {
+pub(super) fn bridge_count(body: Option<Value>) -> u64 {
     body.map_or(0, |body| {
         body["count"]
             .as_u64()
@@ -185,7 +263,7 @@ fn bridge_count(body: Option<Value>) -> u64 {
     })
 }
 
-fn sorted<T: Ord>(mut ids: Vec<T>) -> Vec<T> {
+pub(super) fn sorted<T: Ord>(mut ids: Vec<T>) -> Vec<T> {
     ids.sort();
     ids
 }
@@ -1381,8 +1459,7 @@ async fn workflows_in_system_channels_follow_channel_access() {
             state
                 .db
                 .create_workflow(
-                    community,
-                    Some(channel),
+                    Scope::Channel(community, channel),
                     &owner_bytes,
                     &format!("wf-{}", channel.simple()),
                     "{}",
@@ -1427,14 +1504,14 @@ async fn workflows_in_system_channels_follow_channel_access() {
 
 /// A live REQ through the production handler, on a connection that fan-out
 /// can reach. `history` holds the event IDs sent before EOSE.
-struct LiveReq {
+pub(super) struct LiveReq {
     conn: Arc<crate::connection::ConnectionState>,
     rx: tokio::sync::mpsc::Receiver<axum::extract::ws::Message>,
-    history: Vec<String>,
+    pub(super) history: Vec<String>,
 }
 
 impl LiveReq {
-    async fn open(f: &Fixture, reader: &Keys, filters: Value) -> Self {
+    pub(super) async fn open(f: &Fixture, reader: &Keys, filters: Value) -> Self {
         let (conn, rx) = test_conn(&f.tenant, reader);
         f.state.conn_manager.register(
             conn.conn_id,
@@ -1462,7 +1539,7 @@ impl LiveReq {
     }
 
     /// Send a REQ for sub `s` (replacing any earlier one) and drain to EOSE.
-    async fn req(&mut self, f: &Fixture, filters: Value) {
+    pub(super) async fn req(&mut self, f: &Fixture, filters: Value) {
         let filters: Vec<nostr::Filter> = serde_json::from_value(filters).expect("filters");
         let before = vec![None; filters.len()];
         crate::handlers::req::handle_req(
@@ -1501,7 +1578,7 @@ impl LiveReq {
     }
 
     /// The next live event, as `(kind, d or h tag, id)`.
-    async fn next_event(&mut self) -> (u16, String, String) {
+    pub(super) async fn next_event(&mut self) -> (u16, String, String) {
         let (kind, frame) = self
             .frame(std::time::Duration::from_secs(5))
             .await
@@ -1517,7 +1594,7 @@ impl LiveReq {
         (event.kind.as_u16(), scope, event.id.to_hex())
     }
 
-    async fn assert_quiet(&mut self, who: &str) {
+    pub(super) async fn assert_quiet(&mut self, who: &str) {
         if let Some(frame) = self.frame(std::time::Duration::from_millis(200)).await {
             panic!("{who}: unexpected frame {frame:?}");
         }
@@ -1549,6 +1626,7 @@ async fn fan_out_from_another_pod(f: &Fixture, channel: Uuid, name: &str) -> Str
         buzz_pubsub::ChannelEvent {
             community_id: f.tenant.community(),
             topic: buzz_pubsub::EventTopic::Channel(channel),
+            channel_id: Some(channel),
             event,
         },
     )
@@ -1769,12 +1847,12 @@ async fn named_channels_missing_from_a_stale_cache_still_route_live() {
     let reader_hex = reader.public_key().to_hex();
     // This pod cached the reader's access set before the join.
     let stale = || {
-        f.state.member_channels_cache.insert(
+        f.state.seed_member_channels(
             (
                 f.tenant.community(),
                 reader.public_key().to_bytes().to_vec(),
             ),
-            Vec::new(),
+            Default::default(),
         );
     };
 
@@ -1814,4 +1892,267 @@ async fn named_channels_missing_from_a_stale_cache_still_route_live() {
     by_d.close(&f).await;
     mixed.close(&f).await;
     assert_eq!(refcount(&f, EventTopic::Channel(channel)).await, 0);
+}
+
+/// A token scoped to one of two readable system channels reads only that one
+/// through WebSocket REQ and COUNT, for discovery and for explicit names.
+/// Mutation: pass `None` instead of the token scope to
+/// `readable_named_only_channels_for_filters` in `req.rs` or `count.rs` → RED.
+#[tokio::test]
+#[ignore = "requires Postgres and Redis"]
+async fn a_token_scope_narrows_system_channels_on_both_access_paths() {
+    let f = fixture().await;
+    let owner = Keys::generate();
+    let owner_hex = owner.public_key().to_hex();
+    let allowed = create_channel(&f.state, &f.tenant, &owner, &[&["channel_type", "system"]]).await;
+    let other = create_channel(&f.state, &f.tenant, &owner, &[&["channel_type", "system"]]).await;
+    // A stranger's unlisted open channel: readable by name, but in neither
+    // cached set for the owner, so naming it takes the database path.
+    let stranger = Keys::generate();
+    let unlisted = create_channel(&f.state, &f.tenant, &stranger, &[]).await;
+    edit_channel(
+        &f.state,
+        &f.tenant,
+        &stranger,
+        unlisted,
+        &[&["visibility", "open"], &["unlisted", "true"]],
+    )
+    .await
+    .expect("open the channel unlisted");
+    let discovery = json!({"kinds": [39002], "#p": [owner_hex], "#t": ["system"]});
+    let by_name = json!({"kinds": [9], "#h": [unlisted.to_string()]});
+
+    // Unscoped, discovery finds both, so the scoped results below are the
+    // token's doing.
+    assert_eq!(
+        sorted(req(&f, &owner, discovery.clone()).await),
+        sorted(vec![
+            group_state_id(&f, allowed, 39002).await,
+            group_state_id(&f, other, 39002).await,
+        ]),
+        "unscoped discovery"
+    );
+    let token = || Some(vec![allowed, unlisted]);
+    let roster = vec![group_state_id(&f, allowed, 39002).await];
+    let explicit = json!({"kinds": [39002], "#p": [owner_hex], "#h": [allowed.to_string(), other.to_string()]});
+    for (path, filters) in [
+        ("discovery", json!([discovery.clone()])),
+        ("explicit", json!([explicit])),
+        ("mixed", json!([discovery.clone(), by_name.clone()])),
+    ] {
+        assert_eq!(
+            req_all_scoped(&f, &owner, filters.clone(), token()).await,
+            roster,
+            "REQ via {path}"
+        );
+        assert_eq!(
+            count_all_scoped(&f, &owner, filters, token()).await,
+            1,
+            "COUNT via {path}"
+        );
+    }
+}
+
+/// A strong `POST /query` sees a system channel its caller just created even
+/// when this pod's cached member set predates the create (a peer pod that has
+/// not yet seen the membership invalidation). This is buzz-app's
+/// create-then-look-up-by-label sequence.
+/// Mutation: skip `refresh_member_channels` for strong reads in
+/// `query_member_events` → RED.
+#[tokio::test]
+#[ignore = "requires Postgres and Redis"]
+async fn a_strong_query_sees_a_just_created_system_channel_past_a_stale_cache() {
+    let f = fixture().await;
+    let owner = Keys::generate();
+    let owner_hex = owner.public_key().to_hex();
+    let label = "agent-config";
+    let channel = create_channel(
+        &f.state,
+        &f.tenant,
+        &owner,
+        &[&["channel_type", "system"], &["t", label]],
+    )
+    .await;
+    let stale = || {
+        f.state.seed_member_channels(
+            (f.tenant.community(), owner.public_key().to_bytes().to_vec()),
+            Default::default(),
+        );
+    };
+    let lookup = json!({"kinds": [39000], "#P": [owner_hex], "#t": [label]});
+    let mut strong = lookup.clone();
+    strong["consistency"] = json!("strong");
+
+    // Discovery consults the writer even when the member cache is stale.
+    stale();
+    assert_eq!(
+        bridge_ids(bridge(&f, &owner, "/query", json!([lookup])).await),
+        [group_state_id(&f, channel, 39000).await],
+        "discovery still sees the new channel"
+    );
+    stale();
+    assert_eq!(
+        bridge_ids(bridge(&f, &owner, "/query", json!([strong])).await),
+        [group_state_id(&f, channel, 39000).await],
+        "strong read refreshes the member half"
+    );
+}
+
+/// A strong `POST /query` that needs named-only channels drops a membership
+/// this pod still caches (a peer pod's removal whose invalidation never
+/// arrived), and caches the fresh member half. A strong read that needs no
+/// named-only channel reads no member half and leaves the cache alone.
+/// Mutation: skip `refresh_member_channels` for strong reads, or call it for
+/// every strong read, in `query_member_events` → RED.
+#[tokio::test]
+#[ignore = "requires Postgres and Redis"]
+async fn a_strong_query_drops_a_stale_cached_membership() {
+    let f = fixture().await;
+    let owner = Keys::generate();
+    let outsider = Keys::generate();
+    let label = "agent-config";
+    let channel = create_channel(
+        &f.state,
+        &f.tenant,
+        &owner,
+        &[&["channel_type", "system"], &["t", label]],
+    )
+    .await;
+    let key = (
+        f.tenant.community(),
+        outsider.public_key().to_bytes().to_vec(),
+    );
+    let stale = || {
+        f.state.seed_member_channels(
+            key.clone(),
+            buzz_db::channel_members::ChannelSet {
+                implicit: Vec::new(),
+                named_only: vec![(channel, "system".to_owned())],
+            },
+        );
+    };
+    let cached = || {
+        f.state
+            .member_channels_cache
+            .get(&key)
+            .map(|member| member.set.named_only.clone())
+    };
+    let owner_hex = owner.public_key().to_hex();
+    let lookup = json!({"kinds": [39000], "#P": [owner_hex], "#t": [label]});
+    let mut strong_lookup = lookup.clone();
+    strong_lookup["consistency"] = json!("strong");
+    // Both discovery and the explicit lookup must authorize the reader on the writer.
+    stale();
+    assert_eq!(
+        bridge_ids(bridge(&f, &outsider, "/query", json!([lookup.clone()])).await),
+        Vec::<String>::new(),
+        "discovery cannot grant access from a stale cache entry"
+    );
+    let explicit = json!({"kinds": [39000], "#h": [channel.to_string()]});
+    assert_eq!(
+        bridge_ids(bridge(&f, &outsider, "/query", json!([explicit])).await),
+        Vec::<String>::new(),
+        "an explicit lookup cannot grant access from a stale cache entry"
+    );
+
+    // A strong read that needs no named-only channel keeps the entry.
+    let plain = json!({"kinds": [9], "consistency": "strong"});
+    bridge(&f, &outsider, "/query", json!([plain])).await;
+    assert_eq!(
+        cached(),
+        Some(vec![(channel, "system".to_owned())]),
+        "a strong read without named-only needs reads no member half"
+    );
+
+    // A strong opt-in read refreshes the member half: the channel is gone
+    // from its answer and from the cache.
+    assert_eq!(
+        bridge_ids(bridge(&f, &outsider, "/query", json!([strong_lookup])).await),
+        Vec::<String>::new(),
+        "strong read drops the stale membership"
+    );
+    assert_eq!(
+        cached(),
+        Some(Vec::new()),
+        "the fresh member half is cached"
+    );
+    assert_eq!(
+        bridge_ids(bridge(&f, &outsider, "/query", json!([lookup])).await),
+        Vec::<String>::new(),
+        "later default reads use the fresh entry"
+    );
+}
+
+/// A strong read's member refresh reuses a member half its own request just
+/// read (a cache miss) and re-reads one taken from the cache. A membership
+/// written between the lookup and the refresh tells them apart: only a second
+/// read sees it. So a cold reconnect does one member read, not two.
+/// Mutation: set `member_read` to false in `get_channel_access_cached`, or
+/// never skip in `refresh_member_channels` → RED.
+#[tokio::test]
+#[ignore = "requires Postgres and Redis"]
+async fn a_strong_refresh_reads_the_member_half_only_after_a_cache_hit() {
+    let f = fixture().await;
+    let owner = Keys::generate();
+    let reader = Keys::generate();
+    let community = f.tenant.community();
+    let pubkey = reader.public_key().to_bytes().to_vec();
+    let named =
+        |access: &crate::state::ChannelAccess| access.named_only().cloned().collect::<Vec<_>>();
+    let channel = create_channel(
+        &f.state,
+        &f.tenant,
+        &owner,
+        &[&["channel_type", "system"], &["t", "agent-config"]],
+    )
+    .await;
+
+    // Cold: the lookup reads the member half, so the refresh does not.
+    let mut cold = f
+        .state
+        .get_channel_access_cached(community, &pubkey)
+        .await
+        .expect("cold lookup");
+    // Straight to the database: no invalidation reaches the cache.
+    f.state
+        .db
+        .add_member(
+            community,
+            channel,
+            &pubkey,
+            buzz_core::channel::MemberRole::Member,
+            Some(&owner.public_key().to_bytes()),
+        )
+        .await
+        .expect("add member");
+    f.state
+        .refresh_member_channels(community, &pubkey, &mut cold)
+        .await
+        .expect("cold refresh");
+    assert_eq!(
+        named(&cold),
+        Vec::new(),
+        "a cold lookup's own read answers the refresh"
+    );
+
+    // Warm: the lookup answers from the cache, so the refresh reads.
+    let mut warm = f
+        .state
+        .get_channel_access_cached(community, &pubkey)
+        .await
+        .expect("warm lookup");
+    assert_eq!(
+        named(&warm),
+        Vec::new(),
+        "the cached half predates the join"
+    );
+    f.state
+        .refresh_member_channels(community, &pubkey, &mut warm)
+        .await
+        .expect("warm refresh");
+    assert_eq!(
+        named(&warm),
+        [(channel, "system".to_owned())],
+        "a cached half is read again"
+    );
 }

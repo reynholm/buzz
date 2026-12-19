@@ -270,7 +270,7 @@ const scenarios = [
   [
     "clients workflow",
     [".github/workflows/_ci-clients.yml"],
-    ["mobile", "mobile-native", "rust"],
+    ["mobile", "mobile-native", "rust", "web"],
   ],
   [
     "mobile release source helper",
@@ -290,15 +290,15 @@ const scenarios = [
   [
     "shared workflow",
     [".github/workflows/ci.yml"],
-    ["desktop", "mobile", "mobile-native", "rust"],
+    ["desktop", "mobile", "mobile-native", "rust", "web"],
   ],
   [
     "desktop workflow",
     [".github/workflows/_ci-desktop.yml"],
     ["desktop", "mobile", "rust"],
   ],
-  ["Justfile", ["Justfile"], ["desktop", "mobile", "rust"]],
-  ["CI apt retry", ["scripts/ci-apt-retry.sh"], ["desktop", "rust"]],
+  ["Justfile", ["Justfile"], ["desktop", "mobile", "rust", "web"]],
+  ["CI apt retry", ["scripts/ci-apt-retry.sh"], ["desktop", "rust", "web"]],
   ["CI Hermit retry", ["scripts/ci-hermit-retry.sh"], ["mobile", "rust"]],
   ["integration services", ["docker-compose.yml"], ["rust"]],
   ["CI integration images", ["docker-compose.ci.yml"], ["rust"]],
@@ -453,4 +453,29 @@ test("PR API denial fails path selection instead of reporting no changes", async
     assert.match(error.stdout + error.stderr, /Fixture access denied/);
     return true;
   });
+});
+
+test("merge queue selects every suite without path filter outputs", () => {
+  assert.match(
+    workflow,
+    /id: filter\n {8}if: github\.event_name != 'merge_group'\n/,
+  );
+  const output = join(scratch, "merge-group-output");
+  writeFileSync(output, "");
+  execFileSync(
+    process.execPath,
+    [new URL("./ci-runtime-selection.mjs", import.meta.url).pathname],
+    {
+      env: {
+        ...process.env,
+        FILTER_OUTPUTS: "{}",
+        GITHUB_EVENT_NAME: "merge_group",
+        GITHUB_OUTPUT: output,
+      },
+    },
+  );
+  assert.equal(
+    readFileSync(output, "utf8"),
+    "rust=true\ndesktop=true\ndesktop-rust=true\nweb=true\nmobile=true\nmobile-native=true\n",
+  );
 });

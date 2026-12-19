@@ -18,36 +18,105 @@ impl UserDeletionStore {
         requested_by: &str,
         reason: Option<&str>,
     ) -> Result<EntityRequest> {
-        let target = normalize_target(target)?;
+        self.submit_for_mode(target, requested_by, reason, false)
+            .await
+    }
+
+    /// Freeze one inventory per subject and mode. Separate progress prevents a
+    /// read-only stage from satisfying a later deletion of the same subject.
+    pub async fn submit_for_mode(
+        &self,
+        subject: &str,
+        requested_by: &str,
+        reason: Option<&str>,
+        read_only: bool,
+    ) -> Result<EntityRequest> {
+        self.submit_with_account_option(subject, requested_by, reason, read_only, false)
+            .await
+    }
+
+    /// Include the external account choice in the inventory approved for this request.
+    pub async fn submit_with_account_option(
+        &self,
+        subject: &str,
+        requested_by: &str,
+        reason: Option<&str>,
+        read_only: bool,
+        skip_account: bool,
+    ) -> Result<EntityRequest> {
+        if read_only && skip_account {
+            return Err(DbError::DeletionSafety(
+                "skip-account requires a deletion request".into(),
+            ));
+        }
+        let subject = normalize_target(subject)?;
+        if (read_only || skip_account) && subject.starts_with("demo:") {
+            return Err(DbError::DeletionSafety(
+                "demo requests run through simulation".into(),
+            ));
+        }
+        let target = if read_only {
+            format!("read-only:{subject}")
+        } else {
+            subject.clone()
+        };
         validate_operator(requested_by)?;
         if reason.is_some_and(|r| r.len() > 4096) {
             return Err(DbError::DeletionSafety("reason exceeds 4096 bytes".into()));
         }
         let mut tx = self.pool.begin().await?;
+        // Serialize matching submissions even after the legacy unique constraint
+        // is retired. On the original schema, ON CONFLICT also handles older
+        // submitters that do not take this advisory lock.
+        sqlx::query(
+            "SELECT pg_advisory_xact_lock(hashtextextended('buzz_user_deletion_submit:' || $1, 0))",
+        )
+        .bind(&target)
+        .execute(&mut *tx)
+        .await?;
+        // Keep the insert ahead of discovery so its table lock still serializes
+        // inventory intake against the media maintenance import.
         sqlx::query(
             "INSERT INTO entity_deletion_requests (target, requested_by, reason)
-             VALUES ($1, $2, $3) ON CONFLICT (entity_type, target) DO NOTHING",
+             SELECT $1, $2, $3
+             WHERE NOT EXISTS (
+                 SELECT 1 FROM entity_deletion_requests WHERE entity_type = 'user' AND target = $1
+             )
+             ON CONFLICT DO NOTHING",
         )
         .bind(&target)
         .bind(requested_by)
         .bind(reason)
         .execute(&mut *tx)
         .await?;
-        let mut request: EntityRequest = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        let matching: Vec<EntityRequest> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT {REQUEST_COLUMNS}
-             FROM entity_deletion_requests WHERE entity_type = 'user' AND target = $1 FOR UPDATE",
+             FROM entity_deletion_requests WHERE entity_type = 'user' AND target = $1
+             ORDER BY id LIMIT 2 FOR UPDATE",
         )))
         .bind(&target)
-        .fetch_one(&mut *tx)
+        .fetch_all(&mut *tx)
         .await?;
-        if request.requested_by != requested_by || request.reason.as_deref() != reason {
+        let [mut request] = <[EntityRequest; 1]>::try_from(matching).map_err(|_| {
+            DbError::DeletionSafety("resubmission requires exactly one saved request".into())
+        })?;
+        if request.requested_by != requested_by
+            || request.reason.as_deref() != reason
+            || (request.status != "submitted"
+                && super::UserDeletionInventory::read(&request)?.skip_account != skip_account)
+        {
             return Err(DbError::DeletionSafety(format!(
                 "target already has request {}; inspect it before resubmission",
                 request.id
             )));
         }
         if request.status == "submitted" {
-            let inventory = super::discovery::generate_inventory_on(&mut tx, &target).await?;
+            let mut inventory = super::discovery::generate_inventory_on(&mut tx, &subject).await?;
+            if skip_account {
+                // Older workers must reject an inventory that excludes external account operations.
+                inventory["workflow_version"] = 3.into();
+                inventory["skip_account"] = true.into();
+            }
             let digest = inventory_digest(&inventory)?;
             request = sqlx::query_as(sqlx::AssertSqlSafe(format!(
                 "UPDATE entity_deletion_requests
@@ -61,12 +130,45 @@ impl UserDeletionStore {
             .bind(digest)
             .fetch_one(&mut *tx)
             .await?;
-            // Use the approval validator before committing either the request
-            // or inventory, so unsupported scopes leave no new request behind.
+            // Validate shape and supported scope before committing either the
+            // inventory or request. Unsupported execution fails, never filters.
             super::UserDeletionInventory::read(&request)?;
         }
         tx.commit().await?;
         Ok(request)
+    }
+
+    /// Start an independent preview from the original request's frozen inventory.
+    pub async fn create_preview(&self, original_id: uuid::Uuid) -> Result<EntityRequest> {
+        let id = uuid::Uuid::new_v4();
+        // Targets are unique per entity type. Include both request IDs in the
+        // preview target so repeated previews retain their own stage history.
+        let mut tx = self.pool.begin().await?;
+        let preview: EntityRequest = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "INSERT INTO entity_deletion_requests
+                 (id, target, requested_by, reason, status, inventory_manifest, inventory_digest)
+             SELECT $2, 'read-only:' || id::text || '/' || $2::uuid::text || '/' || target,
+                    requested_by, reason, 'inventoried', inventory_manifest, inventory_digest
+             FROM entity_deletion_requests
+             WHERE id = $1 AND entity_type = 'user' AND target NOT LIKE 'read-only:%'
+               AND inventory_digest IS NOT NULL
+             RETURNING {REQUEST_COLUMNS}"
+        )))
+        .bind(original_id)
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| {
+            DbError::DeletionSafety("preview requires an inventoried original user request".into())
+        })?;
+        if super::UserDeletionInventory::read(&preview)?.is_simulation() {
+            return Err(DbError::DeletionSafety(
+                "saved simulations cannot start a cleanup preview".into(),
+            ));
+        }
+        crate::store::entity_deletion::requests::validated_inventory_digest(&preview)?;
+        tx.commit().await?;
+        Ok(preview)
     }
 }
 

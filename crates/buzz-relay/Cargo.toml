@@ -18,12 +18,14 @@ path = "src/main.rs"
 [dependencies]
 buzz-core = { workspace = true }
 buzz-conformance = { workspace = true }
+buzz-git-gate = { path = "../buzz-git-gate" }
 buzz-db = { workspace = true }
 # The relay chooses its flag provider at startup (BUZZ_FEATURE_FLAGS_PROVIDER),
 # so every build carries the LaunchDarkly adapter; it is inert unless selected.
 buzz-feature-flags = { workspace = true, features = ["launchdarkly"] }
 buzz-datastore-tracing = { workspace = true }
 buzz-deletion = { workspace = true }
+buzz-outbox = { path = "../buzz-outbox" }
 buzz-auth = { workspace = true }
 jsonwebtoken = { workspace = true }
 buzz-pubsub = { workspace = true }
@@ -71,7 +73,7 @@ base64 = "0.22"
 buzz-sdk = { workspace = true }
 buzz-workflow = { workspace = true, features = ["reqwest"] }
 buzz-media = { workspace = true }
-s3 = { version = "0.37", package = "rust-s3", default-features = false, features = ["tokio-rustls-tls", "fail-on-err", "tags"] }
+s3 = { version = "0.38", package = "rust-s3", default-features = false, features = ["tokio-rustls-tls", "fail-on-err", "tags"] }
 tempfile = "3"
 bytes = "1"
 http-body = "1"
@@ -89,12 +91,18 @@ metrics         = { workspace = true }
 metrics-exporter-prometheus = { workspace = true }
 metrics-util    = { workspace = true }
 pulldown-cmark = { version = "0.13.5", default-features = false, features = ["html"] }
+# The secret scan at the git door (api::git::scan); already in the graph.
+regex = "1"
 async-compression = { version = "0.4.42", features = ["tokio", "gzip"] }
 
 [features]
 dev = ["buzz-auth/dev"]
+# Conformance-only runtime breakpoint for closed single-pod verification runs.
+# Disabled in default and production builds so the normal relay binary is unchanged.
+nip-fi-conformance-breakpoint = []
 
 [dev-dependencies]
+buzz-db = { workspace = true, features = ["test-support"] }
 buzz-cli = { path = "../buzz-cli" }
 # Generate ephemeral P-256 signing fixtures; already in the runtime dependency graph.
 ring = "0.17"

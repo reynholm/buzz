@@ -5,9 +5,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::StreamExt;
-use nostr::JsonUtil;
-use tokio::sync::{broadcast, mpsc, oneshot, watch, Mutex};
+use tokio::sync::{broadcast, mpsc, oneshot, watch, Mutex, Notify};
 
+use crate::keepalive::Keepalive;
 use crate::topic::EventTopicKey;
 use crate::{ChannelEvent, LinkState};
 
@@ -31,14 +31,14 @@ pub(crate) enum SubscriptionCommand {
     Subscribe(EventTopicKey),
     /// Unsubscribe only if the desired refcount is still zero when processed.
     UnsubscribeIfIdle(EventTopicKey),
-    /// Subscribe if needed, then answer with the link epoch on which the
-    /// server has confirmed the subscription.
-    Confirm(EventTopicKey, oneshot::Sender<u64>),
+    /// For a retained topic, subscribe if needed and report its link epoch.
+    /// A released topic is answered with `None` without subscribing.
+    Confirm(EventTopicKey, oneshot::Sender<Option<u64>>),
 }
 
 /// Record a possible loss of messages: the epoch advances, so every reader
 /// that started on the old epoch can tell.
-fn mark_loss(link: &watch::Sender<LinkState>, up: bool) {
+pub(crate) fn mark_loss(link: &watch::Sender<LinkState>, up: bool) {
     link.send_modify(|state| {
         state.epoch += 1;
         state.up = up;
@@ -55,6 +55,7 @@ pub(crate) async fn run_subscriber(
     broadcast_tx: broadcast::Sender<ChannelEvent>,
     desired_topics: DesiredTopics,
     mut subscription_rx: mpsc::Receiver<SubscriptionCommand>,
+    subscription_changed: Arc<Notify>,
     link: watch::Sender<LinkState>,
 ) {
     let mut backoff_secs = BACKOFF_INITIAL_SECS;
@@ -65,7 +66,9 @@ pub(crate) async fn run_subscriber(
             &broadcast_tx,
             desired_topics.clone(),
             &mut subscription_rx,
+            &subscription_changed,
             &link,
+            Keepalive::DEFAULT,
         )
         .await;
         if link.borrow().up {
@@ -99,16 +102,16 @@ async fn connect_and_subscribe(
     broadcast_tx: &broadcast::Sender<ChannelEvent>,
     desired_topics: DesiredTopics,
     subscription_rx: &mut mpsc::Receiver<SubscriptionCommand>,
+    subscription_changed: &Notify,
     link: &watch::Sender<LinkState>,
+    keepalive: Keepalive,
 ) -> Result<(), redis::RedisError> {
-    let client = redis::Client::open(redis_url)?;
-    let conn = client.get_async_pubsub().await?;
-    let (mut sink, mut stream) = conn.split();
+    let (mut sink, mut stream) = keepalive.connect(redis_url).await?;
     let mut active_topics = HashSet::new();
 
     // Confirm the loss channel before advertising an up link or confirming
     // any event topic. A reader can never be live without loss coverage.
-    sink.subscribe(SYNC_LOSS_CHANNEL).await?;
+    keepalive.bounded(sink.subscribe(SYNC_LOSS_CHANNEL)).await?;
 
     let initial_topics: Vec<EventTopicKey> = {
         let desired = desired_topics.lock().await;
@@ -120,7 +123,7 @@ async fn connect_and_subscribe(
 
     for topic in initial_topics {
         let channel = topic.redis_channel();
-        sink.subscribe(&channel).await?;
+        keepalive.bounded(sink.subscribe(&channel)).await?;
         active_topics.insert(channel);
     }
 
@@ -130,29 +133,46 @@ async fn connect_and_subscribe(
     );
     mark_loss(link, true);
 
+    let heartbeat = keepalive.heartbeat(sink.clone());
+    tokio::pin!(heartbeat);
     loop {
         tokio::select! {
+            err = &mut heartbeat => return Err(err),
+            () = subscription_changed.notified() => {
+                // Retains signal this besides their best-effort queue hint.
+                // Re-read the source of truth so a hint lost to a full queue
+                // cannot leave the live connection missing a topic.
+                for topic in missing_desired_topics(&desired_topics, &active_topics).await {
+                    let channel = topic.redis_channel();
+                    keepalive.bounded(sink.subscribe(&channel)).await?;
+                    active_topics.insert(channel);
+                }
+            }
             Some(command) = subscription_rx.recv() => {
                 match command {
                     SubscriptionCommand::Subscribe(topic) => {
                         let channel = topic.redis_channel();
                         if active_topics.insert(channel.clone()) {
-                            sink.subscribe(&channel).await?;
+                            keepalive.bounded(sink.subscribe(&channel)).await?;
                         }
                     }
                     SubscriptionCommand::Confirm(topic, reply) => {
+                        if desired_refcount(&desired_topics, topic).await == 0 {
+                            let _ = reply.send(None);
+                            continue;
+                        }
                         let channel = topic.redis_channel();
                         if !active_topics.contains(&channel) {
-                            sink.subscribe(&channel).await?;
+                            keepalive.bounded(sink.subscribe(&channel)).await?;
                             active_topics.insert(channel);
                         }
-                        let _ = reply.send(link.borrow().epoch);
+                        let _ = reply.send(Some(link.borrow().epoch));
                     }
                     SubscriptionCommand::UnsubscribeIfIdle(topic) => {
                         if desired_refcount(&desired_topics, topic).await == 0 {
                             let channel = topic.redis_channel();
                             if active_topics.remove(&channel) {
-                                sink.unsubscribe(&channel).await?;
+                                keepalive.bounded(sink.unsubscribe(&channel)).await?;
                             }
                         }
                     }
@@ -187,18 +207,20 @@ async fn connect_and_subscribe(
                     }
                 };
 
-                let event = match nostr::Event::from_json(&payload) {
-                    Ok(e) => e,
-                    Err(e) => {
-                        tracing::warn!("Failed to deserialize event from pub/sub: {e}");
-                        mark_loss(link, true);
-                        continue;
-                    }
-                };
+                let (event, channel_id) =
+                    match crate::addressed::decode_payload(topic_key.topic, &payload) {
+                        Ok(decoded) => decoded,
+                        Err(e) => {
+                            tracing::warn!("Failed to deserialize event from pub/sub: {e}");
+                            mark_loss(link, true);
+                            continue;
+                        }
+                    };
 
                 let channel_event = ChannelEvent {
                     community_id: topic_key.community_id,
                     topic: topic_key.topic,
+                    channel_id,
                     event,
                 };
 
@@ -212,6 +234,21 @@ async fn connect_and_subscribe(
             }
         }
     }
+}
+
+/// Retained topics the live connection has not subscribed yet.
+pub(crate) async fn missing_desired_topics(
+    desired_topics: &DesiredTopics,
+    active_topics: &HashSet<String>,
+) -> Vec<EventTopicKey> {
+    desired_topics
+        .lock()
+        .await
+        .iter()
+        .filter_map(|(topic, count)| {
+            (*count > 0 && !active_topics.contains(&topic.redis_channel())).then_some(*topic)
+        })
+        .collect()
 }
 
 async fn desired_refcount(desired_topics: &DesiredTopics, topic: EventTopicKey) -> usize {
@@ -285,11 +322,13 @@ mod tests {
         let (commands, command_rx) = mpsc::channel(4);
         let link = watch::Sender::new(LinkState::default());
         let mut status = link.subscribe();
+        let desired = DesiredTopics::default();
         let task = tokio::spawn(run_subscriber(
             url,
             broadcast,
-            Arc::default(),
+            Arc::clone(&desired),
             command_rx,
+            Arc::default(),
             link,
         ));
         tokio::time::timeout(Duration::from_secs(2), status.changed())
@@ -301,13 +340,14 @@ mod tests {
             *subscriptions.lock().await,
             ["buzz:control:artifact-sync-loss"]
         );
+        desired.lock().await.insert(topic(1), 1);
         let (reply, confirmed) = oneshot::channel();
         commands
             .send(SubscriptionCommand::Confirm(topic(1), reply))
             .await
             .unwrap();
         let epoch = confirmed.await.unwrap();
-        assert_eq!(epoch, status.borrow().epoch);
+        assert_eq!(epoch, Some(status.borrow().epoch));
         for (channel, payload) in [
             (
                 "buzz:control:artifact-sync-loss".to_string(),
@@ -360,5 +400,155 @@ mod tests {
     async fn desired_refcount_reads_present_topic() {
         let desired = Arc::new(Mutex::new(HashMap::from([(topic(1), 3)])));
         assert_eq!(desired_refcount(&desired, topic(1)).await, 3);
+    }
+
+    mod keepalive {
+        use std::sync::atomic::Ordering;
+        use std::time::Duration;
+
+        use super::*;
+        use crate::keepalive::fake_redis::{FakeRedis, FAST};
+
+        const BOUND: Duration = Duration::from_secs(2);
+
+        #[tokio::test]
+        async fn stalled_loss_control_subscription_keeps_link_down() {
+            let fake = FakeRedis::start().await;
+            fake.hold_subscribe.store(true, Ordering::SeqCst);
+            let (tx, _rx) = broadcast::channel(8);
+            let (_cmd_tx, mut cmd_rx) = mpsc::channel(8);
+            let changed = Notify::new();
+            let (link, link_rx) = watch::channel(LinkState::default());
+            let error = tokio::time::timeout(
+                BOUND,
+                connect_and_subscribe(
+                    &fake.url,
+                    &tx,
+                    DesiredTopics::default(),
+                    &mut cmd_rx,
+                    &changed,
+                    &link,
+                    FAST,
+                ),
+            )
+            .await
+            .expect("stalled control-channel SUBSCRIBE must end the connection")
+            .unwrap_err();
+            assert_eq!(error.kind(), redis::ErrorKind::Io);
+            assert!(!link_rx.borrow().up, "an unconfirmed link must stay down");
+            assert!(!link_rx.has_changed().expect("link still owned"));
+            tokio::time::timeout(BOUND, fake.closed.notified())
+                .await
+                .expect("old socket must be closed");
+        }
+
+        #[tokio::test]
+        async fn stalled_dynamic_confirm_is_not_confirmed_and_drops_socket() {
+            let fake = FakeRedis::start().await;
+            let (tx, _rx) = broadcast::channel(8);
+            let desired = DesiredTopics::default();
+            let (cmd_tx, mut cmd_rx) = mpsc::channel(8);
+            let changed = Notify::new();
+            let (link, mut link_rx) = watch::channel(LinkState::default());
+            let sub = connect_and_subscribe(
+                &fake.url,
+                &tx,
+                Arc::clone(&desired),
+                &mut cmd_rx,
+                &changed,
+                &link,
+                FAST,
+            );
+            tokio::pin!(sub);
+
+            let link_ready = async {
+                assert!(link_rx.wait_for(|link| link.up).await.is_ok());
+            };
+            tokio::select! {
+                () = link_ready => {}
+                result = &mut sub => panic!("subscriber ended before setup: {result:?}"),
+                () = tokio::time::sleep(BOUND) => panic!("subscriber never completed setup"),
+            }
+            desired.lock().await.insert(topic(1), 1);
+            fake.hold_subscribe.store(true, Ordering::SeqCst);
+            let (reply_tx, reply_rx) = oneshot::channel();
+            cmd_tx
+                .send(SubscriptionCommand::Confirm(topic(1), reply_tx))
+                .await
+                .unwrap();
+
+            let err = tokio::time::timeout(BOUND, &mut sub)
+                .await
+                .expect("stalled SUBSCRIBE must end the connection")
+                .unwrap_err();
+            assert_eq!(err.kind(), redis::ErrorKind::Io);
+            assert!(
+                reply_rx.await.is_err(),
+                "a stalled subscribe must not confirm"
+            );
+            tokio::time::timeout(BOUND, fake.closed.notified())
+                .await
+                .expect("old socket must be closed");
+        }
+
+        #[tokio::test]
+        async fn confirmation_does_not_subscribe_after_the_last_release() {
+            let fake = FakeRedis::start().await;
+            let (tx, _rx) = broadcast::channel(8);
+            let desired = DesiredTopics::default();
+            let (cmd_tx, mut cmd_rx) = mpsc::channel(8);
+            let changed = Notify::new();
+            let (link, mut link_rx) = watch::channel(LinkState::default());
+            let subscriber =
+                connect_and_subscribe(&fake.url, &tx, desired, &mut cmd_rx, &changed, &link, FAST);
+            tokio::pin!(subscriber);
+            // The initial control topic must be live before stalling later subscriptions.
+            tokio::select! {
+                ready = link_rx.wait_for(|state| state.up) => assert!(ready.is_ok()),
+                result = &mut subscriber => panic!("subscriber ended during setup: {result:?}"),
+                () = tokio::time::sleep(BOUND) => panic!("subscriber never completed setup"),
+            }
+            fake.hold_subscribe.store(true, Ordering::SeqCst);
+            let (reply_tx, reply_rx) = oneshot::channel();
+            cmd_tx
+                .send(SubscriptionCommand::Confirm(topic(1), reply_tx))
+                .await
+                .unwrap();
+
+            tokio::select! {
+                answer = reply_rx => assert_eq!(answer, Ok(None)),
+                result = &mut subscriber => panic!("unretained confirmation closed the link: {result:?}"),
+                () = tokio::time::sleep(BOUND) => panic!("unretained confirmation did not answer"),
+            }
+        }
+
+        #[tokio::test]
+        async fn subscriber_drops_socket_when_pong_withheld() {
+            let fake = FakeRedis::start().await;
+            fake.hold_pong.store(true, Ordering::SeqCst);
+            let (tx, _rx) = broadcast::channel(8);
+            let (_cmd_tx, mut cmd_rx) = mpsc::channel(8);
+            let changed = Notify::new();
+            let (link, _link_rx) = watch::channel(LinkState::default());
+            let err = tokio::time::timeout(
+                BOUND,
+                connect_and_subscribe(
+                    &fake.url,
+                    &tx,
+                    DesiredTopics::default(),
+                    &mut cmd_rx,
+                    &changed,
+                    &link,
+                    FAST,
+                ),
+            )
+            .await
+            .expect("withheld PONG must end the connection")
+            .unwrap_err();
+            assert_eq!(err.kind(), redis::ErrorKind::Io);
+            tokio::time::timeout(BOUND, fake.closed.notified())
+                .await
+                .expect("old socket must be closed");
+        }
     }
 }

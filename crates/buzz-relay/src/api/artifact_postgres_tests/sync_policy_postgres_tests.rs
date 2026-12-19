@@ -79,3 +79,60 @@ async fn incremental_resets_for_first_artifact_during_channel_transition() {
         assert!(!next.to_string().contains(&f.home.to_string()));
     }
 }
+
+#[tokio::test]
+#[ignore = "requires Postgres"]
+async fn incremental_channel_setting_changes_remove_and_replay_only_the_affected_channel() {
+    let _guard = SERIAL.lock().await;
+    let mut f = fixture().await;
+    let artifact = f.revision(Uuid::new_v4(), "create", None);
+    accept(&f, &artifact).await;
+    let configured_writer = buzz_db::Db::connect_writer_pool(&buzz_db::DbConfig {
+        database_url: crate::test_support::database_url(),
+        artifact_incremental_channel_changes: true,
+        ..buzz_db::DbConfig::default()
+    })
+    .await
+    .unwrap();
+    Arc::make_mut(&mut f.state).db = buzz_db::Db::from_pool(configured_writer.clone());
+    let owner = f.owner.public_key().to_bytes();
+    let (status, first) = f
+        .request_as(
+            &f.peer,
+            "/query",
+            json!([{"artifact":"incremental","query":query()}]),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{first}");
+    assert_eq!(first["changes"][0]["event"]["id"], artifact.id.to_hex());
+
+    for unlisted in [true, false] {
+        buzz_db::channel::update_channel(
+            &configured_writer,
+            f.community,
+            f.home,
+            buzz_db::channel::ChannelUpdate {
+                unlisted: Some(unlisted),
+                ..Default::default()
+            },
+            &owner,
+        )
+        .await
+        .unwrap();
+
+        let (status, changes) = f.request_as(
+            &f.peer,
+            "/query",
+            json!([{"artifact":"incremental","query":query(),"checkpoint":first["checkpoint"]}]),
+        ).await;
+        assert_eq!(status, StatusCode::OK, "{changes}");
+        if unlisted {
+            assert_eq!(
+                changes["changes"],
+                json!([{"type":"removeChannel","channelId":f.home}])
+            );
+        } else {
+            assert_eq!(changes["changes"][0]["event"]["id"], artifact.id.to_hex());
+        }
+    }
+}

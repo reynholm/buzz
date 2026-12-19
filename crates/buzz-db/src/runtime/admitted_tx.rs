@@ -1,8 +1,9 @@
 //! Community-admitted write transactions.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use buzz_core::CommunityId;
+use chrono::{DateTime, Utc};
 use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
@@ -71,23 +72,48 @@ use crate::Result;
 #[must_use = "dropping an AdmittedTx rolls it back; call commit()"]
 pub struct AdmittedTx {
     tx: Transaction<'static, Postgres>,
-    community: CommunityId,
+    scope: super::WriteScope,
     /// Channels whose TTL deadline [`AdmittedTx::commit`] refreshes.
     ttl_refresh_channels: BTreeSet<Uuid>,
+    activity: BTreeMap<Uuid, crate::store::activity::Staged>,
+    arrivals: Vec<Arrival>,
+    pool: sqlx::PgPool,
 }
+
+/// Arrival time and thread for an event inserted on this transaction.
+#[derive(Clone, Copy)]
+pub(crate) struct Arrival {
+    pub(crate) event_id: [u8; 32],
+    pub(crate) received_at: DateTime<Utc>,
+    pub(crate) root: Option<[u8; 32]>,
+}
+
+const MAX_ARRIVALS: usize = 64;
 
 impl AdmittedTx {
     /// Take the shared community admission lock on `tx` and wrap it.
     pub(crate) async fn admit(
-        mut tx: Transaction<'static, Postgres>,
+        tx: Transaction<'static, Postgres>,
         store: &DeletionStore,
         community: CommunityId,
     ) -> Result<Self> {
+        Self::admit_scoped(tx, store, community.into()).await
+    }
+
+    pub(crate) async fn admit_scoped(
+        mut tx: Transaction<'static, Postgres>,
+        store: &DeletionStore,
+        scope: super::WriteScope,
+    ) -> Result<Self> {
+        let community = scope.community();
         store.guard_transaction(&mut tx, community).await?;
         Ok(Self {
             tx,
-            community,
+            scope,
             ttl_refresh_channels: BTreeSet::new(),
+            activity: BTreeMap::new(),
+            arrivals: Vec::new(),
+            pool: store.pool().clone(),
         })
     }
 
@@ -103,14 +129,22 @@ impl AdmittedTx {
             .await?;
         Ok(Self {
             tx,
-            community: lease.community_id,
+            scope: lease.community_id.into(),
             ttl_refresh_channels: BTreeSet::new(),
+            activity: BTreeMap::new(),
+            arrivals: Vec::new(),
+            pool: store.pool().clone(),
         })
     }
 
     /// The community this transaction was admitted for.
     pub fn community(&self) -> CommunityId {
-        self.community
+        self.scope.community()
+    }
+
+    /// The scope the event writer requested at admission.
+    pub fn scope(&self) -> super::WriteScope {
+        self.scope
     }
 
     /// The admitted connection, for statements inside this crate.
@@ -118,6 +152,13 @@ impl AdmittedTx {
     /// Crate-private on purpose: a public `&mut PgConnection` would let safe
     /// code `std::mem::swap` another connection in while keeping the proof of
     /// admission.
+    /// The PostgreSQL backend holding this transaction.
+    pub async fn backend_pid(&mut self) -> Result<i32> {
+        Ok(sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(self.conn())
+            .await?)
+    }
+
     pub(crate) fn conn(&mut self) -> &mut PgConnection {
         &mut self.tx
     }
@@ -131,21 +172,49 @@ impl AdmittedTx {
         }
     }
 
-    /// Commit the transaction. This is the only commit path for admitted
-    /// writes.
-    ///
-    /// Refreshes the TTL of every channel that received an event first, as
-    /// the last statement before COMMIT.
-    pub async fn commit(mut self) -> Result<()> {
-        if !self.ttl_refresh_channels.is_empty() {
+    pub(crate) fn channel_activity(
+        &mut self,
+        channel: Uuid,
+    ) -> &mut crate::store::activity::Staged {
+        self.activity.entry(channel).or_default()
+    }
+
+    pub(crate) fn record_arrival(&mut self, arrival: Arrival) {
+        if self.arrivals.len() < MAX_ARRIVALS {
+            self.arrivals.push(arrival);
+        }
+    }
+
+    pub(crate) fn arrival(&self, event_id: &[u8; 32]) -> Option<Arrival> {
+        self.arrivals
+            .iter()
+            .rev()
+            .find(|arrival| &arrival.event_id == event_id)
+            .copied()
+    }
+
+    /// Refresh TTLs before taking locks on schedule rows. Channel deletion
+    /// takes its channel lock before those rows, so the write uses the same order.
+    pub async fn flush_channel_ttl_refreshes(&mut self) -> Result<()> {
+        let channels = std::mem::take(&mut self.ttl_refresh_channels);
+        if !channels.is_empty() {
             crate::store::event_follow_up::refresh_channel_ttls(
                 &mut self.tx,
-                self.community,
-                &self.ttl_refresh_channels,
+                self.scope.community(),
+                &channels,
             )
             .await?;
         }
+        Ok(())
+    }
+
+    /// Refresh channel TTLs and commit an admitted write.
+    pub async fn commit(mut self) -> Result<()> {
+        self.flush_channel_ttl_refreshes().await?;
         self.tx.commit().await?;
+        if !self.activity.is_empty() {
+            crate::store::activity::submit(&self.pool, self.scope.community(), self.activity);
+        }
         Ok(())
     }
 
@@ -159,7 +228,7 @@ impl AdmittedTx {
 impl std::fmt::Debug for AdmittedTx {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("AdmittedTx")
-            .field("community", &self.community)
+            .field("community", &self.community())
             .finish_non_exhaustive()
     }
 }

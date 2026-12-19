@@ -16,11 +16,13 @@ import {
 import { Input } from "@/shared/ui/input";
 import { Spinner } from "@/shared/ui/spinner";
 
+export const DEFAULT_INVITE_TTL_SECS = 30 * 24 * 60 * 60;
+
 const TTL_OPTIONS: { label: string; value: number }[] = [
   { label: "1 day", value: 24 * 60 * 60 },
   { label: "3 days", value: 3 * 24 * 60 * 60 },
   { label: "7 days", value: 7 * 24 * 60 * 60 },
-  { label: "30 days", value: 30 * 24 * 60 * 60 },
+  { label: "30 days", value: DEFAULT_INVITE_TTL_SECS },
 ];
 
 const MAX_USE_OPTIONS: { label: string; value: number | null }[] = [
@@ -31,8 +33,6 @@ const MAX_USE_OPTIONS: { label: string; value: number | null }[] = [
   { label: "10 uses", value: 10 },
   { label: "25 uses", value: 25 },
 ];
-
-export const DEFAULT_INVITE_TTL_SECS = TTL_OPTIONS[1].value;
 
 type CopyStatus = "idle" | "copying" | "copied";
 type GenerationStatus = "idle" | "generating" | "failed";

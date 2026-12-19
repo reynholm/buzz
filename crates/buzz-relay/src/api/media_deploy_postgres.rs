@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 //! Real streamed upload and S3 completion after the HTTP admission fence.
 use super::*;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;

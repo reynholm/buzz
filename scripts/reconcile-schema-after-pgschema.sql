@@ -301,6 +301,18 @@ BEGIN
         FROM information_schema.columns
         WHERE table_schema = current_schema()
           AND table_name = 'relay_invites'
+          AND column_name = 'expires_at'
+          AND data_type = 'timestamp with time zone'
+          AND is_nullable = 'YES'
+          AND column_default IS NULL
+    ) THEN
+        RAISE EXCEPTION 'relay_invites.expires_at must be nullable without a default';
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1
+        FROM information_schema.columns
+        WHERE table_schema = current_schema()
+          AND table_name = 'relay_invites'
           AND column_name = 'legacy_admission'
           AND data_type = 'boolean'
           AND is_nullable = 'NO'
@@ -315,3 +327,14 @@ BEGIN
     END IF;
 END
 $$;
+
+INSERT INTO _operator_global_tables (table_name, reason)
+VALUES ('media_backfill_requests', 'Operator progress for the upload record import')
+ON CONFLICT DO NOTHING;
+
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM _operator_global_tables WHERE table_name = 'media_backfill_requests') THEN
+        RAISE EXCEPTION 'media_backfill_requests must be registered as an operator-global table';
+    END IF;
+END $$;

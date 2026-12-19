@@ -168,6 +168,7 @@ async fn post(
             scopes: buzz_auth::Scope::all_known(),
             channel_ids: None,
             conn_id: Uuid::new_v4(),
+            issuer: None,
         },
     )
     .await
@@ -177,6 +178,97 @@ mod cli_edit_postgres_tests;
 mod emoji_reference_postgres_tests;
 mod reference_budget_postgres_tests;
 mod reference_formats_postgres_tests;
+
+/// Waits until every background shadow evaluation `state` started has ended,
+/// so later storage-read counts cannot include their sidecar lookups.
+async fn settle_shadow(state: &AppState) {
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while state.media_shadow_permits.available_permits()
+            < super::media_access::SHADOW_EVALUATIONS
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("shadow evaluations must finish");
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres"]
+async fn shadow_read_evaluates_in_background_within_its_bound() {
+    // Storage accepts connections and never answers, so the sidecar lookup
+    // that starts every evaluation cannot finish.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    let (accepted, mut accepts) = tokio::sync::mpsc::unbounded_channel();
+    let stalled = tokio::spawn(async move {
+        let mut held = Vec::new();
+        while let Ok((socket, _)) = listener.accept().await {
+            held.push(socket);
+            let _ = accepted.send(());
+        }
+    });
+    let state = fixture(&endpoint, super::media_access::MediaReadMode::Shadow).await;
+    let host = format!("shadow-media-{}.example", Uuid::new_v4());
+    state.db.ensure_configured_community(&host).await.unwrap();
+    let tenant = crate::tenant::bind_community(&state.db, &host)
+        .await
+        .unwrap();
+    let (hash, reader) = ("9".repeat(64), Keys::generate().public_key());
+    let read = || {
+        super::media_access::enforce_read(
+            &state,
+            &tenant,
+            &hash,
+            reader.as_bytes(),
+            buzz_media::auth::BlossomStrictness::Permissive,
+        )
+    };
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_secs(1), read())
+            .await
+            .expect("shadow read must not wait for its evaluation")
+            .is_ok(),
+        "shadow never refuses a read"
+    );
+    tokio::time::timeout(std::time::Duration::from_secs(5), accepts.recv())
+        .await
+        .expect("shadow evaluation must still run")
+        .unwrap();
+
+    // The stalled evaluation holds one permit; take the rest. The next read
+    // is served without an evaluation and counted as skipped.
+    let _rest = state
+        .media_shadow_permits
+        .try_acquire_many(state.media_shadow_permits.available_permits() as u32)
+        .unwrap();
+    let recorder = metrics_util::debugging::DebuggingRecorder::new();
+    let snapshotter = recorder.snapshotter();
+    let skipped = metrics::with_local_recorder(&recorder, || {
+        futures::FutureExt::now_or_never(read()).expect("a skipped read must not wait")
+    });
+    assert!(skipped.is_ok(), "shadow never refuses a read");
+    let counted = snapshotter
+        .snapshot()
+        .into_vec()
+        .into_iter()
+        .find_map(|(key, _, _, value)| {
+            let labels: Vec<_> = key.key().labels().map(|l| (l.key(), l.value())).collect();
+            (key.key().name() == "buzz_media_read_access_total"
+                && labels == [("mode", "shadow"), ("reason", "skipped")])
+            .then_some(value)
+        });
+    assert!(matches!(
+        counted,
+        Some(metrics_util::debugging::DebugValue::Counter(1))
+    ));
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    assert!(
+        accepts.try_recv().is_err(),
+        "a skipped read is not evaluated"
+    );
+    stalled.abort();
+}
 
 #[tokio::test]
 #[ignore = "requires Postgres"]
@@ -369,19 +461,25 @@ async fn private_media_revocation_http_journey() {
             "32 concurrent authorized reads"
         );
     }
-    // Real thumbnail keys ensure alias positives cannot pass vacuously.
-    for variant in ["jpg", "webp"] {
+    // Stored variants must pass the same authorization as the original.
+    let variants = [
+        "thumb.jpg",
+        "thumb.webp",
+        "emoji.webp",
+        "medium.webp",
+        "large.webp",
+    ];
+    for variant in variants {
         bucket.objects.lock().await.insert(
-            format!("{}/{hash}.thumb.{variant}", state.config.media.s3_bucket),
-            Bytes::from_static(b"thumb bytes"),
+            format!("{}/{hash}.{variant}", state.config.media.s3_bucket),
+            Bytes::from_static(b"stored variant bytes"),
         );
     }
-    for path in [
-        hash.clone(),
-        format!("{hash}.{ext}"),
-        format!("{hash}.thumb.jpg"),
-        format!("{hash}.thumb.webp"),
-    ] {
+    let paths: Vec<_> = [hash.clone(), format!("{hash}.{ext}")]
+        .into_iter()
+        .chain(variants.map(|variant| format!("{hash}.{variant}")))
+        .collect();
+    for path in &paths {
         for (method, range, expected) in [
             ("GET", None, StatusCode::OK),
             ("HEAD", None, StatusCode::OK),
@@ -389,7 +487,7 @@ async fn private_media_revocation_http_journey() {
         ] {
             assert_eq!(
                 router(state.clone())
-                    .oneshot(get(&member, &host, &hash, &path, method, range))
+                    .oneshot(get(&member, &host, &hash, path, method, range))
                     .await
                     .unwrap()
                     .status(),
@@ -408,12 +506,7 @@ async fn private_media_revocation_http_journey() {
         )
         .await
         .unwrap();
-    for path in [
-        hash.clone(),
-        format!("{hash}.{ext}"),
-        format!("{hash}.thumb.jpg"),
-        format!("{hash}.thumb.webp"),
-    ] {
+    for path in &paths {
         for (method, range) in [
             ("GET", None),
             ("HEAD", None),
@@ -422,7 +515,7 @@ async fn private_media_revocation_http_journey() {
         ] {
             let before = bucket.reads.load(Ordering::SeqCst);
             let response = router(state.clone())
-                .oneshot(get(&member, &host, &hash, &path, method, range))
+                .oneshot(get(&member, &host, &hash, path, method, range))
                 .await
                 .unwrap();
             assert_eq!(
@@ -470,7 +563,7 @@ async fn private_media_revocation_http_journey() {
     ] {
         let rollout = fixture(&endpoint, mode).await;
         assert_eq!(
-            router(rollout)
+            router(rollout.clone())
                 .oneshot(get(&member, &host, &hash, &hash, "GET", None))
                 .await
                 .unwrap()
@@ -478,6 +571,7 @@ async fn private_media_revocation_http_journey() {
             StatusCode::OK,
             "rollout mode {mode:?}"
         );
+        settle_shadow(&rollout).await;
     }
     let open = state
         .db
@@ -711,6 +805,7 @@ async fn private_media_revocation_http_journey() {
             &open.to_string(),
             &text,
             &text,
+            true,
             &member.public_key().to_hex(),
             None,
         )
@@ -817,6 +912,7 @@ async fn private_media_revocation_http_journey() {
             .is_ok(),
             "shadow must not refuse a sidecar lookup error"
         );
+        settle_shadow(&shadow).await;
         assert!(super::media_access::enforce_read(
             &state,
             &tenant,

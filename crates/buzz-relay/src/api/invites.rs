@@ -1,9 +1,16 @@
 //! Relay invite HTTP API — mint and claim stateless invite codes.
 //!
-//! Routes (both NIP-98 signed, outside the Nostr event data plane):
+//! Routes (all NIP-98 signed, outside the Nostr event data plane):
 //!
 //! - `POST /api/invites` — mint an invite code. Caller must hold the `owner`
 //!   or `admin` role in the tenant community (mirrors the kind:9030 authz).
+//!   On relays that require membership, an invite that never expires also
+//!   needs `confirm_never_expires`.
+//! - `GET /api/invites` — list the community's v2 invites, newest first.
+//!   Owner/admin only. Never returns a code or its hash.
+//! - `POST /api/invites/revoke` — revoke one v2 invite by `id` or by `code`.
+//!   Owners and admins can revoke any invite; a member can revoke one they
+//!   created. Idempotent; existing members stay. Never echoes the code.
 //! - `POST /api/invites/claim` — claim an invite code. Deliberately **exempt
 //!   from the relay-membership gate**: the whole point is that the caller is
 //!   not a member yet. NIP-98 proves control of the joining pubkey; the HMAC
@@ -36,10 +43,13 @@ use buzz_core::invite::{
 
 use crate::invite_token;
 use crate::state::AppState;
+use buzz_db::relay_invite::InviteExpiry;
 
 use super::{api_error, bridge, internal_error};
 mod claim_auth;
+mod manage;
 use claim_auth::{authenticate, map_claim_error};
+pub use manage::{list_invites, revoke_invite};
 
 /// Fixed-window size for the per-pubkey claim rate limiter.
 pub(crate) const CLAIM_RATE_WINDOW: Duration = Duration::from_secs(60);
@@ -51,12 +61,17 @@ const CLAIM_RATE_LIMIT: u32 = 10;
 /// bound is required in addition to expiry.
 pub(crate) const CLAIM_RATE_CACHE_CAPACITY: u64 = 10_000;
 
+/// Refusal for an invite that never expires on a relay that requires membership.
+/// Buzz matches this exact text to offer the confirmation, so keep it stable.
+pub(crate) const NEVER_EXPIRES_REFUSAL: &str =
+    "invites that never expire are not allowed on relays that require membership";
+
 /// Body for `POST /api/invites`.
 #[derive(Debug, Default, Deserialize)]
 pub struct MintInviteRequest {
     /// Requested lifetime in seconds. Must be between
     /// [`MIN_INVITE_TTL_SECS`] and
-    /// [`invite_token::MAX_INVITE_TTL_SECS`]; defaults to 72 h.
+    /// [`invite_token::MAX_INVITE_TTL_SECS`]; defaults to 30 days.
     #[serde(default)]
     pub ttl_secs: Option<u64>,
     /// Maximum number of uses before the invite is exhausted. `None` (omitted
@@ -64,20 +79,47 @@ pub struct MintInviteRequest {
     /// must be an integer from 1 through [`MAX_INVITE_USES`].
     #[serde(default)]
     pub max_uses: Option<i32>,
+    /// `true` mints an invite that never expires; it stays claimable until
+    /// revoked or exhausted. Cannot be combined with `ttl_secs`. On relays
+    /// that require membership it is refused with 403 unless
+    /// `confirm_never_expires` is also set.
+    #[serde(default)]
+    pub never_expires: bool,
+    /// Confirms an invite that never expires on a relay that requires
+    /// membership. Only valid with `never_expires`.
+    #[serde(default)]
+    pub confirm_never_expires: bool,
 }
 
 pub(crate) fn validate_mint_request(
     request: &MintInviteRequest,
-) -> Result<(u64, Option<i32>), (StatusCode, Json<Value>)> {
-    let ttl = request.ttl_secs.unwrap_or(DEFAULT_INVITE_TTL_SECS);
-    if !(MIN_INVITE_TTL_SECS..=MAX_INVITE_TTL_SECS).contains(&ttl) {
-        return Err(api_error(
-            StatusCode::BAD_REQUEST,
-            &format!(
-                "ttl_secs must be between {} and {MAX_INVITE_TTL_SECS}",
-                MIN_INVITE_TTL_SECS
-            ),
-        ));
+) -> Result<(InviteExpiry, Option<i32>), (StatusCode, Json<Value>)> {
+    let expiry = match (request.never_expires, request.ttl_secs) {
+        (true, Some(_)) => {
+            return Err(api_error(
+                StatusCode::BAD_REQUEST,
+                "never_expires cannot be combined with ttl_secs",
+            ))
+        }
+        (true, None) => InviteExpiry::Never,
+        (false, _) if request.confirm_never_expires => {
+            return Err(api_error(
+                StatusCode::BAD_REQUEST,
+                "confirm_never_expires requires never_expires",
+            ))
+        }
+        (false, ttl) => InviteExpiry::After(ttl.unwrap_or(DEFAULT_INVITE_TTL_SECS)),
+    };
+    if let InviteExpiry::After(ttl) = expiry {
+        if !(MIN_INVITE_TTL_SECS..=MAX_INVITE_TTL_SECS).contains(&ttl) {
+            return Err(api_error(
+                StatusCode::BAD_REQUEST,
+                &format!(
+                    "ttl_secs must be between {} and {MAX_INVITE_TTL_SECS}",
+                    MIN_INVITE_TTL_SECS
+                ),
+            ));
+        }
     }
 
     if let Some(max_uses) = request.max_uses {
@@ -89,7 +131,7 @@ pub(crate) fn validate_mint_request(
         }
     }
 
-    Ok((ttl, request.max_uses))
+    Ok((expiry, request.max_uses))
 }
 
 /// Body for `POST /api/invites/claim`.
@@ -252,7 +294,8 @@ pub(crate) fn map_mint_error(error: buzz_db::DbError) -> (StatusCode, Json<Value
 /// Mint an invite code — `POST /api/invites`, NIP-98 signed by an owner/admin.
 ///
 /// Returns the code, its expiry, and a shareable landing-page URL on the
-/// tenant host.
+/// tenant host. On relays that require membership, a request for an invite
+/// that never expires gets 403 unless it sets `confirm_never_expires`.
 pub async fn mint_invite(
     State(state): State<Arc<AppState>>,
     slot: AccessSlot,
@@ -264,7 +307,6 @@ pub async fn mint_invite(
     mint_invite_checked(state, slot, headers, body).await
 }
 
-#[allow(clippy::result_large_err)] // Response is the natural error type for axum handlers
 async fn mint_invite_checked(
     state: Arc<AppState>,
     slot: AccessSlot,
@@ -273,70 +315,17 @@ async fn mint_invite_checked(
 ) -> axum::response::Response {
     use axum::response::IntoResponse as _;
 
-    let Some(tenant) = crate::nip_fi_shadow::bind_tenant(&state, &headers).await else {
-        return api_error(
-            StatusCode::NOT_FOUND,
-            "relay: no community is configured for this host",
-        )
-        .into_response();
-    };
-
-    let url = bridge::nip98_expected_url(&state.config.relay_url, &tenant, "/api/invites");
-
-    // NIP-FI admission: NIP-98 extraction runs inside the closure, followed by
-    // assertion verify → pair → deny-map in fixed order. The proven pubkey is
-    // only available through the returned NipFiAdmission. [FI-TRACE-AUTHORITY-UNIFORM]
-    let admission = match admit_nip_fi_http_on_state(
-        &state,
-        &headers,
-        &slot,
-        bridge::make_nip98_closure_for_admission(
-            slot.clone(),
-            headers.clone(),
-            "POST",
-            url,
-            Some(body.to_vec()),
-            true, // invites always require NIP-98; no X-Pubkey dev fallback
-            true, // POST bodies must be covered by a payload tag
-        ),
-    )
-    .await
-    {
-        Ok(a) => a,
-        Err(resp) => return resp,
-    };
-    let mut caller = bridge::ProvenCaller::new(admission, &slot, &tenant);
-    let pubkey = caller.pubkey;
-
-    // Replay detection runs after NIP-98+assertion admission (both proofs verified).
-    if let Err(e) = caller.replay(&state, &tenant).await {
-        return e.into_response();
-    }
-
-    // Membership and community ban, same step as the other NIP-98 routes.
-    let membership = super::relay_members::enforce_relay_membership(
-        &state,
-        &tenant,
-        pubkey.as_bytes(),
-        super::relay_members::extract_auth_tag_header(&headers),
-        caller.signed_at,
-        caller.token_owner,
-    )
-    .await;
-    // The shared gate records the verified owner; a different stored owner
-    // keeps this route's own refusal code.
-    if let Err(e) = caller.check(
-        membership,
-        super::relay_members::MembershipRefusal::auth_result,
-    ) {
-        if let super::relay_members::MembershipRefusal::Api(AuthReason::OwnerMismatch, _) = e {
-            return api_error(StatusCode::FORBIDDEN, "invite_owner_mismatch").into_response();
-        }
-        return e.into_response();
-    }
+    let gate = InviteGate::Admin("only relay owners and admins can create invites");
+    let (tenant, pubkey) =
+        match admit_invite_caller(&state, &slot, &headers, "POST", "/api/invites", &body, gate)
+            .await
+        {
+            Ok(admitted) => admitted,
+            Err(response) => return response,
+        };
 
     // The request's access line carries the minted invite.
-    match mint_invite_inner(&state, &mut caller, body, tenant, pubkey).await {
+    match mint_invite_inner(&state, body, tenant, pubkey).await {
         Ok((json, minted)) => {
             slot.detail(minted);
             json.into_response()
@@ -345,42 +334,131 @@ async fn mint_invite_checked(
     }
 }
 
+/// The last HTTP admission step of an invite-management route.
+#[derive(Clone, Copy)]
+pub(crate) enum InviteGate {
+    /// Owner or admin; the message is the route's refusal.
+    Admin(&'static str),
+    /// Any member. The database transaction makes the final role decision.
+    Member,
+}
+
+/// Admission shared by the invite-management routes, in order: tenant bind,
+/// NIP-98 through NIP-FI admission for `method` and `path_and_query`, the
+/// shared API rate limit, replay, relay membership and ban, the NIP-OA owner
+/// link, then `gate`. Claim has its own limiter and does not come here.
+#[allow(clippy::result_large_err)] // Response is the natural error type for axum handlers
+pub(crate) async fn admit_invite_caller(
+    state: &Arc<AppState>,
+    slot: &AccessSlot,
+    headers: &HeaderMap,
+    method: &'static str,
+    path_and_query: &str,
+    body: &axum::body::Bytes,
+    gate: InviteGate,
+) -> Result<(buzz_core::TenantContext, nostr::PublicKey), axum::response::Response> {
+    use axum::response::IntoResponse as _;
+
+    let Some(tenant) = crate::nip_fi_shadow::bind_tenant(state, headers).await else {
+        return Err(api_error(
+            StatusCode::NOT_FOUND,
+            "relay: no community is configured for this host",
+        )
+        .into_response());
+    };
+
+    let url = bridge::nip98_expected_url(&state.config.relay_url, &tenant, path_and_query);
+    let has_body = method != "GET";
+
+    // NIP-FI admission: NIP-98 extraction runs inside the closure, followed by
+    // assertion verify → pair → deny-map in fixed order. The proven pubkey is
+    // only available through the returned NipFiAdmission. [FI-TRACE-AUTHORITY-UNIFORM]
+    let admission = admit_nip_fi_http_on_state(
+        state,
+        headers,
+        slot,
+        bridge::make_nip98_closure_for_admission(
+            slot.clone(),
+            headers.clone(),
+            method,
+            url,
+            has_body.then(|| body.to_vec()),
+            true,     // invites always require NIP-98; no X-Pubkey dev fallback
+            has_body, // POST bodies must be covered by a payload tag
+        ),
+    )
+    .await?;
+    let mut caller = bridge::ProvenCaller::new(admission, slot, &tenant);
+    let pubkey = caller.pubkey;
+
+    // The shared per-pubkey API limit, then replay detection, after
+    // NIP-98+assertion admission (both proofs verified).
+    caller
+        .rate_limit_and_replay(state, &tenant)
+        .await
+        .map_err(|e| e.into_response())?;
+
+    // Membership and community ban, same step as the other NIP-98 routes.
+    let membership = super::relay_members::enforce_relay_membership(
+        state,
+        &tenant,
+        pubkey.as_bytes(),
+        super::relay_members::extract_auth_tag_header(headers),
+        caller.signed_at,
+        caller.token_owner,
+    )
+    .await;
+    let membership = match gate {
+        InviteGate::Admin(_) => caller.check(
+            membership,
+            super::relay_members::MembershipRefusal::auth_result,
+        ),
+        InviteGate::Member => caller.admit_member(membership),
+    };
+    // The shared gate records the verified owner; a different stored owner
+    // keeps this route's own refusal code.
+    if let Err(e) = membership {
+        if let super::relay_members::MembershipRefusal::Api(AuthReason::OwnerMismatch, _) = e {
+            return Err(api_error(StatusCode::FORBIDDEN, "invite_owner_mismatch").into_response());
+        }
+        return Err(e.into_response());
+    }
+
+    if let InviteGate::Admin(refusal) = gate {
+        // Authz mirrors kind:9030 (add member): owner or admin only.
+        let member = caller
+            .check(
+                state
+                    .db
+                    .get_relay_member(tenant.community(), &pubkey.to_hex())
+                    .await,
+                |_| AuthResult::Denied(AuthReason::AuthorizationUnavailable),
+            )
+            .map_err(|e| internal_error(&format!("invite role lookup: {e}")).into_response())?;
+        // The role gate is the route's last admission step.
+        let role = member.map(|m| m.role).unwrap_or_default();
+        caller
+            .admit(
+                if role == "owner" || role == "admin" {
+                    Ok(())
+                } else {
+                    Err(())
+                },
+                |()| AuthResult::Denied(AuthReason::NotRelayAdmin),
+            )
+            .map_err(|()| api_error(StatusCode::FORBIDDEN, refusal).into_response())?;
+    }
+
+    Ok((tenant, pubkey))
+}
+
 async fn mint_invite_inner(
     state: &AppState,
-    caller: &mut bridge::ProvenCaller,
     body: axum::body::Bytes,
     tenant: buzz_core::TenantContext,
     pubkey: nostr::PublicKey,
 ) -> Result<(Json<Value>, crate::access::Detail), (StatusCode, Json<Value>)> {
-    // Authz mirrors kind:9030 (add member): owner or admin only.
     let sender_hex = pubkey.to_hex();
-    let member = caller
-        .check(
-            state
-                .db
-                .get_relay_member(tenant.community(), &sender_hex)
-                .await,
-            |_| AuthResult::Denied(AuthReason::AuthorizationUnavailable),
-        )
-        .map_err(|e| internal_error(&format!("invite mint role lookup: {e}")))?;
-    // The role gate is the route's last admission step.
-    let role = member.map(|m| m.role).unwrap_or_default();
-    caller
-        .admit(
-            if role == "owner" || role == "admin" {
-                Ok(())
-            } else {
-                Err(())
-            },
-            |()| AuthResult::Denied(AuthReason::NotRelayAdmin),
-        )
-        .map_err(|()| {
-            api_error(
-                StatusCode::FORBIDDEN,
-                "only relay owners and admins can create invites",
-            )
-        })?;
-
     let request: MintInviteRequest = if body.is_empty() {
         MintInviteRequest::default()
     } else {
@@ -392,18 +470,24 @@ async fn mint_invite_inner(
         })?
     };
 
-    let (ttl, max_uses) = validate_mint_request(&request)?;
+    let (expiry, max_uses) = validate_mint_request(&request)?;
+    if matches!(expiry, InviteExpiry::Never)
+        && state.config.require_relay_membership
+        && !request.confirm_never_expires
+    {
+        return Err(api_error(StatusCode::FORBIDDEN, NEVER_EXPIRES_REFUSAL));
+    }
 
     // Mint a v2 opaque, database-backed invite.
     let invite = state
         .db
-        .mint_relay_invite_as_admin(tenant.community(), &sender_hex, ttl, max_uses)
+        .mint_relay_invite_as_admin(tenant.community(), &sender_hex, expiry, max_uses)
         .await
         .map_err(map_mint_error)?;
 
     let minted = crate::access::Detail {
         invite_id: Some(invite.invite_id),
-        expires_at: Some(invite.expires_at.timestamp()),
+        expires_at: invite.expires_at.map(|at| at.timestamp()),
         max_uses: invite.max_uses,
         ..Default::default()
     };
@@ -414,8 +498,8 @@ async fn mint_invite_inner(
     ))
 }
 
-/// The mint response contract shared by every mint route: the code, its
-/// expiry in Unix seconds, its use limits, and the landing-page URL on `host`.
+/// The mint response contract shared by every mint route: the invite id, the
+/// code, its expiry in Unix seconds (`null` for a link that never expires), its use limits, and the landing-page URL on `host`.
 pub(crate) fn minted_invite_json(
     state: &AppState,
     host: &str,
@@ -429,8 +513,9 @@ pub(crate) fn minted_invite_json(
         "http"
     };
     serde_json::json!({
+        "invite_id": invite.invite_id,
         "code": invite.code,
-        "expires_at": invite.expires_at.timestamp() as u64,
+        "expires_at": invite.expires_at.map(|at| at.timestamp()),
         "max_uses": invite.max_uses,
         "uses_remaining": invite.uses_remaining,
         "url": format!("{scheme}://{host}/invite/{}", invite.code),
@@ -692,6 +777,7 @@ fn claim_key_rate_limited(
 
 #[cfg(test)]
 mod postgres_tests {
+    mod manage_tests;
     mod owner_admission_tests;
     mod recovery_postgres_tests;
     mod restriction_tests;
@@ -859,6 +945,13 @@ mod postgres_tests {
             media_storage,
         );
         state.nip98_replay = Arc::new(AlwaysFreshReplayGuard);
+        // Real Redis for the shared API rate limit, which fails closed.
+        let limiter = buzz_pubsub::redis_connection(
+            &std::env::var("REDIS_URL").unwrap_or("redis://127.0.0.1:6379".into()),
+        )
+        .ok()?;
+        state.admission_rate_limiter =
+            Arc::new(buzz_pubsub::rate_limiter::RedisRateLimiter::new(limiter));
         Some(Arc::new(state))
     }
 
@@ -943,26 +1036,41 @@ mod postgres_tests {
 
     #[test]
     fn mint_request_validation_enforces_bounds_without_a_database() {
-        use super::validate_mint_request;
+        use super::{validate_mint_request, InviteExpiry};
 
         for (request, expected) in [
             (
                 super::MintInviteRequest::default(),
-                (crate::invite_token::DEFAULT_INVITE_TTL_SECS, None),
+                (
+                    InviteExpiry::After(crate::invite_token::DEFAULT_INVITE_TTL_SECS),
+                    None,
+                ),
             ),
             (
                 super::MintInviteRequest {
                     ttl_secs: Some(MIN_INVITE_TTL_SECS),
                     max_uses: Some(1),
+                    ..Default::default()
                 },
-                (MIN_INVITE_TTL_SECS, Some(1)),
+                (InviteExpiry::After(MIN_INVITE_TTL_SECS), Some(1)),
             ),
             (
                 super::MintInviteRequest {
                     ttl_secs: Some(MAX_INVITE_TTL_SECS),
                     max_uses: Some(MAX_INVITE_USES),
+                    ..Default::default()
                 },
-                (MAX_INVITE_TTL_SECS, Some(MAX_INVITE_USES)),
+                (
+                    InviteExpiry::After(MAX_INVITE_TTL_SECS),
+                    Some(MAX_INVITE_USES),
+                ),
+            ),
+            (
+                super::MintInviteRequest {
+                    never_expires: true,
+                    ..Default::default()
+                },
+                (InviteExpiry::Never, None),
             ),
         ] {
             assert_eq!(
@@ -973,24 +1081,39 @@ mod postgres_tests {
 
         for request in [
             super::MintInviteRequest {
+                ttl_secs: Some(3600),
+                max_uses: None,
+                never_expires: true,
+                ..Default::default()
+            },
+            super::MintInviteRequest {
+                confirm_never_expires: true,
+                ..Default::default()
+            },
+            super::MintInviteRequest {
                 ttl_secs: None,
                 max_uses: Some(0),
+                ..Default::default()
             },
             super::MintInviteRequest {
                 ttl_secs: None,
                 max_uses: Some(-1),
+                ..Default::default()
             },
             super::MintInviteRequest {
                 ttl_secs: None,
                 max_uses: Some(MAX_INVITE_USES + 1),
+                ..Default::default()
             },
             super::MintInviteRequest {
                 ttl_secs: Some(MIN_INVITE_TTL_SECS - 1),
                 max_uses: None,
+                ..Default::default()
             },
             super::MintInviteRequest {
                 ttl_secs: Some(MAX_INVITE_TTL_SECS + 1),
                 max_uses: None,
+                ..Default::default()
             },
         ] {
             assert_eq!(
@@ -1012,7 +1135,7 @@ mod postgres_tests {
             .expect("requires reachable Postgres and relay test state");
         let community = state
             .db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
             .await
             .expect("lookup")
             .expect("community exists");
@@ -1035,6 +1158,9 @@ mod postgres_tests {
             serde_json::json!({ "max_uses": MAX_INVITE_USES + 1 }),
             serde_json::json!({ "ttl_secs": MIN_INVITE_TTL_SECS - 1 }),
             serde_json::json!({ "ttl_secs": MAX_INVITE_TTL_SECS + 1 }),
+            serde_json::json!({ "never_expires": true, "ttl_secs": 3600 }),
+            serde_json::json!({ "confirm_never_expires": true }),
+            serde_json::json!({ "ttl_secs": 3600, "confirm_never_expires": true }),
         ] {
             let response = post_json(
                 state.clone(),
@@ -1064,6 +1190,69 @@ mod postgres_tests {
             )
             .await;
             assert_eq!(response.status(), StatusCode::OK, "{body}");
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "requires Postgres"]
+    async fn mint_never_expires_needs_confirmation_when_membership_is_required() {
+        let host = format!("invites-never-{}.example", Uuid::new_v4().simple());
+        let owner = Keys::generate();
+        let state = invite_test_state(&host)
+            .await
+            .expect("requires reachable Postgres and relay test state");
+        let community = state
+            .db
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
+            .await
+            .expect("lookup")
+            .expect("community exists");
+        let _ = state
+            .db
+            .add_relay_member(
+                community.id,
+                &owner.public_key().to_hex(),
+                "owner",
+                None,
+                &nostr::Keys::generate(),
+            )
+            .await
+            .expect("seed owner");
+        let mut open = (*state).clone();
+        let mut config = (*open.config).clone();
+        config.require_relay_membership = false;
+        open.config = Arc::new(config);
+        let open = Arc::new(open);
+
+        let never = serde_json::json!({ "never_expires": true });
+        let confirmed = serde_json::json!({ "never_expires": true, "confirm_never_expires": true });
+        for (state, body, expected) in [
+            (&state, &never, StatusCode::FORBIDDEN),
+            (&state, &confirmed, StatusCode::OK),
+            (&open, &never, StatusCode::OK),
+            (&open, &confirmed, StatusCode::OK),
+        ] {
+            let response = post_json(
+                state.clone(),
+                &host,
+                "/api/invites",
+                &owner,
+                body.to_string(),
+            )
+            .await;
+            assert_eq!(response.status(), expected, "{body}");
+            let bytes = to_bytes(response.into_body(), 1024 * 1024)
+                .await
+                .expect("body");
+            let json: Value = serde_json::from_slice(&bytes).expect("json");
+            if expected == StatusCode::FORBIDDEN {
+                assert_eq!(
+                    json["error"],
+                    "invites that never expire are not allowed on relays that require membership"
+                );
+            } else {
+                assert_eq!(json["expires_at"], Value::Null, "{json}");
+            }
         }
     }
 
@@ -1130,7 +1319,7 @@ mod postgres_tests {
             .expect("requires reachable Postgres and relay test state");
         let community = state
             .db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
             .await
             .expect("lookup")
             .expect("community exists");
@@ -1391,7 +1580,7 @@ mod postgres_tests {
             .expect("requires reachable Postgres and relay test state");
         let community = state
             .db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
             .await
             .expect("lookup")
             .expect("community exists")
@@ -1579,7 +1768,7 @@ mod postgres_tests {
             .expect("requires reachable Postgres and relay test state");
         let community = state
             .db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
             .await
             .expect("lookup")
             .expect("community exists")
@@ -1687,7 +1876,7 @@ mod postgres_tests {
             .expect("requires reachable Postgres and relay test state");
         let community = state
             .db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
             .await
             .expect("lookup")
             .expect("community exists")
@@ -1785,7 +1974,7 @@ mod postgres_tests {
         let state = invite_test_state(&host).await.expect("local Postgres");
         let community = state
             .db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
             .await
             .expect("lookup")
             .expect("community exists");
@@ -1854,7 +2043,7 @@ mod postgres_tests {
         let state = invite_test_state(&host).await.expect("local Postgres");
         let community = state
             .db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
             .await
             .expect("lookup")
             .expect("community exists")
@@ -1917,7 +2106,7 @@ mod postgres_tests {
         };
         let community = state
             .db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
             .await
             .expect("lookup")
             .expect("community exists");
@@ -2006,7 +2195,7 @@ mod postgres_tests {
 
         let community = state
             .db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
             .await
             .expect("lookup")
             .expect("community exists");
@@ -2210,7 +2399,7 @@ mod postgres_tests {
         };
         let community = state
             .db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
             .await
             .expect("lookup")
             .expect("community exists");
@@ -2255,7 +2444,7 @@ mod postgres_tests {
 
         let community = state
             .db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
             .await
             .expect("lookup")
             .expect("community exists");
@@ -2284,7 +2473,7 @@ mod postgres_tests {
             .expect("second community");
         let community_a = state
             .db
-            .lookup_community_by_host(&host_a)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host_a)
             .await
             .expect("lookup")
             .expect("community a");
@@ -2367,7 +2556,7 @@ mod postgres_tests {
             .expect("requires reachable Postgres and relay test state");
         let community = state
             .db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
             .await
             .expect("lookup")
             .expect("community exists");
@@ -2446,7 +2635,7 @@ mod postgres_tests {
 
         let community = state
             .db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
             .await
             .expect("lookup")
             .expect("community exists");
@@ -2876,7 +3065,7 @@ mod postgres_tests {
     async fn seed_nip_fi_owner(state: &AppState, host: &str, owner: &Keys) {
         let community = state
             .db
-            .lookup_community_by_host(host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, host)
             .await
             .expect("lookup")
             .expect("community exists");

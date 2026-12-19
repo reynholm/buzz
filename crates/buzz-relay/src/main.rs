@@ -1,10 +1,13 @@
+// Test code may use the production bans in clippy.toml.
+#![cfg_attr(test, allow(clippy::disallowed_methods, clippy::disallowed_macros))]
+
 use std::sync::Arc;
 
 use tracing::{error, info, warn};
 use tracing_subscriber::{fmt, prelude::*};
 
 fn log_filter<S>(rust_log: Option<&str>) -> telemetry::DirectiveFilter<S> {
-    telemetry::directive_filter(rust_log.unwrap_or("buzz_relay=info"))
+    telemetry::directive_filter(rust_log.unwrap_or("buzz_relay=info,buzz_search=info"))
 }
 
 use buzz_audit::AuditService;
@@ -27,7 +30,8 @@ use buzz_relay::telemetry;
 use buzz_workflow::WorkflowEngine;
 use tokio_util::sync::CancellationToken;
 
-fn buzz_auto_migrate_enabled(value: Option<&str>) -> bool {
+/// Parses an opt-in boolean environment flag: off unless set to true/1/yes/on.
+fn opt_in_flag(value: Option<&str>) -> bool {
     value.map(str::trim).is_some_and(|value| {
         matches!(
             value.to_ascii_lowercase().as_str(),
@@ -44,11 +48,36 @@ async fn connect_audit_pool(
         read_database_url: None,
         max_connections: relay_config.db_audit_pool_size,
         min_connections: 1,
+        writer_pool_role: buzz_db::DbPoolRole::Audit,
         ..config.clone()
     };
     Db::connect_writer_pool(&audit_config)
         .await
         .map_err(Into::into)
+}
+
+/// Publish the search outbox's depth and index lag every
+/// [`buzz_search::outbox_metrics::SAMPLE_INTERVAL`], starting at a random
+/// point in the first interval so a fleet restart does not sample in step.
+/// Only while `leading`: the relay holding the indexer lease samples for
+/// the fleet, over the indexer's pool, so other relays never connect to it.
+async fn sample_search_outbox(
+    outbox: buzz_db::search_outbox::SearchOutboxStore,
+    leading: std::sync::Arc<std::sync::atomic::AtomicBool>,
+) {
+    let interval = buzz_search::outbox_metrics::SAMPLE_INTERVAL;
+    tokio::time::sleep(interval.mul_f64(rand::random::<f64>())).await;
+    let mut ticks = tokio::time::interval(interval);
+    ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        ticks.tick().await;
+        if !leading.load(std::sync::atomic::Ordering::Relaxed) {
+            continue;
+        }
+        if let Err(error) = buzz_search::outbox_metrics::record(&outbox).await {
+            warn!(error_kind = %error.kind(), "search outbox sample failed");
+        }
+    }
 }
 
 /// The search pool. Search is lag-tolerant, so it prefers the read replica
@@ -315,6 +344,11 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
         push_enabled = config.push_enabled,
         "Config loaded"
     );
+    info!(
+        mode = buzz_relay::nip_fi_config::mode_name(config.nip_fi.mode),
+        enforce_percent = config.nip_fi.enforce_percent,
+        "NIP-FI config loaded"
+    );
 
     let usage_interval_secs = usage_metrics_interval_secs();
     let metrics_refresh_interval_secs =
@@ -348,15 +382,32 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
     // Before the database: a provider misconfiguration fails startup at once.
     let feature_flags = Arc::new(buzz_relay::feature_flags::FeatureFlags::from_env().await?);
 
+    let db_defaults = DbConfig::default();
     let db_config = DbConfig {
         push_enabled: config.push_enabled,
+        artifact_incremental_channel_changes: config.artifact_incremental_channel_changes,
+        require_relay_membership: config.require_relay_membership,
+        pubkey_allowlist_enabled: config.pubkey_allowlist_enabled,
+        nip_fi_accept_shadow_disconnects: config.nip_fi.mode.enforces()
+            && config.nip_fi.accept_shadow_disconnects,
+        nip_fi_community_policy: config.nip_fi.community_policy(),
         database_url: config.database_url.clone(),
         read_database_url: config.read_database_url.clone(),
         replica_read_max_age_ms: config.replica_read_max_age_ms,
         replica_fence_probe_interval_ms: config.replica_fence_probe_interval_ms,
         max_connections: config.db_pool_size,
         read_max_connections: config.db_read_pool_size,
-        ..DbConfig::default()
+        primary_search_max_connections: config
+            .db_primary_search_pool_size
+            .unwrap_or(db_defaults.primary_search_max_connections),
+        read_min_connections: config.db_read_pool_min,
+        max_lifetime_secs: config
+            .db_max_lifetime_secs
+            .unwrap_or(db_defaults.max_lifetime_secs),
+        max_lifetime_jitter_secs: config
+            .db_max_lifetime_jitter_secs
+            .unwrap_or(db_defaults.max_lifetime_jitter_secs),
+        ..db_defaults
     }
     .with_session_timeouts_from_env();
     let step = StepTimer::start(StartupStep::DbConnect);
@@ -365,6 +416,11 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
         anyhow::anyhow!("DB connection failed: {e}")
     })?;
     step.finish();
+    // Activity rows serve only `/buzz/v1`: while it is off, messages leave
+    // them alone and the writer takes no serving-pool connections.
+    buzz_db::activity::set_writer_enabled(
+        config.buzz_v1_enabled && config.deploy_control_token.is_none(),
+    );
     if db.has_read_pool() {
         info!("Postgres connected (writer + lazy read replica pool)");
         // Reader-down at boot must not crash or block the relay; this warn-only
@@ -377,7 +433,7 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
     }
 
     if config.deploy_control_token.is_some()
-        && (buzz_auto_migrate_enabled(std::env::var("BUZZ_AUTO_MIGRATE").ok().as_deref())
+        && (opt_in_flag(std::env::var("BUZZ_AUTO_MIGRATE").ok().as_deref())
             || std::env::var("BUZZ_RECONCILE_CHANNELS").is_ok())
     {
         anyhow::bail!(
@@ -385,8 +441,7 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
         );
     }
 
-    let auto_migrate =
-        buzz_auto_migrate_enabled(std::env::var("BUZZ_AUTO_MIGRATE").ok().as_deref());
+    let auto_migrate = opt_in_flag(std::env::var("BUZZ_AUTO_MIGRATE").ok().as_deref());
     if auto_migrate {
         let step = StepTimer::start(StartupStep::DbMigrate);
         db.migrate().await.map_err(|e| {
@@ -659,10 +714,13 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
     // command; every pod merges the deny entry and closes matching sessions.
     // Subscribe before the Redis subscriber starts so messages buffer (up to the
     // channel capacity) instead of being dropped until the consumer below runs.
-    let mut nip_fi_disconnect_rx = pubsub.subscribe_nip_fi_disconnect();
+    let nip_fi_disconnect_rx = pubsub.subscribe_nip_fi_disconnect();
+    let nip_fi_subscription = pubsub.watch_nip_fi_subscription();
     let pubsub_for_nip_fi = Arc::clone(&pubsub);
-    let nip_fi_channels =
-        buzz_relay::api::nip_fi::disconnect_subscribe_channels(config.nip_fi.mode);
+    let nip_fi_channels = buzz_relay::api::nip_fi::disconnect_subscribe_channels(
+        config.nip_fi.mode,
+        config.nip_fi.accept_shadow_disconnects,
+    );
     runtime_dependencies.spawn_reader(async move {
         pubsub_for_nip_fi
             .run_nip_fi_disconnect_subscriber(nip_fi_channels)
@@ -677,13 +735,81 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
     // same Postgres over its own bounded lazy pool.
     let search_pool = connect_search_pool(&db_config, config.db_search_pool_size)?;
     let search_metrics_pool = search_pool.clone();
-    let search = SearchService::new(search_pool);
+
+    // With an OpenSearch address, admission queues searchable events in the
+    // search outbox, the indexer (spawned below) drains it, and the
+    // `buzz.relay.search.backend` flag chooses for the whole relay whether searches use
+    // Postgres, shadow OpenSearch, or OpenSearch. Without one, Postgres
+    // serves every search and the flag is never read.
+    let search_index = match &config.opensearch {
+        Some(opensearch) => {
+            let index = buzz_search::opensearch::SearchIndex::new(opensearch)
+                .map_err(|e| anyhow::anyhow!("OpenSearch client: {}", e.kind()))?;
+            db.enable_search_outbox()
+                .await
+                .map_err(|e| anyhow::anyhow!("search outbox: {e}"))?;
+            info!(url = %opensearch.url, "search outbox enabled");
+            // Exiting here halts a rolling update on its first new pod while
+            // the old pods keep serving the active index.
+            buzz_search::target::check_active_mapping_at_startup(&db.search_index_store())
+                .await
+                .map_err(|e| {
+                    error!("Search index startup check failed: {e}");
+                    anyhow::anyhow!("search index startup check: {e}")
+                })?;
+            Some(index)
+        }
+        None => None,
+    };
+    let mut search = match &search_index {
+        Some(index) => SearchService::with_opensearch_switch(
+            search_pool,
+            index.clone(),
+            feature_flags.shared_evaluator(),
+        )
+        // The registry is read from the primary: deleting a replaced index
+        // waits out the search cache, not a replica's lag.
+        .with_index_registry(db.search_index_store()),
+        None => SearchService::new(search_pool),
+    };
+    let mut search_primary_metrics_pool = None;
+    if config.git_governance_enabled {
+        let mut primary_config = db_config.clone();
+        primary_config.read_database_url = None;
+        let primary_search_pool =
+            connect_search_pool(&primary_config, db_config.primary_search_max_connections)?;
+        search_primary_metrics_pool = Some(primary_search_pool.clone());
+        search = search.with_git_primary_pool(primary_search_pool);
+    }
     info!(
         replica = config.read_database_url.is_some(),
-        "Search service ready (Postgres FTS)"
+        opensearch = search_index.is_some(),
+        "Search service ready"
     );
+    // The indexer's claim transactions stay open across each bulk request,
+    // so they get a writer pool of their own; it connects only on the relay
+    // that holds the indexer lease. It is sized from the startup worker
+    // count, which the indexer's flags can lower but never raise.
+    let search_indexer = match search_index {
+        Some(index) => {
+            let pool =
+                buzz_db::SearchIndexerPool::connect(&db_config, config.search_indexer_workers)
+                    .map_err(|e| anyhow::anyhow!("Search indexer DB URL is invalid: {e}"))?;
+            let indexer = buzz_search::indexer::Indexer::new(db.clone(), index)
+                .with_pool(&pool)
+                .with_batch_size(config.search_indexer_batch_size)
+                .with_flags(feature_flags.shared_evaluator());
+            Some((indexer, pool))
+        }
+        None => None,
+    };
+    let search_indexer_metrics_pool = search_indexer.as_ref().map(|(_, pool)| pool.clone());
 
-    let workflow_config = buzz_workflow::WorkflowConfig::default();
+    let workflow_config = buzz_workflow::WorkflowConfig {
+        agent_mentions: config.workflow_agent_mentions,
+        allow_http_webhooks: config.workflow_allow_http_webhooks,
+        ..Default::default()
+    };
     let workflow_engine = Arc::new(WorkflowEngine::new(db.clone(), workflow_config));
 
     config
@@ -706,6 +832,37 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
         relay_keypair,
         media_storage,
     );
+    app_state.feature_flags = Arc::clone(&feature_flags);
+    #[cfg(feature = "nip-fi-conformance-breakpoint")]
+    if process_setting(&env, &settings::NIP_FI_CONFORMANCE_BREAKPOINT) {
+        let synthetic_fault = match env.var(settings::NIP_FI_CONFORMANCE_SYNTHETIC_FAULT.name) {
+            Ok(raw) if !raw.trim().is_empty() => Some(
+                buzz_relay::conformance::SyntheticFault::parse(&raw)
+                    .map_err(|e| anyhow::anyhow!(e))?,
+            ),
+            _ => None,
+        };
+        let (enabled_communities, grant_rows) = app_state
+            .db
+            .nip_fi_virtual_state_counts()
+            .await
+            .map_err(|e| {
+                anyhow::anyhow!("NIP-FI conformance breakpoint startup check failed: {e}")
+            })?;
+        if enabled_communities > 0 || grant_rows > 0 {
+            return Err(anyhow::anyhow!(
+                "NIP-FI conformance breakpoint requires a closed empty-allowlist start: found {enabled_communities} enabled community(ies) and {grant_rows} virtual grant row(s); missing prior history would misreport legitimate grants as model violations"
+            ));
+        }
+        app_state.fi_tracer = Arc::new(buzz_relay::conformance::BreakpointFiTracer::halting(
+            synthetic_fault,
+        ));
+        tracing::warn!(
+            exit_code = buzz_relay::conformance::NIP_FI_BREAKPOINT_EXIT_CODE,
+            synthetic_fault = ?synthetic_fault,
+            "NIP-FI conformance breakpoint armed: model invariant violations will halt the relay"
+        );
+    }
     // NIP-FI S4: construct deny map + command verifier from startup config,
     // before Arc::new so we can mutate app_state directly. The installer does
     // no JWKS I/O; the warm + refresh block below is the single key lifecycle
@@ -722,7 +879,11 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
                 &nip_fi.command_configs,
             )
             .map_err(|e| anyhow::anyhow!("NIP-FI startup failed: {e}"))?;
-        } else if nip_fi.mode.evaluates() {
+            // Closed until the consumer restores the configured command store.
+            if let Some(deny_map) = app_state.nip_fi_deny_map.as_deref() {
+                deny_map.begin_restore();
+            }
+        } else if nip_fi.mode.evaluates() && !nip_fi.is_virtual_only() {
             return Err(anyhow::anyhow!(
                 "NIP-FI: failed to construct JWKS key source \
                  (empty or duplicate issuer config)"
@@ -765,6 +926,23 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
         } else {
             0.0
         },
+    );
+    // Data backfill definitions (docs/data-backfills.md), shared by the
+    // worker and the operator API. A duplicate stable ID fails startup.
+    app_state.backfills = Arc::new(
+        buzz_relay::backfill::registrations(opt_in_flag(
+            std::env::var("BUZZ_EXAMPLE_BACKFILL").ok().as_deref(),
+        ))
+        .and_then(|registrations| {
+            buzz_relay::backfill::Catalog::new(
+                registrations,
+                opt_in_flag(std::env::var("BUZZ_AUTOMATIC_BACKFILLS").ok().as_deref()),
+            )
+        })
+        .map_err(|e| {
+            error!("Backfill startup failed: {e:#}");
+            anyhow::anyhow!("Backfill startup failed: {e:#}")
+        })?,
     );
     let state = Arc::new(app_state);
     // Concurrency caps follow their flags from the first request: apply them
@@ -1024,10 +1202,45 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
     }
     step.finish();
 
-    // Emit kind:39000/39002 discovery events for channels that exist in the DB
-    // but don't have corresponding events (e.g. seeded via direct SQL inserts).
-    // Only runs when BUZZ_RECONCILE_CHANNELS=true (dev/CI environments).
-    // Production relays create channels through the event pipeline and don't need this.
+    // Republish discovery events (kinds 39000–39002) that a failed
+    // post-commit emission left missing, for channels created in the last
+    // BUZZ_DISCOVERY_REPAIR_LOOKBACK_HOURS (default 72; 0 turns it off). It
+    // runs in the background so startup does not wait on it; replicas that
+    // race on one channel are fenced by its replacement locks.
+    let discovery_lookback_hours =
+        discovery_repair_lookback_hours(std::env::var("BUZZ_DISCOVERY_REPAIR_LOOKBACK_HOURS"));
+    info!(
+        lookback_hours = discovery_lookback_hours,
+        enabled = discovery_lookback_hours > 0,
+        "missing channel discovery startup repair configured"
+    );
+    if discovery_lookback_hours > 0 {
+        let lookback =
+            chrono::Duration::try_hours(discovery_lookback_hours).unwrap_or(chrono::Duration::MAX);
+        let repair_state = Arc::clone(&state);
+        let worker = state.deployment_worker("channel-discovery-repair");
+        tokio::spawn(async move {
+            if let Some(result) = worker
+                .batch(
+                    buzz_relay::handlers::discovery_repair::reconcile_missing_channel_discovery(
+                        &repair_state,
+                        lookback,
+                    ),
+                )
+                .await
+            {
+                log_discovery_repair_result(discovery_lookback_hours, result);
+            }
+            worker.finish();
+        });
+    } else {
+        log_discovery_repair_result(discovery_lookback_hours, Ok(Default::default()));
+    }
+
+    // Republish discovery events (kinds 39000–39002) for every channel in the
+    // deployment's community that lacks any of them (e.g. seeded via direct
+    // SQL inserts). Only runs when BUZZ_RECONCILE_CHANNELS is set (dev/CI);
+    // production relays use the lookback sweep above.
     if std::env::var("BUZZ_RECONCILE_CHANNELS").is_ok() {
         let reconcile_state = Arc::clone(&state);
         tokio::spawn(async move {
@@ -1136,6 +1349,24 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
         );
     }
 
+    if let Some((indexer, pool)) = search_indexer {
+        let leading = indexer.leading();
+        let cancel = CancellationToken::new();
+        let stop = cancel.clone();
+        runtime_dependencies.own(
+            tokio::spawn(async move {
+                tokio::select! {
+                    _ = stop.cancelled() => {},
+                    _ = indexer.run() => {},
+                }
+            }),
+            cancel,
+        );
+        runtime_dependencies
+            .spawn_reader(sample_search_outbox(pool.search_outbox_store(), leading));
+        info!("search indexer started");
+    }
+
     // Admin outbox delivery worker — drives `relay_admin_outbox` rows.
     // Uses DB-level leases (held_by / lease_expires_at) so multiple pods can
     // run the worker concurrently without double-delivery.
@@ -1168,6 +1399,36 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
         state.clone(),
         scheduler_interval_secs,
         scheduler_batch_limit,
+    ));
+
+    // NIP-SL: release due schedules and publish cancellation statuses only when
+    // this process meets Send Later's process-level prerequisites (configured
+    // NIP-11 self key). When NIP-FI evaluates, also keep a per-process
+    // storage-clock calibration anchor refreshed every 60 s so session
+    // admission times stay frozen (<= 70 ms bias) as sessions age.
+    if state.config.nip_fi.mode.evaluates() {
+        state.refresh_storage_clock_anchor().await;
+        let cal_state = Arc::clone(&state);
+        tokio::spawn(async move {
+            let cancel = cal_state.scheduled_release_cancel.clone();
+            loop {
+                tokio::select! {
+                    () = cancel.cancelled() => break,
+                    () = tokio::time::sleep(std::time::Duration::from_secs(60)) => {
+                        cal_state.refresh_storage_clock_anchor().await;
+                    }
+                }
+            }
+        });
+    }
+    let mut scheduled_release_worker = tokio::spawn(buzz_relay::handlers::scheduled_release::run(
+        Arc::clone(&state),
+    ));
+
+    let user_mentions_shutdown = CancellationToken::new();
+    let user_mentions_worker = tokio::spawn(buzz_relay::user_mentions_index::run(
+        Arc::clone(&state),
+        user_mentions_shutdown.clone(),
     ));
 
     // NIP-AR Sync: a possible loss on the Redis link resyncs every sync.
@@ -1270,47 +1531,65 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
         );
     }
 
-    // Cross-pod NIP-FI disconnect consumer: receive deny entries from remote
-    // pods, merge them into the local deny map (same max(until) rule), and
-    // close any matching sessions.  Every pod subscribes; the publishing pod
-    // also receives its own message and applies it — this is idempotent because
-    // the deny entry was already inserted locally before the publish.
-    //
-    // The consumer delegates to `apply_nip_fi_disconnect` which owns all
-    // validation, merge, and session-close logic.  This keeps the loop body
-    // minimal and makes the exact production path testable end-to-end.
+    // NIP-FI deny restoration + cross-pod consumer.  One task owns both: it
+    // keeps admission closed until the deny map is restored for
+    // the current subscription, applies remote deny entries (same max(until)
+    // rule, closing matching sessions), and restores again after any lost
+    // subscription or lag.  See `run_nip_fi_disconnect_consumer`.
     {
-        let state_for_nip_fi = Arc::clone(&state);
-        let nip_fi_mode = state.config.nip_fi.mode;
-        runtime_dependencies.spawn_reader(async move {
-            loop {
-                match nip_fi_disconnect_rx.recv().await {
-                    Ok(msg) => {
-                        let now = chrono::Utc::now();
-                        buzz_relay::api::nip_fi::apply_nip_fi_disconnect(
-                            &state_for_nip_fi,
-                            &msg,
-                            now,
-                        );
-                    }
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
-                        buzz_relay::api::nip_fi::count_disconnect_event(
-                            nip_fi_mode,
-                            "buzz_nip_fi_disconnect_lag_total",
-                            "cross_pod",
-                            "lag",
-                            n,
-                        );
-                        tracing::warn!("NIP-FI disconnect consumer lagged by {n} messages");
-                    }
-                    Err(tokio::sync::broadcast::error::RecvError::Closed) => {
-                        tracing::error!("NIP-FI disconnect broadcast channel closed");
-                        break;
-                    }
-                }
-            }
-        });
+        let sources = buzz_relay::api::nip_fi::configured_restore_sources(&state);
+        runtime_dependencies.spawn_reader(buzz_relay::api::nip_fi::run_nip_fi_disconnect_consumer(
+            Arc::clone(&state),
+            nip_fi_disconnect_rx,
+            nip_fi_subscription,
+            sources,
+        ));
     }
+
+    if state.config.nip_fi.mode.evaluates() {
+        let cancel = runtime_dependencies.cancellation();
+        runtime_dependencies.own(
+            tokio::spawn(buzz_relay::nip_fi_virtual_trust::run_virtual_trust_poller(
+                Arc::clone(&state),
+                cancel.clone(),
+            )),
+            cancel,
+        );
+    }
+
+    if state.config.nip_fi.mode.evaluates() {
+        let cancel = runtime_dependencies.cancellation();
+        runtime_dependencies.own(
+            tokio::spawn(buzz_relay::nip_fi_store::run_nip_fi_store_pruner(
+                state.db.clone(),
+                buzz_db::scheduled_send::deferred_disconnect_modes(
+                    state.config.nip_fi.mode.enforces()
+                        && state.config.nip_fi.accept_shadow_disconnects,
+                ),
+                cancel.clone(),
+            )),
+            cancel,
+        );
+    }
+
+    // Data backfills (docs/data-backfills.md). Registration and, in automatic
+    // mode, the readiness gate are settled before the health listener binds,
+    // so a required backfill never has a ready interval.
+    let backfill_cancel = CancellationToken::new();
+    let backfill_worker = {
+        let backfills = buzz_relay::backfill::Backfills::prepare(
+            &state.db,
+            Arc::clone(&state.backfills),
+            Arc::clone(&state.backfills_incomplete),
+        )
+        .await
+        .map_err(|e| {
+            error!("Backfill startup failed: {e:#}");
+            anyhow::anyhow!("Backfill startup failed: {e:#}")
+        })?;
+        tokio::spawn(backfills.run(backfill_cancel.child_token()))
+    };
+    runtime_dependencies.own(backfill_worker, backfill_cancel.clone());
 
     let router = build_router(Arc::clone(&state));
     let health_router = build_health_router(Arc::clone(&state));
@@ -1339,6 +1618,13 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
                                 .as_ref()
                                 .map(buzz_db::DbPoolStats::from_pool),
                             search: buzz_db::DbPoolStats::from_pool(&search_metrics_pool),
+                            search_primary: search_primary_metrics_pool
+                                .as_ref()
+                                .map(buzz_db::DbPoolStats::from_pool),
+                            host_policy: pool_state.db.host_policy_pool_stats(),
+                            search_indexer: search_indexer_metrics_pool
+                                .as_ref()
+                                .map(buzz_db::SearchIndexerPool::pool_stats),
                         });
                         pool_state.db.refresh_pool_waiter_metrics();
 
@@ -1483,15 +1769,41 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
         Arc::clone(&state),
         jwks_refresh_cancel,
         jwks_refresh_handle,
+        backfill_cancel.clone(),
     )
     .await?;
     state.push_cancel.cancel();
+    state.scheduled_release_cancel.cancel();
+    user_mentions_shutdown.cancel();
     if let Some((matcher, delivery)) = push_workers {
         for result in [matcher.await, delivery.await] {
             if let Err(error) = result {
                 tracing::warn!(%error, "push worker failed during shutdown");
             }
         }
+    }
+    if let Err(error) = user_mentions_worker.await {
+        tracing::warn!(%error, "user mentions index worker failed during shutdown");
+    }
+    match tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        &mut scheduled_release_worker,
+    )
+    .await
+    {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => {
+            tracing::warn!(%error, "scheduled release worker failed during shutdown");
+        }
+        Err(_) => {
+            tracing::warn!("scheduled release worker timed out during shutdown");
+            scheduled_release_worker.abort();
+            let _ = scheduled_release_worker.await;
+        }
+    }
+    // Flush activity only after the scheduled writer has stopped.
+    if !buzz_db::activity::flush_pending(ACTIVITY_FLUSH_TIMEOUT).await {
+        tracing::warn!("activity rows still unwritten at shutdown");
     }
     state.community_revalidator_cancel.cancel();
     concurrency_limits_cancel.cancel();
@@ -1590,6 +1902,46 @@ async fn run_jwks_refresh_supervisor<F, Fut>(
     }
 }
 
+fn discovery_repair_lookback_hours(value: Result<String, std::env::VarError>) -> i64 {
+    let parsed = match value {
+        Ok(value) => value.parse::<i64>().ok(),
+        Err(std::env::VarError::NotPresent) => return 72,
+        Err(std::env::VarError::NotUnicode(_)) => None,
+    };
+    if parsed.is_none() {
+        warn!(
+            setting = "BUZZ_DISCOVERY_REPAIR_LOOKBACK_HOURS",
+            fallback_hours = 72,
+            "invalid discovery repair lookback; using default"
+        );
+    }
+    parsed.unwrap_or(72)
+}
+
+fn log_discovery_repair_result(
+    lookback_hours: i64,
+    result: anyhow::Result<buzz_relay::handlers::side_effects::ReconcileSummary>,
+) {
+    match result {
+        Ok(summary) => info!(
+            count = summary.repaired,
+            failed = summary.failed,
+            lookback_hours,
+            status = if lookback_hours <= 0 {
+                "disabled"
+            } else {
+                "completed"
+            },
+            "missing channel discovery startup repair finished"
+        ),
+        Err(error) => warn!(
+            %error,
+            lookback_hours,
+            "missing channel discovery startup repair failed"
+        ),
+    }
+}
+
 #[cfg(test)]
 mod env_filter_tests {
     use super::log_filter;
@@ -1625,6 +1977,53 @@ mod env_filter_tests {
         String::from_utf8(bytes).unwrap()
     }
 
+    #[test]
+    fn discovery_repair_logs_invalid_settings_and_every_result() {
+        for (raw, expected, warning) in [
+            (None, 72, false),
+            (Some("336"), 336, false),
+            (Some("0"), 0, false),
+            (Some("-1"), -1, false),
+            (Some("999999"), 999_999, false),
+            (Some("9223372036854775807"), i64::MAX, false),
+            (Some("336h"), 72, true),
+            (Some(""), 72, true),
+            (Some(" 72"), 72, true),
+            (Some("9223372036854775808"), 72, true),
+        ] {
+            let logs = logged(log_filter(None), || {
+                let value = raw.map(str::to_owned).ok_or(std::env::VarError::NotPresent);
+                assert_eq!(super::discovery_repair_lookback_hours(value), expected);
+            });
+            assert_eq!(
+                logs.contains("invalid discovery repair lookback"),
+                warning,
+                "{raw:?}: {logs}"
+            );
+        }
+        for hours in [0, -1, 72, 336] {
+            let logs = logged(log_filter(None), || {
+                super::log_discovery_repair_result(hours, Ok(Default::default()));
+            });
+            assert!(
+                logs.contains("count=0") && logs.contains("failed=0"),
+                "{logs}"
+            );
+            assert!(logs.contains(&format!("lookback_hours={hours}")), "{logs}");
+            assert!(
+                logs.contains(if hours <= 0 { "disabled" } else { "completed" }),
+                "{logs}"
+            );
+        }
+        let logs = logged(log_filter(None), || {
+            super::log_discovery_repair_result(336, Err(anyhow::anyhow!("synthetic failure")));
+        });
+        assert!(
+            logs.contains("synthetic failure") && logs.contains("lookback_hours=336"),
+            "{logs}"
+        );
+    }
+
     fn info_from_relay_and_datastore() {
         tracing::info!(target: "buzz_relay", "relay-info");
         tracing::info!(target: "buzz_datastore", "datastore-info");
@@ -1646,6 +2045,53 @@ mod env_filter_tests {
             tracing::warn!(target: "buzz_relay::access", "access-warn");
         });
         assert!(access.is_empty(), "{access}");
+    }
+
+    #[test]
+    fn withheld_agent_mentions_log_under_default_filters() {
+        let example =
+            std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.env.example"))
+                .unwrap();
+        let example = example
+            .lines()
+            .find_map(|line| line.strip_prefix("RUST_LOG="))
+            .unwrap()
+            .to_owned();
+        for filter in [log_filter(None), log_filter(Some(&example))] {
+            let logs = logged(filter, || {
+                tracing::info!(target: buzz_workflow::AGENT_MENTIONS_LOG_TARGET, "withheld");
+                tracing::info!(target: "buzz_workflow::executor", "workflow-noise");
+            });
+            assert!(
+                logs.contains("withheld") && !logs.contains("workflow-noise"),
+                "{logs}"
+            );
+        }
+    }
+
+    #[test]
+    fn buzz_search_logs_info_under_default_filters() {
+        let example =
+            std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.env.example"))
+                .unwrap();
+        let example = example
+            .lines()
+            .find_map(|line| line.strip_prefix("RUST_LOG="))
+            .unwrap()
+            .to_owned();
+        for filter in [log_filter(None), log_filter(Some(&example))] {
+            let logs = logged(filter, || {
+                tracing::info!(target: "buzz_search::backend", "shadow-info");
+                tracing::warn!(target: "buzz_search::indexer", "indexer-warn");
+                tracing::debug!(target: "buzz_search::indexer", "indexer-debug");
+            });
+            assert!(
+                logs.contains("shadow-info")
+                    && logs.contains("indexer-warn")
+                    && !logs.contains("indexer-debug"),
+                "{logs}"
+            );
+        }
     }
 
     #[test]
@@ -1994,12 +2440,19 @@ async fn deployment_shutdown_barrier(
     true
 }
 
+/// How long shutdown waits for the activity rows still in memory to be
+/// written, once serving has stopped. A write is retried every 25 ms, eight
+/// times, so this covers every retry with room for a slow database. It runs
+/// after the drain above, inside the grace period's headroom.
+const ACTIVITY_FLUSH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
+
 async fn serve(
     router: axum::Router,
     health_router: axum::Router,
     state: Arc<AppState>,
     jwks_refresh_cancel: CancellationToken,
     jwks_refresh_handle: Option<tokio::task::JoinHandle<()>>,
+    shutdown_backfills: CancellationToken,
 ) -> anyhow::Result<()> {
     let config = &state.config;
 
@@ -2060,6 +2513,9 @@ async fn serve(
             return None;
         }
         shutdown_state.begin_shutdown();
+        // Stop claiming and running backfill batches while the pod drains.
+        // An in-flight batch rolls back.
+        shutdown_backfills.cancel();
         info!("Shutdown signal received — readiness now returns 503");
         // 5s grace: let K8s stop routing new traffic before we close listeners.
         tokio::time::sleep(std::time::Duration::from_secs(5)).await;
@@ -2268,7 +2724,8 @@ fn emit_in_memory_usage_metrics(state: &AppState) {
 }
 
 /// Run one usage-metrics tick. Every pod emits its own in-memory gauges, while
-/// one leader reaps expired invites and publishes the stored storage snapshot.
+/// one leader reaps expired invites and erased pin command records and
+/// publishes the stored storage snapshot.
 async fn run_usage_metrics_tick(
     state: &AppState,
     leader: &mut Option<buzz_db::SessionLeader>,
@@ -2306,6 +2763,15 @@ async fn run_usage_metrics_tick(
             Err(error) => {
                 warn!(error = %error, "failed to reap expired relay invites");
                 return Err(error.into());
+            }
+        }
+        match state.db.reap_expired_pin_command_records().await {
+            Ok(removed) if removed > 0 => {
+                info!(removed, "reaped expired pin command records");
+            }
+            Ok(_) => {}
+            Err(error) => {
+                warn!(error = %error, "failed to reap expired pin command records");
             }
         }
         run_storage_sweep_tick(state).await;
@@ -2366,9 +2832,9 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        buzz_auto_migrate_enabled, connect_audit_pool, connect_search_pool,
-        counted_partition_audit, idle_timeout_secs, jwks_next_retry_after_failed_refresh,
-        nip_fi_jwks_refresh_loop, refresh_legacy_active_gauge_recency, relay_keypair_from_config,
+        connect_audit_pool, connect_search_pool, counted_partition_audit, idle_timeout_secs,
+        jwks_next_retry_after_failed_refresh, nip_fi_jwks_refresh_loop, opt_in_flag,
+        refresh_legacy_active_gauge_recency, relay_keypair_from_config,
         run_jwks_refresh_supervisor, run_periodic_until_cancelled, startup_partition_audit,
         PartitionAuditSchedule,
     };
@@ -2788,18 +3254,18 @@ mod tests {
     }
 
     #[test]
-    fn buzz_auto_migrate_is_opt_in() {
-        assert!(!buzz_auto_migrate_enabled(None));
-        assert!(!buzz_auto_migrate_enabled(Some("")));
-        assert!(!buzz_auto_migrate_enabled(Some("false")));
-        assert!(!buzz_auto_migrate_enabled(Some("0")));
-        assert!(!buzz_auto_migrate_enabled(Some("no")));
+    fn opt_in_flags_default_off() {
+        assert!(!opt_in_flag(None));
+        assert!(!opt_in_flag(Some("")));
+        assert!(!opt_in_flag(Some("false")));
+        assert!(!opt_in_flag(Some("0")));
+        assert!(!opt_in_flag(Some("no")));
 
-        assert!(buzz_auto_migrate_enabled(Some("true")));
-        assert!(buzz_auto_migrate_enabled(Some("TRUE")));
-        assert!(buzz_auto_migrate_enabled(Some(" 1 ")));
-        assert!(buzz_auto_migrate_enabled(Some("yes")));
-        assert!(buzz_auto_migrate_enabled(Some("on")));
+        assert!(opt_in_flag(Some("true")));
+        assert!(opt_in_flag(Some("TRUE")));
+        assert!(opt_in_flag(Some(" 1 ")));
+        assert!(opt_in_flag(Some("yes")));
+        assert!(opt_in_flag(Some("on")));
     }
 
     #[test]

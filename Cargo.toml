@@ -2,10 +2,13 @@
 members = [
     "crates/buzz-relay",
     "crates/buzz-core",
+    "crates/buzz-git-gate",
     "crates/ifc-core",
     "crates/buzz-conformance",
     "crates/buzz-push-gateway",
+    "crates/buzz-webhook-gateway",
     "crates/buzz-db",
+    "crates/buzz-outbox",
     "crates/buzz-pubsub",
     "crates/buzz-auth",
     "crates/buzz-search",
@@ -29,6 +32,8 @@ members = [
     "crates/buzz-pair-relay",
     "crates/buzz-relay-mesh",
     "crates/buzz-mesh-smoke",
+    "crates/buzz-migration-lint",
+    "crates/buzz-scope-lint",
     "crates/buzz-dev-mcp",
     "crates/buzz-voice",
     "crates/buzz-audio-client",
@@ -100,7 +105,7 @@ thiserror = "2"
 anyhow    = "1"
 
 # Utilities
-uuid    = { version = "1", features = ["v4", "serde"] }
+uuid    = { version = "1", features = ["v4", "v7", "serde"] }
 chrono  = { version = "0.4", features = ["serde"] }
 httpdate = "1"
 
@@ -109,6 +114,10 @@ jsonwebtoken = { version = "10.4.0", default-features = false, features = ["aws_
 
 # HTTP client (webhook delivery)
 reqwest = { version = "0.13", features = ["json", "rustls", "stream"], default-features = false }
+opensearch = { version = "2.4", default-features = false, features = ["rustls-tls", "aws-auth"] }
+# AWS credential chain, for SigV4-signed OpenSearch requests
+aws-config = "1"
+aws-credential-types = "1"
 
 # Cryptography
 sha2      = "0.11"
@@ -131,7 +140,7 @@ lru     = "0.16"
 futures-util = "0.3"
 
 # WebSocket client (test client)
-tokio-tungstenite = { version = "0.29", features = ["rustls-tls-webpki-roots"] }
+tokio-tungstenite = { version = "0.29", features = ["rustls-tls-native-roots", "rustls-tls-webpki-roots"] }
 url = "2"
 
 # Property-based testing (dev-only)
@@ -158,6 +167,10 @@ buzz-ws-client = { path = "crates/buzz-ws-client" }
 buzz-relay-mesh = { path = "crates/buzz-relay-mesh" }
 buzz-datastore-tracing = { path = "crates/buzz-datastore-tracing" }
 
+[profile.release]
+lto = "thin"
+codegen-units = 4
+
 # CI profile — builds the relay for desktop e2e. Dependencies keep full
 # release optimization (warm from main's cache; they carry the runtime hot
 # path: tokio/sqlx/axum). Workspace crates build at opt-level 1 — enough for
@@ -167,6 +180,7 @@ buzz-datastore-tracing = { path = "crates/buzz-datastore-tracing" }
 [profile.ci]
 inherits = "release"
 lto = false
+codegen-units = 16
 opt-level = 1
 
 [profile.ci.package."*"]
@@ -185,14 +199,7 @@ codegen-units = 1
 panic = "abort"
 strip = true
 
-# Temporary fork pin: aws-creds 0.39.1 (via rust-s3) cannot read EKS Pod Identity
-# credentials (AWS_CONTAINER_CREDENTIALS_FULL_URI + AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE),
-# which the relay pod on bb-block requires for S3 media + git storage. This pins
-# aws-creds to a fork that adopts the aws-creds portion of durch/rust-s3#449
-# (FULL_URI + token-file + Authorization header, refresh-safe, with a loopback
-# allowlist for the auth token). Revert to crates.io once #449 lands upstream.
 [patch.crates-io]
-aws-creds = { git = "https://github.com/tlongwell-block/rust-s3", rev = "c9fce3620dd434c1f810101d672cf384268dbb0f" }
 # SQLx: pin every crate together; these crates share types. This unreleased
 # revision includes the whole-return deadline from the open upstream PR #4407
 # and retains the fixes below. Return to a released version once it includes
@@ -220,3 +227,11 @@ sqlx-macros-core = { git = "https://github.com/reynholm/sqlx", rev = "b159f0cc47
 sqlx-mysql = { git = "https://github.com/reynholm/sqlx", rev = "b159f0cc4779562bb997379aa60aeed680911840" }
 sqlx-postgres = { git = "https://github.com/reynholm/sqlx", rev = "b159f0cc4779562bb997379aa60aeed680911840" }
 sqlx-sqlite = { git = "https://github.com/reynholm/sqlx", rev = "b159f0cc4779562bb997379aa60aeed680911840" }
+
+# Keep relay binaries on the existing CI profile and compile workspace tests faster.
+[profile.ci-test]
+inherits = "ci"
+opt-level = 0
+
+[profile.ci-test.package."*"]
+opt-level = 3

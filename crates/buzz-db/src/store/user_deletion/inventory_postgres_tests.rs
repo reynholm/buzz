@@ -9,11 +9,16 @@ async fn user_approval_validates_inventory_shape_before_saving_evidence() {
     let db = Db::from_pool(pool.clone());
     let users = db.user_deletion_store();
     let request = users
-        .submit("demo:invalid-scope", "operator", None)
+        .submit(
+            &nostr::Keys::generate().public_key().to_hex(),
+            "operator",
+            None,
+        )
         .await
         .unwrap();
     let mut inventory = request.inventory_manifest.unwrap();
-    inventory["communities"][0]["relationship"] = "owner".into();
+    inventory["communities"] =
+        serde_json::json!([{"community_id":uuid::Uuid::new_v4(), "relationship":"unknown"}]);
     let digest = crate::entity_deletion::inventory_digest(&inventory).unwrap();
     sqlx::query("UPDATE entity_deletion_requests SET inventory_manifest = $2, inventory_digest = $3 WHERE id = $1")
         .bind(request.id).bind(inventory).bind(&digest).execute(&pool).await.unwrap();
@@ -22,7 +27,7 @@ async fn user_approval_validates_inventory_shape_before_saving_evidence() {
         .await
         .unwrap_err()
         .to_string()
-        .contains("owned-community execution is not supported yet"));
+        .contains("unsupported deletion scope"));
     let after = db
         .entity_deletion_store()
         .inspect(request.id)
@@ -35,24 +40,28 @@ async fn user_approval_validates_inventory_shape_before_saving_evidence() {
 
 #[tokio::test]
 #[ignore = "requires Postgres"]
-async fn inventory_failure_rolls_back_request_and_legacy_manifests_remain_readable() {
+async fn inventory_failure_rolls_back_request_and_unversioned_workflows_are_rejected() {
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(1)
         .connect(&crate::test_support::database_url())
         .await
         .unwrap();
     let users = Db::from_pool(pool.clone()).user_deletion_store();
-    let mut request = users.submit("demo:legacy", "operator", None).await.unwrap();
-    let mut manifest = request.inventory_manifest.clone().unwrap();
-    manifest["version"] = 1.into();
-    manifest["target"] = request.target.clone().into();
-    for row in manifest["communities"].as_array_mut().unwrap() {
-        row["action"] = "delete_subject_data".into();
-    }
-    request.inventory_manifest = Some(manifest.clone());
-    let legacy = UserDeletionInventory::read(&request).unwrap();
-    assert_eq!(legacy.communities[0].1, manifest["communities"][0]);
-    request.inventory_manifest.as_mut().unwrap()["target"] = "demo:wrong".into();
+    let mut request = users
+        .submit(
+            &nostr::Keys::generate().public_key().to_hex(),
+            "operator",
+            None,
+        )
+        .await
+        .unwrap();
+    request
+        .inventory_manifest
+        .as_mut()
+        .unwrap()
+        .as_object_mut()
+        .unwrap()
+        .remove("workflow_version");
     assert!(UserDeletionInventory::read(&request).is_err());
 
     // A real discovery error must not leave a submitted request behind.
@@ -69,6 +78,48 @@ async fn inventory_failure_rolls_back_request_and_legacy_manifests_remain_readab
             .await
             .unwrap();
     assert_eq!(count, 0);
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres"]
+async fn concurrent_user_submissions_remain_idempotent_without_the_legacy_unique_constraint() {
+    let pool = sqlx::PgPool::connect(&crate::test_support::database_url())
+        .await
+        .expect("connect isolated database");
+    sqlx::query(
+        "ALTER TABLE entity_deletion_requests
+         DROP CONSTRAINT entity_deletion_requests_entity_type_target_key",
+    )
+    .execute(&pool)
+    .await
+    .expect("test the expanded table without its legacy arbiter");
+    let users = Db::from_pool(pool.clone()).user_deletion_store();
+    let subject = nostr::Keys::generate().public_key().to_hex();
+    let (first, retry) = tokio::join!(
+        users.submit(&subject, "operator", None),
+        users.submit(&subject, "operator", None)
+    );
+    let first = first.expect("submit");
+    let retry = retry.expect("retry");
+    assert_eq!(first.id, retry.id);
+    assert_eq!(first.inventory_digest, retry.inventory_digest);
+    assert_eq!(first.status, "inventoried");
+    assert!(users
+        .submit(&subject, "other-operator", None)
+        .await
+        .is_err());
+
+    sqlx::query("INSERT INTO entity_deletion_requests (target, requested_by) VALUES ($1, $2)")
+        .bind(&subject)
+        .bind("operator")
+        .execute(&pool)
+        .await
+        .expect("simulate a later release that permits fresh requests");
+    let err = users
+        .submit(&subject, "operator", None)
+        .await
+        .expect_err("this release cannot choose between request histories");
+    assert!(err.to_string().contains("exactly one saved request"));
 }
 
 #[tokio::test]
@@ -117,10 +168,13 @@ async fn migration_schema_user_target_constraint_matches_desired_state() {
         Some("entity_deletion_requests_entity_type_check")
     );
     let users = Db::from_pool(pool.clone()).user_deletion_store();
-    users
+    let legacy = users
         .submit("demo:old-client", "operator", None)
         .await
         .unwrap();
+    assert!(super::UserDeletionInventory::read(&legacy)
+        .unwrap()
+        .is_simulation());
     users
         .submit(&"ab".repeat(32), "operator", None)
         .await

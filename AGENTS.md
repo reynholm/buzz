@@ -107,6 +107,14 @@ confirmation, not app runs.
    If later edits change behavior, remove it and return the PR to draft until the
    affected steps are redone.
 
+If an upgrade requires operator action, add an **Upgrade notes** section to
+the PR before requesting review. Write it for someone running their own Buzz
+instance. State which installations are affected, when operators need to act,
+what they need to do, and how they can verify it is safe to proceed. Link
+public documentation for longer procedures. Keep environment names, internal
+topology, contacts, schedules, and private links in the affected deployment's
+private coordination channel.
+
 ## Reviewing
 
 - Before reviewing, read [VISION.md](VISION.md), the `VISION_*.md` docs for the affected surface, and the PR's stated goal and linked
@@ -151,6 +159,9 @@ See [RELEASING.md](RELEASING.md) for the desktop release flow and
 [CONTRIBUTING.md § Ecosystem](CONTRIBUTING.md#ecosystem) for contributor
 access information.
 
+Protocol specifications live in `docs/nips/` and their formal models in
+`docs/formal/nip-<name>/`. Client implementations follow those specifications.
+
 ---
 
 ## Repo Structure
@@ -163,9 +174,10 @@ crates/
   buzz-db             # Postgres event store and data access layer
   buzz-auth           # Authentication and authorization
   buzz-pubsub         # Redis pub/sub fan-out, presence, typing indicators
-  buzz-search         # Postgres FTS full-text search
+  buzz-search         # Postgres FTS and OpenSearch message search + indexer
   buzz-audit          # Hash-chain audit log
   buzz-media          # Blossom/S3 media storage
+  buzz-outbox         # Workers for the generic transactional outbox in buzz-db
   # Agent surface
   buzz-acp            # ACP harness bridging Buzz events to AI agents
   buzz-agent          # Minimal ACP-compliant agent (non-streaming, tool-calls-as-output)

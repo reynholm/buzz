@@ -66,6 +66,7 @@ mod tests {
                 .unwrap()
         };
         let auth = |keys: &Keys| IngestAuth::Http {
+            issuer: None,
             pubkey: keys.public_key(),
             scopes: vec![Scope::MessagesWrite],
             auth_method: super::super::HttpAuthMethod::Nip98,

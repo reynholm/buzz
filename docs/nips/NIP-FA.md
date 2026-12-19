@@ -117,7 +117,7 @@ Content-Type: application/json
 ```
 
 - `relay_url` selects an adapter-configured relay; the adapter MUST NOT fetch it. An adapter MAY obtain its exact relay list from a configured, authenticated source; it MUST still compare `relay_url` exactly. Clients MUST send it in the canonical form `wss://host[:port]`, with the scheme in lowercase, a DNS host as its lowercase ASCII (A-label) form with no trailing dot, an IPv4 host in dotted-decimal form, an IPv6 host in brackets in its [RFC 5952](https://www.rfc-editor.org/rfc/rfc5952) text form (for example `wss://[2001:db8::1]:8443`), the default port omitted, and no trailing slash, path, query, or fragment. Relay authorities on port 80 are not supported: clients MUST NOT send, and adapters MUST NOT configure, a `relay_url` with port 80. Adapters MUST configure relays in this canonical form and MUST compare `relay_url` against it exactly. An unknown relay MUST be rejected with 403 `authorization_denied`.
-- `nostr_pubkey` is the lowercase hex key the client will authenticate to the relay with. The NIP-98 event MUST be signed by this key, use kind `27235`, carry exactly one `u` tag equal to the absolute URL of this endpoint, exactly one `method` tag of `POST`, and exactly one `payload` tag equal to the lowercase hex SHA-256 of the exact request body bytes. Its `created_at` MUST be no more than 60 seconds old and MUST NOT be more than 5 seconds in the future.
+- `nostr_pubkey` is the lowercase hex key the client will authenticate to the relay with. The NIP-98 event MUST be signed by this key, use kind `27235`, carry exactly one `u` tag equal to the absolute URL of this endpoint, exactly one `method` tag of `POST`, and exactly one `payload` tag equal to the lowercase hex SHA-256 of the exact request body bytes. Its `created_at` MUST be no more than 120 seconds old and MUST NOT be more than 120 seconds in the future.
 - The request body is limited to 4096 bytes and MUST NOT be content-encoded. A content-encoded body, such as a gzipped body, MUST be rejected with 400 `invalid_request`. Unknown fields MUST be rejected with 400 `invalid_request`.
 - Credential handling is covered in [Security Considerations](#security-considerations).
 
@@ -135,7 +135,7 @@ Success response (`200`, `Cache-Control: no-store`):
 
 Adapters MUST issue dedicated [NIP-FI](NIP-FI.md) assertions whose protected `typ` is exactly `nip-fi+jwt` and that carry the NIP-FI required claims; as NIP-FI requires, `sub` is never an email address. The assertion's `aud` MUST be `https://` followed by the authority of the canonical `relay_url`, unchanged: `wss://community.example.com` maps to `https://community.example.com`, `wss://c.example.com:8443` to `https://c.example.com:8443`, and `wss://[2001:db8::1]:8443` to `https://[2001:db8::1]:8443`. This is the canonical host URI of the community the relay resolves from the connection's `Host`. The assertion's `nostr_pubkey` MUST be the key that signs the NIP-42 relay login; the relay rejects any other key. Clients MUST reject a response whose `nostr_pubkey` differs from the key sent in the request.
 
-An adapter MUST NOT issue an assertion for an agent key through a user's own authentication. It MUST issue agent-key assertions only under an owner-authorized grant: a durable record, created through the owner's own authentication, that binds the agent key to the owner. A grant MAY be held by the agent as a credential or kept by the adapter for agents it operates. The adapter MUST issue only while the owner authorization recorded in the grant remains valid. Revoking the owner MUST invalidate every grant the owner authorized before the revocation, and a later authentication by the owner MUST NOT revalidate them. Agent-key assertions follow NIP-FI "Agent keys". [Agent keys](#agent-keys) defines the grant routes.
+An adapter MUST NOT issue an assertion for an agent key through a user's own authentication. It MUST issue agent-key assertions only under an owner-authorized grant: a durable record, created through the owner's own authentication, that binds the agent key to the owner. A grant MAY be held by the agent as a credential or kept by the adapter for agents it operates. The adapter MUST issue only while the owner authorization recorded in the grant remains valid. Revoking the owner MUST invalidate every grant the owner authorized before the revocation, and a later authentication by the owner MUST NOT revalidate them. To revoke live sessions and pending deferred actions (such as [NIP-SL](NIP-SL.md) scheduled sends) of both the owner and their agents, the adapter sends a [NIP-FI](NIP-FI.md#deferred-actions) disconnect command for the owner's key (`nostr_owner_pubkey`). Agent-key assertions follow NIP-FI "Agent keys". [Agent keys](#agent-keys) defines the grant routes.
 
 A client that rejects a `200` response, including one it cannot parse, MUST treat it as a refusal: keep the session, show it as refused, and not retry automatically.
 
@@ -275,15 +275,45 @@ Nostr-Federated-Identity: Bearer <compact-JWS-assertion>
 
 WebSocket connections send only `Nostr-Federated-Identity` on the upgrade request and then prove the key with NIP-42 AUTH. Blossom media routes carry a kind `24242` event in `Authorization`. See NIP-FI for both.
 
+## Optional operator account deletion
+
+For an approved account deletion, a relay operator can configure the adapter base URL
+(`{adapter_base}`). Both routes accept authenticated POST requests from the authorized operator workload.
+Adapters MUST restrict these routes to that workload and validate the target in
+the configured identity domain. Clients and ordinary user sessions have no authority
+to invoke them. The operator configures authenticated transport separately.
+
+Both requests contain a `request_id` (the deletion UUID) and `pubkey` (the
+human's lowercase hex public key). On success, return HTTP 200 and echo both
+fields. The request ID correlates the operation with an approved deletion.
+It does not by itself guarantee deduplication.
+
+| Route | When called | Additional success fields |
+| --- | --- | --- |
+| `POST {adapter_base}/v1/identity/block-access` | Before local cleanup. Block new access and revoke existing sessions and agent authorizations for the target. | `identity_blocked: true`, `identity_revoked: true`, and an RFC 3339 `revoked_at` |
+| `POST {adapter_base}/v1/identity/delete-account` | After local cleanup is verified. Remove the target's upstream login and adapter account. | `account_deleted: true` once both are gone |
+
+Before returning a block receipt, the adapter MUST stop issuing NIP-FI assertions
+for the user and for every agent grant the user authorized. It MUST disconnect
+the user's key and each affected agent key using the
+[NIP-FI issuer-to-relay Admin disconnect API](NIP-FI.md#admin-disconnect-api).
+
+When a lookup succeeds and finds no adapter account for the key, either route MAY return HTTP 404 with exactly `{"error":"account_not_found","request_id":"…","pubkey":"…"}`. The ID and key MUST match the request. This response describes the adapter account only. Identity conflicts and dependency failures MUST return a different error.
+
+A timeout, partial deletion, or response that fails to confirm the requested
+operation requires inspection before another attempt. A deployment without
+an identity provider can skip both operations and complete local cleanup.
+
 ## Security Considerations
 
 - Clients MUST send `session_token` only to the adapter's origin (the scheme, host, and port of `{adapter_base}`), and MUST NOT send it to a relay or any other origin. A leaked session token lets its holder request assertions for a key they control until the adapter binds the user to a key.
 - Clients MUST send agent grants only to the adapter's origin, under the same rule. Clients MUST NOT send a session token or agent grant through, or replay it to, a redirect target.
 - Clients and adapters MUST NOT log credentials: the `Authorization` and `Nostr-Authorization` header values on every adapter request, including `/v1/session`; the `handoff_secret` and `session_token` values in the code exchange request and response; `subject_token`, `owner_attestation`, and `access_token` in the agent grant exchange.
+- A block receipt confirms the adapter revoked access. Communities that admit users without federated identity can still accept the user’s or an agent’s key during cleanup or afterward.
 
 ## Privacy
 
-NIP-FI defines no public identity projection. Adapter responses are private login state by default. Clients MUST NOT publish `profile_projection` fields to a public Nostr profile unless the operator has explicitly opted into managed public profiles. Operators that want managed public profiles MUST make that an explicit policy choice and provide explicitly publishable `profile_projection` fields. Raw upstream claims, legal names, emails, issuer identifiers, subjects, and assertion contents MUST NOT be written to public Nostr events implicitly.
+NIP-FI's only public identity projection is the relay's verified profile, limited to fields the issuer marked publishable. Adapter responses are private login state by default. Clients MUST NOT publish `profile_projection` fields from an adapter response to a public Nostr profile unless the operator has explicitly opted into managed public profiles. This does not limit a client copying its own names from the relay's verified profile into its kind:0 on that relay, which NIP-FI allows: the copy reveals nothing that profile does not already publish there. Operators that want managed public profiles MUST make that an explicit policy choice and provide explicitly publishable `profile_projection` fields. Raw upstream claims, legal names, emails, issuer identifiers, subjects, and assertion contents MUST NOT be written to public Nostr events implicitly.
 
 ## Out of scope
 

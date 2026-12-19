@@ -143,6 +143,7 @@ buzz-media          (Blossom/S3 media storage)
 buzz-cli            (agent-first CLI)
 buzz-admin          (operator CLI: relay membership + key generation)
 buzz-test-client    (integration test harness + manual CLI)
+buzz-outbox         (workers that drain the buzz-db outbox; not yet used by the relay)
 ```
 
 **Key architectural principle:** The relay is the single source of truth. `buzz-relay` orchestrates all subsystems by calling them directly — it imports `buzz-db`, `buzz-auth`, `buzz-pubsub`, `buzz-search`, `buzz-audit`, and `buzz-workflow`. However, those subsystems are isolated from each other: `buzz-workflow` never calls `buzz-pubsub`, `buzz-search` never calls `buzz-db`, etc. The one sanctioned exception is `buzz-audit`, which calls `buzz_db::deletion::guard_community_write` to admit each audit append into its community before taking the chain lock. Cross-subsystem coordination happens only through the relay. In multi-community mode, the relay also owns propagation of `TenantContext`; service crates should receive community-scoped inputs rather than independently deriving tenancy from client-controlled event tags.
@@ -472,6 +473,7 @@ All database access. Uses `sqlx::query()` (runtime, not compile-time macros) —
 | `reaction.rs` | Reaction storage and retrieval |
 | `thread.rs` | Thread/reply tracking |
 | `user.rs` | User profile storage |
+| `outbox.rs` | Generic transactional outbox: enqueue in an admitted transaction, scope scans, scope-keyed leased claims, lease-fenced finish, scope-keyed prune |
 | `error.rs` | Database error types |
 
 **Channel types:** `Stream`, `Forum`, `Dm`, `Workflow`, `System`  
@@ -607,6 +609,56 @@ events (indexing is the `search_tsv` generated column on the `events` insert).
 
 ---
 
+### buzz-outbox — Outbox Workers
+
+Runs the generic transactional outbox in `buzz-db` (`store/outbox.rs`). A
+writer queues an item in the admitted transaction that makes the change, so
+the change and its follow-up work commit together. Every item belongs to one
+`buzz_db::Scope`, a channel or the community's home, and its dedup key is
+unique within that scope and kind. The writer's `AdmittedTx` scope must
+cover the item's scope.
+
+A `Worker` for one kind scans for scopes with due items, the one read across
+scopes, and claims up to one batch from them in turn, each claim keyed by its
+scope. It runs its `Handler` on every item of the batch at once, starting
+each scope's items as soon as its claim returns, so the batch size is also
+the handler concurrency, and records each outcome: done
+(deleted, or kept as a record that holds its dedup key), retry with jittered
+exponential backoff, defer (due again later on the same attempt), or fail. A
+claim fails items that expired or used every attempt. Each claim's deadline
+is its lease, less a margin, from just before the claim. The worker abandons
+a handler still running at its deadline and retries the item, and starts no
+handler after it: an item from a claim that came back late is released at
+once, which hands back its attempt. A finish locks the item and changes it
+only while its claim still holds it and, except for a release, while the
+lease has not ended by the database clock at that moment, so a worker whose
+lease ended records no work, whether or not another claim took the item. A
+release lands after the lease only if no other claim took the item. A lease
+that ends without a finish or release counts as an attempt, the same as a
+crash; the worker releases a late batch at once, so this happens only when
+the release itself is delayed past the lease. Delivery is at least once
+while a worker reaches the database within its lease; an item with
+`max_attempts` 1 can be exhausted without a handler run if its worker stalls
+for a full lease. Each `Policy` sets a kind's batch, lease, poll interval,
+backoff and record retention, with floors on every interval and the lease; a
+deferral waits at least the poll interval. The worker prunes old records
+itself, one scope at a time.
+
+Every claim, finish and prune runs under community admission, so a community
+whose deletion has started is refused and its rows go with the deletion
+purge. The scans apply no admission; the worker leaves a community whose
+claim admission refuses out of its scans for a minute, and after a refusal
+scans again at once without it, so such rows cannot hide other scopes. Once
+shutdown starts the worker begins no new claim or prune round. A scope whose claim comes back empty without a refusal is left
+out only for the rest of that tick. The crate has no SQL: `Queue` is the storage seam, and
+`buzz_db::outbox::OutboxStore` (from `Db::outbox_store()`) implements it. Metrics: `buzz_outbox_items_total{kind,outcome}` and
+`buzz_outbox_age_seconds{kind}`.
+
+**Does NOT:** run in the relay yet. The existing per-feature outboxes keep
+their own tables until each moves here in its own change.
+
+---
+
 ### buzz-audit — Hash-Chain Audit Log
 
 Tamper-evident append-only log with SHA-256 hash chaining.
@@ -653,10 +705,11 @@ Note: Both `TriggerDef` and `ActionDef` use serde internally-tagged enums. Trigg
 | Action | Description |
 |--------|-------------|
 | `send_message` | Post to the workflow's channel (or override channel) |
+| `send_dm` | Send a private message to a fixed recipient or to the triggering user. The workflow owner needs current owner or admin access in its channel. |
 | `send_dm` | Direct message to a user (pubkey hex or `{{trigger.author}}`) |
 | `set_channel_topic` | Update channel topic |
 | `add_reaction` | React to the trigger message |
-| `call_webhook` | HTTP POST to external URL (SSRF-protected, redirects disabled, 1 MiB response cap) |
+| `call_webhook` | Makes a request to a validated public HTTP(S) URL with redirects disabled and a 1 MiB response cap |
 | `request_approval` | Suspend execution; fields: `from`, `message`, `timeout` (default 24h) |
 | `delay` | Pause execution (max 300 seconds) |
 
@@ -722,11 +775,12 @@ pub struct AppState {
 ```
 
 Postgres pools use the closed physical role vocabulary `writer`, `reader`,
-`audit`, and `search`. The periodic sampler retains cheap SQLx pool handles and
-exports `buzz_db_pool_connections{pool_role,state}` for the bounded states
-`idle` and `active`, `buzz_db_pool_max_connections{pool_role}` for capacity,
-and `buzz_db_pool_configured{pool_role}`. All four roles are always present (16
-raw gauge series total); absent optional pools report zero. Current pool size is
+`audit`, `search`, `host_policy`, and `search_indexer`. The periodic sampler
+retains cheap SQLx pool handles and exports
+`buzz_db_pool_connections{pool_role,state}` for the bounded states `idle` and
+`active`, `buzz_db_pool_max_connections{pool_role}` for capacity, and
+`buzz_db_pool_configured{pool_role}`. All six roles are always present (24 raw
+gauge series total); absent optional pools report zero. Current pool size is
 exactly the sum of its idle and active connection gauges. The legacy
 `buzz_db_pool_*` writer gauges and `buzz_db_read_pool_*` reader gauges remain
 for dashboard compatibility. Pool sizing and aggregate deployment connection
@@ -744,7 +798,7 @@ pub struct ConnectionState {
 pub enum AuthState { Pending { challenge: String }, Authenticated(AuthContext), Failed }
 ```
 
-**Community FI admission:** Protected HTTP and root/audio WebSocket requests read the normalized Host's active authentication policy from the primary database. Stored `requires_nip_fi` OR global enforce requires FI; repair mode denies first. HTTP middleware shares one request-local policy read with handlers. Root NIP-11 and `/info` publish a no-store host-specific requirement and compatible capability fields. Policy lookup failure is unavailable, never optional. See [community auth upgrades](docs/community-auth-upgrades.md); completed activation additionally requires existing-session drain evidence.
+**Community FI admission:** Protected HTTP and root/audio WebSocket requests read the normalized Host's active authentication policy from the primary database. Stored `requires_nip_fi` OR global enforce requires FI, as does membership in the shadow-mode `BUZZ_NIP_FI_ENFORCE_PERCENT` cohort; repair mode denies first. HTTP middleware shares one request-local policy read with handlers. Root NIP-11 and `/info` publish a no-store host-specific requirement and compatible capability fields. Policy lookup failure is unavailable, never optional. See [community auth upgrades](docs/community-auth-upgrades.md); completed activation additionally requires existing-session drain evidence.
 
 **HTTP endpoints:**
 
@@ -823,6 +877,8 @@ Subcommands:
 | `add-member` | Add a pubkey to the relay membership list (`--pubkey`, `--role`); accepts npub or hex; publishes kind:13534 roster |
 | `remove-member` | Remove a pubkey from the relay membership list (`--pubkey`, optional `--role` guard); publishes kind:13534 roster |
 | `list-members` | List all relay members |
+| `membership-policy` | Close, open or show one community's members-only setting through the signed operator route (`--origin`, `--key-file`, `--community-id`, `--host`, then `close`, `open` or `status`) |
+| `backfills` | List, show, start, pause, resume, retry, or validate operator-managed data backfills through the signed `/api/admin/v1/backfills` routes on the admin host (`--origin`, `--key-file`; see `docs/data-backfills.md`) |
 | `generate-key` | Generate a new Nostr keypair (for bootstrapping) |
 | `deletions` | Submit, inspect, approve, abort, unblock, run, or drain durable whole-community deletion requests |
 | `storage-snapshot` | Run one isolated S3 accounting scan and publish its complete Postgres snapshot |
@@ -989,4 +1045,4 @@ These are verified gaps in the current implementation — not design aspirations
 | 3 | **No dedicated typing REST endpoint** | Typing indicators (kind 20002) are delivered via both local fan-out and Redis pub/sub (cross-node). There is no REST endpoint to query current typers — `/api/presence` returns online/away status only, not typing state. |
 | 4 | **Huddle recording/tracks not built** | Voice, room lifecycle, and join/leave/end events are wired (see Huddle Audio above). Recording and per-track publishing have reserved kinds but no producer yet. |
 | 5 | **Approval gates not wired end-to-end** | The executor returns `StepResult::Suspended` and the relay has grant/deny API endpoints with DB CRUD, but the engine intercepts before creating `WaitingApproval` rows — runs that hit an approval gate are marked as Failed (🚧 WF-08). |
-| 6 | **Workflow actions partially stubbed** | The `send_dm` and `set_channel_topic` workflow actions are in the schema but return `NotImplemented` — a run that reaches one fails at execution (🚧 WF-07). |
+| 6 | **Workflow actions partially stubbed** | The `set_channel_topic` workflow action is in the schema and returns `NotImplemented` at execution (🚧 WF-07). |

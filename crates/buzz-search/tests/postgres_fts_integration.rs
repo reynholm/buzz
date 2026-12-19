@@ -113,6 +113,7 @@ async fn search_finds_event_in_same_community() {
     let svc = SearchService::new(pool.clone());
     let result = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c_a,
             q: "wonderland".into(),
             channel_scope: ChannelScope::Any,
@@ -124,6 +125,7 @@ async fn search_finds_event_in_same_community() {
             per_page: 10,
             mode: buzz_search::SearchMode::FullText,
             sort: buzz_search::SearchSort::Relevance,
+            from: None,
         })
         .await
         .expect("search ok");
@@ -162,6 +164,7 @@ async fn search_does_not_return_other_community_events() {
     let svc = SearchService::new(pool.clone());
     let result_a = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c_a,
             q: "unique-token-xyz".into(),
             channel_scope: ChannelScope::Any,
@@ -173,6 +176,7 @@ async fn search_does_not_return_other_community_events() {
             per_page: 10,
             mode: buzz_search::SearchMode::FullText,
             sort: buzz_search::SearchSort::Relevance,
+            from: None,
         })
         .await
         .unwrap();
@@ -180,6 +184,7 @@ async fn search_does_not_return_other_community_events() {
 
     let result_b = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c_b,
             q: "unique-token-xyz".into(),
             channel_scope: ChannelScope::Any,
@@ -191,6 +196,7 @@ async fn search_does_not_return_other_community_events() {
             per_page: 10,
             mode: buzz_search::SearchMode::FullText,
             sort: buzz_search::SearchSort::Relevance,
+            from: None,
         })
         .await
         .unwrap();
@@ -225,6 +231,7 @@ async fn kind0_search_by_display_name_works_without_flattening() {
     for q in ["wonderland", "alice", "alice@buzz.app"] {
         let r = svc
             .search(&SearchQuery {
+                has: Vec::new(),
                 community: c,
                 q: q.to_string(),
                 channel_scope: ChannelScope::Any,
@@ -236,6 +243,7 @@ async fn kind0_search_by_display_name_works_without_flattening() {
                 per_page: 10,
                 mode: buzz_search::SearchMode::FullText,
                 sort: buzz_search::SearchSort::Relevance,
+                from: None,
             })
             .await
             .unwrap();
@@ -286,6 +294,7 @@ async fn short_kind0_prefix_prioritizes_exact_lexeme_on_a_noisy_page() {
     let svc = SearchService::new(pool.clone());
     let first_page = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c,
             q: "jm".into(),
             channel_scope: ChannelScope::Any,
@@ -297,6 +306,7 @@ async fn short_kind0_prefix_prioritizes_exact_lexeme_on_a_noisy_page() {
             per_page: 3,
             mode: buzz_search::SearchMode::Prefix,
             sort: buzz_search::SearchSort::Relevance,
+            from: None,
         })
         .await
         .expect("short profile prefix search ok");
@@ -391,6 +401,7 @@ async fn prefix_mode_matches_final_token_prefix_without_changing_full_text() {
     let svc = SearchService::new(pool.clone());
     let full_text = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c,
             q: "pro".into(),
             channel_scope: ChannelScope::Any,
@@ -402,6 +413,7 @@ async fn prefix_mode_matches_final_token_prefix_without_changing_full_text() {
             per_page: 10,
             mode: buzz_search::SearchMode::FullText,
             sort: buzz_search::SearchSort::Relevance,
+            from: None,
         })
         .await
         .expect("full text search ok");
@@ -417,6 +429,7 @@ async fn prefix_mode_matches_final_token_prefix_without_changing_full_text() {
 
     let prefix = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c,
             q: "pro".into(),
             channel_scope: ChannelScope::Any,
@@ -428,6 +441,7 @@ async fn prefix_mode_matches_final_token_prefix_without_changing_full_text() {
             per_page: 10,
             mode: buzz_search::SearchMode::Prefix,
             sort: buzz_search::SearchSort::Relevance,
+            from: None,
         })
         .await
         .expect("prefix search ok");
@@ -547,6 +561,7 @@ async fn prefix_mode_matches_final_token_prefix_without_changing_full_text() {
     ] {
         let result = svc
             .search(&SearchQuery {
+                has: Vec::new(),
                 community: c,
                 q: q.into(),
                 channel_scope: ChannelScope::Any,
@@ -558,6 +573,7 @@ async fn prefix_mode_matches_final_token_prefix_without_changing_full_text() {
                 per_page: 10,
                 mode: buzz_search::SearchMode::Prefix,
                 sort,
+                from: None,
             })
             .await
             .expect("prefix search ok");
@@ -571,6 +587,7 @@ async fn prefix_mode_matches_final_token_prefix_without_changing_full_text() {
     // matches the contraction exactly.
     let full_text_contraction = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c,
             q: "don't".into(),
             channel_scope: ChannelScope::Any,
@@ -582,6 +599,7 @@ async fn prefix_mode_matches_final_token_prefix_without_changing_full_text() {
             per_page: 10,
             mode: buzz_search::SearchMode::FullText,
             sort: buzz_search::SearchSort::Relevance,
+            from: None,
         })
         .await
         .expect("full text search ok");
@@ -596,6 +614,7 @@ async fn prefix_mode_matches_final_token_prefix_without_changing_full_text() {
 
     let multi_token_prefix = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c,
             q: "project pla".into(),
             channel_scope: ChannelScope::Any,
@@ -607,6 +626,7 @@ async fn prefix_mode_matches_final_token_prefix_without_changing_full_text() {
             per_page: 10,
             mode: buzz_search::SearchMode::Prefix,
             sort: buzz_search::SearchSort::Relevance,
+            from: None,
         })
         .await
         .expect("multi-token prefix search ok");
@@ -615,6 +635,7 @@ async fn prefix_mode_matches_final_token_prefix_without_changing_full_text() {
 
     let completed_token_is_exact = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c,
             q: "project plan".into(),
             channel_scope: ChannelScope::Any,
@@ -626,6 +647,7 @@ async fn prefix_mode_matches_final_token_prefix_without_changing_full_text() {
             per_page: 10,
             mode: buzz_search::SearchMode::Prefix,
             sort: buzz_search::SearchSort::Relevance,
+            from: None,
         })
         .await
         .expect("completed-token exact + trailing-prefix search ok");
@@ -665,6 +687,7 @@ async fn prefix_mode_handles_tsquery_boundary_punctuation() {
     let svc = SearchService::new(pool.clone());
     let result = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c,
             q: "operators ' : & | ( ) ! alpha bet".into(),
             channel_scope: ChannelScope::Any,
@@ -676,6 +699,7 @@ async fn prefix_mode_handles_tsquery_boundary_punctuation() {
             per_page: 10,
             mode: buzz_search::SearchMode::Prefix,
             sort: buzz_search::SearchSort::Relevance,
+            from: None,
         })
         .await
         .expect("prefix punctuation search ok");
@@ -724,6 +748,7 @@ async fn prefix_mode_preserves_storage_level_privacy_exclusions() {
     let svc = SearchService::new(pool.clone());
     let result = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c,
             q: "prefixpriv".into(),
             channel_scope: ChannelScope::Any,
@@ -735,6 +760,7 @@ async fn prefix_mode_preserves_storage_level_privacy_exclusions() {
             per_page: 10,
             mode: buzz_search::SearchMode::Prefix,
             sort: buzz_search::SearchSort::Relevance,
+            from: None,
         })
         .await
         .expect("prefix privacy search ok");
@@ -784,6 +810,7 @@ async fn prefix_relevance_ranks_only_the_newest_matches() {
 
     let svc = SearchService::new(pool.clone());
     let query = |q: &str, mode, page| SearchQuery {
+        has: Vec::new(),
         community: c,
         q: q.into(),
         channel_scope: ChannelScope::Any,
@@ -795,6 +822,7 @@ async fn prefix_relevance_ranks_only_the_newest_matches() {
         per_page: 20,
         mode,
         sort: buzz_search::SearchSort::Relevance,
+        from: None,
     };
     let ids = |r: buzz_search::SearchResult| r.hits.iter().map(|h| h.event_id).collect::<Vec<_>>();
 
@@ -900,6 +928,7 @@ async fn channel_scope_restricts_results() {
     // restrict to ch_a, exclude global
     let r = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c,
             q: "shared-token".into(),
             channel_scope: ChannelScope::Channels(vec![ch_a]),
@@ -911,6 +940,7 @@ async fn channel_scope_restricts_results() {
             per_page: 10,
             mode: buzz_search::SearchMode::FullText,
             sort: buzz_search::SearchSort::Relevance,
+            from: None,
         })
         .await
         .unwrap();
@@ -920,6 +950,7 @@ async fn channel_scope_restricts_results() {
     // restrict to ch_a + include global
     let r = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c,
             q: "shared-token".into(),
             channel_scope: ChannelScope::ChannelsOrChannelLess(vec![ch_a]),
@@ -931,6 +962,7 @@ async fn channel_scope_restricts_results() {
             per_page: 10,
             mode: buzz_search::SearchMode::FullText,
             sort: buzz_search::SearchSort::Relevance,
+            from: None,
         })
         .await
         .unwrap();
@@ -939,6 +971,7 @@ async fn channel_scope_restricts_results() {
     // no channel constraint
     let r = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c,
             q: "shared-token".into(),
             channel_scope: ChannelScope::Any,
@@ -950,6 +983,7 @@ async fn channel_scope_restricts_results() {
             per_page: 10,
             mode: buzz_search::SearchMode::FullText,
             sort: buzz_search::SearchSort::Relevance,
+            from: None,
         })
         .await
         .unwrap();
@@ -958,6 +992,7 @@ async fn channel_scope_restricts_results() {
     // empty accessible channels + exclude global = zero
     let r = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c,
             q: "shared-token".into(),
             channel_scope: ChannelScope::Channels(vec![]),
@@ -969,6 +1004,7 @@ async fn channel_scope_restricts_results() {
             per_page: 10,
             mode: buzz_search::SearchMode::FullText,
             sort: buzz_search::SearchSort::Relevance,
+            from: None,
         })
         .await
         .unwrap();
@@ -998,6 +1034,7 @@ async fn deleted_events_are_excluded() {
     let svc = SearchService::new(pool.clone());
     let r = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c,
             q: "deleted-token-q".into(),
             channel_scope: ChannelScope::Any,
@@ -1009,6 +1046,7 @@ async fn deleted_events_are_excluded() {
             per_page: 10,
             mode: buzz_search::SearchMode::FullText,
             sort: buzz_search::SearchSort::Relevance,
+            from: None,
         })
         .await
         .unwrap();
@@ -1030,6 +1068,7 @@ async fn empty_query_returns_empty_result_no_roundtrip() {
     for q in ["", "   "] {
         let r = svc
             .search(&SearchQuery {
+                has: Vec::new(),
                 community: c,
                 q: q.into(),
                 channel_scope: ChannelScope::Any,
@@ -1041,6 +1080,7 @@ async fn empty_query_returns_empty_result_no_roundtrip() {
                 per_page: 10,
                 mode: buzz_search::SearchMode::FullText,
                 sort: buzz_search::SearchSort::Relevance,
+                from: None,
             })
             .await
             .unwrap();
@@ -1098,6 +1138,7 @@ async fn since_until_filters() {
 
     let r = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c,
             q: "time-token-zz".into(),
             channel_scope: ChannelScope::Any,
@@ -1109,6 +1150,7 @@ async fn since_until_filters() {
             per_page: 10,
             mode: buzz_search::SearchMode::FullText,
             sort: buzz_search::SearchSort::Relevance,
+            from: None,
         })
         .await
         .unwrap();
@@ -1143,6 +1185,7 @@ async fn pagination_works() {
 
     let r = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c,
             q: "page-token-qq".into(),
             channel_scope: ChannelScope::Any,
@@ -1154,6 +1197,7 @@ async fn pagination_works() {
             per_page: 3,
             mode: buzz_search::SearchMode::FullText,
             sort: buzz_search::SearchSort::Relevance,
+            from: None,
         })
         .await
         .unwrap();
@@ -1161,6 +1205,7 @@ async fn pagination_works() {
 
     let r2 = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c,
             q: "page-token-qq".into(),
             channel_scope: ChannelScope::Any,
@@ -1172,6 +1217,7 @@ async fn pagination_works() {
             per_page: 3,
             mode: buzz_search::SearchMode::FullText,
             sort: buzz_search::SearchSort::Relevance,
+            from: None,
         })
         .await
         .unwrap();
@@ -1227,6 +1273,7 @@ async fn newest_sort_pages_by_time_then_id_within_scope() {
         let svc = svc.clone();
         async move {
             svc.search(&SearchQuery {
+                has: Vec::new(),
                 community: c,
                 q: "sortword".into(),
                 channel_scope: ChannelScope::Channels(vec![channel]),
@@ -1238,6 +1285,7 @@ async fn newest_sort_pages_by_time_then_id_within_scope() {
                 per_page: 2,
                 mode: buzz_search::SearchMode::FullText,
                 sort,
+                from: None,
             })
             .await
             .unwrap()
@@ -1271,13 +1319,6 @@ async fn channel_less_only_excludes_per_channel_events() {
     // community channels rather than restricting to channel-less events.
     // `ChannelScope::ChannelLessOnly` is the variant that the old type
     // could not express.
-    //
-    // Adversarial check: mutate this test's expectation to `>= 2` and the
-    // assertion goes red against the new SQL `AND channel_id IS NULL`,
-    // proving the predicate bites. Mutate `query.rs` `ChannelLessOnly` arm
-    // to a no-op (the `Any` semantic the old code emitted) and this test
-    // also goes red — three hits instead of one — proving the fix is the
-    // emitted predicate, not the variant name.
     let (pool, schema) = setup().await;
 
     let c = mk_community(&pool, "a.example").await;
@@ -1329,10 +1370,24 @@ async fn channel_less_only_excludes_per_channel_events() {
     )
     .await;
 
+    let home = rand_bytes32();
+    insert_event(
+        &pool,
+        c,
+        home,
+        pk,
+        9,
+        "fence-token home sentinel",
+        Some(buzz_db::HOME_CHANNEL_ID),
+        1_700_000_003,
+    )
+    .await;
+
     let svc = SearchService::new(pool.clone());
 
     let r = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c,
             q: "fence-token".into(),
             channel_scope: ChannelScope::ChannelLessOnly,
@@ -1344,15 +1399,13 @@ async fn channel_less_only_excludes_per_channel_events() {
             per_page: 10,
             mode: buzz_search::SearchMode::FullText,
             sort: buzz_search::SearchSort::Relevance,
+            from: None,
         })
         .await
         .unwrap();
-    assert_eq!(
-        r.hits.len(),
-        1,
-        "ChannelLessOnly must return only the channel_id IS NULL row"
-    );
-    assert_eq!(r.hits[0].channel_id, None);
+    assert_eq!(r.hits.len(), 2, "both channel-less forms must match");
+    assert!(r.hits.iter().all(|hit| hit.channel_id.is_none()));
+    assert!(r.hits.iter().any(|hit| hit.event_id == home));
 
     teardown(pool, &schema).await;
 }
@@ -1382,6 +1435,7 @@ async fn nul_bytes_in_query_are_sanitized() {
     let svc = SearchService::new(pool.clone());
     let result = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c,
             q: "foo\0bar".into(),
             channel_scope: ChannelScope::Any,
@@ -1393,6 +1447,7 @@ async fn nul_bytes_in_query_are_sanitized() {
             per_page: 10,
             mode: buzz_search::SearchMode::FullText,
             sort: buzz_search::SearchSort::Relevance,
+            from: None,
         })
         .await
         .expect("NUL-containing search query should not bubble a Postgres error");
@@ -1426,6 +1481,7 @@ async fn enormous_page_number_is_clamped() {
     let svc = SearchService::new(pool.clone());
     let result = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c,
             q: "clamp-token".into(),
             channel_scope: ChannelScope::Any,
@@ -1437,6 +1493,7 @@ async fn enormous_page_number_is_clamped() {
             per_page: 10,
             mode: buzz_search::SearchMode::FullText,
             sort: buzz_search::SearchSort::Relevance,
+            from: None,
         })
         .await
         .expect("huge page number should be bounded, not error");
@@ -1456,6 +1513,7 @@ async fn very_long_query_is_bounded_before_pg_parse() {
     let svc = SearchService::new(pool.clone());
     let result = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c,
             q: "x".repeat(10_000),
             channel_scope: ChannelScope::Any,
@@ -1467,6 +1525,7 @@ async fn very_long_query_is_bounded_before_pg_parse() {
             per_page: 10,
             mode: buzz_search::SearchMode::FullText,
             sort: buzz_search::SearchSort::Relevance,
+            from: None,
         })
         .await
         .expect("long search query should be capped before Postgres parses it");
@@ -1598,6 +1657,7 @@ async fn excluded_kinds_are_storage_level_unsearchable() {
     let svc = SearchService::new(pool.clone());
     let result = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c,
             q: token.into(),
             channel_scope: ChannelScope::Any,
@@ -1609,6 +1669,7 @@ async fn excluded_kinds_are_storage_level_unsearchable() {
             per_page: 10,
             mode: buzz_search::SearchMode::FullText,
             sort: buzz_search::SearchSort::Relevance,
+            from: None,
         })
         .await
         .expect("search ok");
@@ -1695,6 +1756,7 @@ async fn author_only_kinds_are_storage_level_unsearchable() {
     let svc = SearchService::new(pool.clone());
     let result = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c,
             q: token.into(),
             channel_scope: ChannelScope::Any,
@@ -1706,6 +1768,7 @@ async fn author_only_kinds_are_storage_level_unsearchable() {
             per_page: 100,
             mode: buzz_search::SearchMode::FullText,
             sort: buzz_search::SearchSort::Relevance,
+            from: None,
         })
         .await
         .expect("search ok");
@@ -1803,6 +1866,7 @@ async fn p_gated_persistent_kinds_have_storage_null_tsvector() {
     let svc = SearchService::new(pool.clone());
     let result = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c,
             q: token.into(),
             channel_scope: ChannelScope::Any,
@@ -1814,6 +1878,7 @@ async fn p_gated_persistent_kinds_have_storage_null_tsvector() {
             per_page: 100,
             mode: buzz_search::SearchMode::FullText,
             sort: buzz_search::SearchSort::Relevance,
+            from: None,
         })
         .await
         .expect("search ok");
@@ -1879,6 +1944,7 @@ async fn artifact_search_uses_only_live_current_head() {
         .bind(community.as_uuid()).bind(artifact).bind(head.as_slice()).bind(Uuid::new_v4()).execute(&pool).await.unwrap();
     let svc = SearchService::new(pool.clone());
     let query = SearchQuery {
+        has: Vec::new(),
         community,
         q: "artifactneedle".into(),
         channel_scope: ChannelScope::Any,
@@ -1890,6 +1956,7 @@ async fn artifact_search_uses_only_live_current_head() {
         per_page: 10,
         mode: buzz_search::SearchMode::FullText,
         sort: buzz_search::SearchSort::Relevance,
+        from: None,
     };
     let result = svc.search(&query).await.unwrap();
     assert_eq!(result.hits.len(), 1);
@@ -1947,6 +2014,13 @@ async fn profile_names_match_name_words_only() {
         1_700_000_000,
     )
     .await;
+    sqlx::query("UPDATE events SET channel_id = $3 WHERE community_id = $1 AND id = $2")
+        .bind(c.as_uuid())
+        .bind(&exact[..])
+        .bind(buzz_db::HOME_CHANNEL_ID)
+        .execute(&pool)
+        .await
+        .expect("store profile as home");
     let westie_old = put_profile(&pool, c, r#"{"name":"Westie"}"#, 1_700_000_010).await;
     let westie_new = put_profile(&pool, c, r#"{"display_name":"Westie"}"#, 1_700_000_020).await;
     let word = put_profile(
@@ -2532,6 +2606,8 @@ async fn abandoned_search_cancels_its_statement() {
         per_page: 10,
         mode: buzz_search::SearchMode::Prefix,
         sort: buzz_search::SearchSort::Relevance,
+        from: None,
+        has: Vec::new(),
     };
     abandon_under_lock(&pool, "search", || svc.search(&message_query)).await;
     abandon_under_lock(&pool, "search_profile_names", || {
@@ -2614,4 +2690,12 @@ async fn cancel_signals_only_the_named_backend() {
         Some("57014")
     );
     teardown(pool, &schema).await;
+}
+
+mod search_suite;
+
+search_suite::search_suite_tests! {
+    search_suite::Backend::Postgres;
+    #[ignore = "requires Postgres"]
+    fn author_kind_filter_keeps_people_or_agents,
 }

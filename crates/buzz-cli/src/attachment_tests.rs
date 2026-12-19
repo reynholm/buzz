@@ -173,6 +173,7 @@ async fn messages_emit_file_links_for_multiple_attachments_and_keep_media_markup
                 broadcast: false,
                 files,
                 mentions: vec![],
+                mention_groups: vec![],
                 from_thread: None,
             },
         )
