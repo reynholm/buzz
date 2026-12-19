@@ -268,20 +268,14 @@ async fn personal_read_intent_does_not_lock_shared_conversation_rows() {
     )
     .await
     .unwrap();
-    super::writes::lock_account(&mut held, community, &actor.public_key().to_bytes())
-        .await
-        .unwrap();
+    let intent = mark_channel(channel, &event);
+    let operands = super::writes::operands(&intent).expect("valid intent");
     let result = super::writes::apply(
         &mut held,
         community,
         &actor.public_key().to_bytes(),
-        &ReadIntent::MarkThrough {
-            target: ReadTarget {
-                channel_id: channel,
-                root_id: None,
-            },
-            message_id: event.id.to_hex(),
-        },
+        &intent,
+        &operands,
     )
     .await
     .unwrap();

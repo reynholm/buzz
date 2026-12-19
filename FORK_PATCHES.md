@@ -19857,3 +19857,35 @@ Add explicit CLI group mentions without replacing the existing people resolver o
 New module: `true`.
 
 - Verify: `cargo test --locked -p buzz-cli`
+
+## `crates/buzz-db/src/store/personal_read/model.rs`
+
+Per-message read state and opt-in NIP-RS carryover through the existing accessory API
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-relay/src/api/buzz_v1/handlers.rs`
+
+Per-message read state and opt-in NIP-RS carryover through the existing accessory API
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `migrations/20261219025549_per_message_read.sql`
+
+Per-message read state and opt-in NIP-RS carryover through the existing accessory API
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `migrations/20261219025550_per_message_read_index.sql`
+
+Per-message read state and opt-in NIP-RS carryover through the existing accessory API
+
+New module: `true`.
+
+- Verify: `just migration-lint`

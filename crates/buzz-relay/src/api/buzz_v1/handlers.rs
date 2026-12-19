@@ -161,6 +161,12 @@ pub(super) async fn write(
             outcomes.push(json!({"status":"invalid"}));
             continue;
         };
+        if !state.config.buzz_v1_activity_write_enabled
+            && !matches!(&intent, ReadIntent::MarkThrough { .. })
+        {
+            outcomes.push(json!({"status":"invalid"}));
+            continue;
+        }
         // A deadline/DB failure after commit is ambiguous, not a false failure.
         // Earlier acknowledged commits survive all later projection/item failures.
         let outcome = tokio::time::timeout_at(
@@ -170,8 +176,7 @@ pub(super) async fn write(
         .await
         .unwrap_or_else(|_| json!({"status":"unknown","retryable":true}));
         if outcome["status"] == "applied" {
-            let ReadIntent::MarkThrough { target, .. } = &intent;
-            applied.insert(target.channel_id);
+            applied.insert(intent.target().channel_id);
         }
         outcomes.push(outcome);
     }

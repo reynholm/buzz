@@ -239,6 +239,8 @@ pub struct Config {
     pub require_auth_token: bool,
     /// Opt-in private accessory API; disabled until explicitly deployed.
     pub buzz_v1_enabled: bool,
+    /// Additional activity intents, enabled after every relay writer is updated.
+    pub buzz_v1_activity_write_enabled: bool,
     /// Opt-in NIP-CL compact membership projection; dark by default.
     pub membership_snapshot_enabled: bool,
     /// Opt-in NIP-CL public memberships, independent of self discovery.
@@ -1732,6 +1734,8 @@ impl Config {
         }
 
         let buzz_v1_enabled = std::env::var("BUZZ_V1_ENABLED").is_ok_and(|v| v == "true");
+        let buzz_v1_activity_write_enabled =
+            buzz_v1_enabled && parse_bool("BUZZ_V1_ACTIVITY_WRITE_ENABLED", false)?;
         // Read only when enabled: a disabled relay ignores every v1 setting.
         let buzz_v1_retention_seconds = match std::env::var("BUZZ_V1_RETENTION_SECONDS") {
             Ok(v) if buzz_v1_enabled => v.parse().ok().filter(|s| *s > 0).ok_or_else(|| {
@@ -1781,6 +1785,7 @@ impl Config {
             auth,
             require_auth_token,
             buzz_v1_enabled,
+            buzz_v1_activity_write_enabled,
             membership_snapshot_enabled: std::env::var("BUZZ_MEMBERSHIP_SNAPSHOT_ENABLED")
                 .is_ok_and(|v| v == "true"),
             membership_public_enabled: std::env::var("BUZZ_MEMBERSHIP_PUBLIC_ENABLED")

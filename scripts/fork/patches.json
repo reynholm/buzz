@@ -27464,6 +27464,46 @@
       "verification_commands": [
         "cargo test --locked -p buzz-cli"
       ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/personal_read/model.rs",
+      "responsibility": "Per-message read state and opt-in NIP-RS carryover through the existing accessory API",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/api/buzz_v1/handlers.rs",
+      "responsibility": "Per-message read state and opt-in NIP-RS carryover through the existing accessory API",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
+    },
+    {
+      "path": "migrations/20261219025549_per_message_read.sql",
+      "responsibility": "Per-message read state and opt-in NIP-RS carryover through the existing accessory API",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
+    },
+    {
+      "path": "migrations/20261219025550_per_message_read_index.sql",
+      "responsibility": "Per-message read state and opt-in NIP-RS carryover through the existing accessory API",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

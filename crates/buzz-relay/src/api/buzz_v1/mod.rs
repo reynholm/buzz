@@ -17,6 +17,9 @@ pub const BASE_PATH: &str = "/buzz/v1";
 /// Read-only activity list and mentions alongside the original sidebar.
 pub const ACTIVITY_READ_EXTENSION: &str = "buzz-v1-activity-read";
 
+/// Additional per-message and carryover intents, advertised after writer rollout.
+pub const ACTIVITY_WRITE_EXTENSION: &str = "buzz-v1-activity-write";
+
 /// Narrow versioned router; unknown accessory paths never return SPA HTML.
 pub fn router(state: Arc<AppState>) -> Router {
     Router::new()
