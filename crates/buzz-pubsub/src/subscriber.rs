@@ -497,11 +497,17 @@ mod tests {
             let desired = DesiredTopics::default();
             let (cmd_tx, mut cmd_rx) = mpsc::channel(8);
             let changed = Notify::new();
-            let (link, _link_rx) = watch::channel(LinkState::default());
-            fake.hold_subscribe.store(true, Ordering::SeqCst);
+            let (link, mut link_rx) = watch::channel(LinkState::default());
             let subscriber =
                 connect_and_subscribe(&fake.url, &tx, desired, &mut cmd_rx, &changed, &link, FAST);
             tokio::pin!(subscriber);
+            // The initial control topic must be live before stalling later subscriptions.
+            tokio::select! {
+                ready = link_rx.wait_for(|state| state.up) => assert!(ready.is_ok()),
+                result = &mut subscriber => panic!("subscriber ended during setup: {result:?}"),
+                () = tokio::time::sleep(BOUND) => panic!("subscriber never completed setup"),
+            }
+            fake.hold_subscribe.store(true, Ordering::SeqCst);
             let (reply_tx, reply_rx) = oneshot::channel();
             cmd_tx
                 .send(SubscriptionCommand::Confirm(topic(1), reply_tx))
