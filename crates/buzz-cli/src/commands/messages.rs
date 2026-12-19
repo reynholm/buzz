@@ -2,6 +2,7 @@ mod edit;
 mod group_mentions;
 
 use buzz_sdk::{DeleteMessageOptions, DiffMeta, ThreadRef, VoteDirection};
+use futures_util::{stream, StreamExt, TryStreamExt};
 use nostr::PublicKey;
 use uuid::Uuid;
 
@@ -151,6 +152,26 @@ fn resolve_names_to_pubkeys(
     Ok(resolved)
 }
 
+/// Match the Desktop's `@Name (<pubkey>)` form before resolving bare names.
+/// Roster validation applies to these pubkeys in the same place as `--mention`.
+fn qualified_mention_names(content: &str) -> impl Iterator<Item = (&str, String)> {
+    content.match_indices('@').filter_map(|(at, _)| {
+        if at != 0 && !content.as_bytes()[at - 1].is_ascii_whitespace() {
+            return None;
+        }
+        let text = content[at + 1..].split(['@', '\r', '\n']).next()?;
+        text.rmatch_indices(" (").find_map(|(open, _)| {
+            let end = open + 67;
+            let name = text.get(..end)?;
+            if !name.ends_with(')') || text[..open].trim().is_empty() {
+                return None;
+            }
+            let pubkey = PublicKey::from_hex(text.get(open + 2..end - 1)?).ok()?;
+            Some((name, pubkey.to_hex()))
+        })
+    })
+}
+
 /// Resolve mention text against the channel membership snapshot.
 ///
 /// Returns both the current member set and uniquely name-resolved pubkeys.
@@ -182,21 +203,24 @@ async fn resolve_content_mentions(
         return Ok((member_pubkeys, vec![]));
     }
 
-    let profiles_filter = serde_json::json!({
-        "kinds": [0],
-        "authors": member_pubkeys,
-        "limit": member_pubkeys.len(),
-    });
-    let profile_events = fetch_events(client, &profiles_filter)
-        .await
-        .ok_or_else(|| {
-            CliError::Other("could not load member profiles for mention resolution".into())
-        })?;
+    // A single query is subject to the relay's filter and page limits even
+    // when the channel roster is larger than one page of profiles.
+    let pages = stream::iter(member_pubkeys.chunks(128))
+        .map(|members| async move {
+            let filter = serde_json::json!({
+                "kinds": [0], "authors": members, "limit": members.len(),
+            });
+            fetch_events(client, &filter).await.ok_or_else(|| {
+                CliError::Other("could not load member profiles for mention resolution".into())
+            })
+        })
+        .buffer_unordered(4)
+        .try_collect::<Vec<_>>()
+        .await?;
 
     let mut name_to_pubkeys: std::collections::HashMap<String, Vec<String>> =
         std::collections::HashMap::new();
-    let mut display_names = Vec::new();
-    for e in &profile_events {
+    for e in pages.iter().flatten() {
         let Some(pubkey) = e.get("pubkey").and_then(|v| v.as_str()) else {
             continue;
         };
@@ -214,14 +238,18 @@ async fn resolve_content_mentions(
         else {
             continue;
         };
-        name_to_pubkeys
+        let matches = name_to_pubkeys
             .entry(name.to_ascii_lowercase())
-            .or_default()
-            .push(pubkey.to_string());
-        display_names.push(name.to_string());
+            .or_default();
+        if !matches.iter().any(|key| key == pubkey) {
+            matches.push(pubkey.to_owned());
+        }
+    }
+    for (name, pubkey) in qualified_mention_names(&stripped) {
+        name_to_pubkeys.insert(name.to_ascii_lowercase(), vec![pubkey]);
     }
 
-    let known_refs: Vec<&str> = display_names.iter().map(String::as_str).collect();
+    let known_refs: Vec<&str> = name_to_pubkeys.keys().map(String::as_str).collect();
     let names = extract_at_mentions_with_known(&stripped, &known_refs);
     let resolved = resolve_names_to_pubkeys(&names, &name_to_pubkeys, has_explicit_mentions)?;
     Ok((member_pubkeys, resolved))
@@ -1667,6 +1695,20 @@ mod tests {
             vec![PK_VALID_A]
         );
         assert!(normalize_explicit_mentions(&["not-a-key".into()]).is_err());
+    }
+
+    #[test]
+    fn qualified_names_use_the_literal_label_and_member_pubkey() {
+        let content = format!("`@Hidden ({PK_VALID_B})` @Ola (Support) ({PK_VALID_A}), @Existing");
+        let stripped = super::strip_code_regions(&content);
+        let qualified: Vec<_> = super::qualified_mention_names(&stripped).collect();
+        assert_eq!(qualified.len(), 1);
+        assert_eq!(qualified[0].0, format!("Ola (Support) ({PK_VALID_A})"));
+        assert_eq!(qualified[0].1, PK_VALID_A);
+        assert_eq!(
+            missing_members(&[qualified[0].1.clone()], &[PK_VALID_B.into()]),
+            vec![PK_VALID_A]
+        );
     }
 
     #[test]

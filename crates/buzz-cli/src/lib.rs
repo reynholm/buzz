@@ -722,6 +722,7 @@ pub enum MessagesCmd {
         #[arg(long = "file")]
         files: Vec<String>,
         /// Pubkey to mention (hex or npub; repeatable). Supplying any explicit identity permits unresolved or ambiguous @Name text as presentation-only; uniquely resolved member names still notify.
+        /// The message body can qualify a name as @Name (64-hex-pubkey).
         #[arg(long = "mention")]
         mentions: Vec<String>,
         /// Handle of a mentionable group to mention, notifying its members

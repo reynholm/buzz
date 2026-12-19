@@ -16,6 +16,7 @@ name = "buzz"
 path = "src/main.rs"
 
 [dependencies]
+futures-util = { workspace = true }
 # CLI argument parsing — derive macros + env var support (BUZZ_API_TOKEN auto-wired)
 clap = { version = "4", features = ["derive", "env"] }
 
@@ -107,6 +108,5 @@ tempfile = "3"
 axum = { workspace = true }
 # A raw WebSocket relay for NIP-FI close-classification tests
 tokio-tungstenite = { workspace = true }
-futures-util = { workspace = true }
 # `test-util` enables paused-time control for deterministic timeout tests
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }

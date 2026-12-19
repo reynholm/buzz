@@ -64,6 +64,9 @@ pub(crate) struct Authority {
 /// authoritative absence.
 pub(crate) fn parse_discovery(info: &Value) -> Result<Option<Authority>, CliError> {
     let malformed = |what: &str| CliError::Other(format!("relay info document: {what}"));
+    let info = info
+        .as_object()
+        .ok_or_else(|| malformed("not a JSON object"))?;
     let Some(federated) = info.get("federated_identity") else {
         return Ok(None);
     };
@@ -88,10 +91,11 @@ pub(crate) fn parse_discovery(info: &Value) -> Result<Option<Authority>, CliErro
 
 /// The key that signs this community's verified profiles, if it advertises any.
 pub(crate) async fn discover_authority(client: &BuzzClient) -> Result<Option<Authority>, CliError> {
-    let raw = client
-        .get_public("/")
-        .await
-        .map_err(|e| CliError::Other(format!("failed to fetch relay info document: {e}")))?;
+    let raw = match client.get_public("/").await {
+        Ok(raw) => raw,
+        Err(CliError::Relay { status: 404, .. }) => return Ok(None),
+        Err(error) => return Err(error),
+    };
     let info: Value = serde_json::from_str(&raw)
         .map_err(|e| CliError::Other(format!("relay info document is not valid JSON: {e}")))?;
     parse_discovery(&info)
