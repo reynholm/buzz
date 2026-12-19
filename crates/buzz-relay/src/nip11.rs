@@ -556,6 +556,7 @@ pub(crate) async fn nip11_document(
             extensions.push(crate::api::buzz_v1::ACTIVITY_READ_EXTENSION.to_owned());
             if state.config.buzz_v1_activity_write_enabled {
                 extensions.push(crate::api::buzz_v1::ACTIVITY_WRITE_EXTENSION.to_owned());
+                extensions.push(crate::api::buzz_v1::THREAD_FOLLOW_EXTENSION.to_owned());
             }
             use buzz_db::personal_read::{ELIGIBLE_KINDS, MAX_CHANNELS, MAX_INTENTS};
             info.buzz_v1 = Some(BuzzV1Descriptor {

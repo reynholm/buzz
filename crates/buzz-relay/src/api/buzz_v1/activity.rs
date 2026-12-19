@@ -336,6 +336,7 @@ mod tests {
             }),
             unread: true,
             state: "default",
+            follow: None,
             anchor: Some(activity::Anchor {
                 read_through: Some(activity::ReadThrough {
                     id: Some("ab".repeat(32)),
