@@ -20017,3 +20017,91 @@ Keep the existing device pairing model with its protocol specification.
 New module: `true`.
 
 - Verify: `just ci`
+
+## `crates/buzz-test-client/src/loadgen/corpus.rs`
+
+Keep the synthetic search workload on the fork’s signed relay ingest path.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-test-client`
+
+## `crates/buzz-test-client/src/loadgen/mod.rs`
+
+Keep the synthetic search workload on the fork’s signed relay ingest path.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-test-client`
+
+## `crates/buzz-test-client/src/loadgen/run.rs`
+
+Keep the synthetic search workload on the fork’s signed relay ingest path.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-test-client`
+
+## `crates/buzz-test-client/src/loadgen/scenario.rs`
+
+Keep the synthetic search workload on the fork’s signed relay ingest path.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-test-client`
+
+## `crates/buzz-test-client/src/loadgen/search.rs`
+
+Keep the synthetic search workload on the fork’s signed relay ingest path.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-test-client`
+
+## `crates/buzz-test-client/src/loadgen/seed.rs`
+
+Keep the synthetic search workload on the fork’s signed relay ingest path.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-test-client`
+
+## `crates/buzz-test-client/src/loadgen/stats.rs`
+
+Keep the synthetic search workload on the fork’s signed relay ingest path.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-test-client`
+
+## `crates/buzz-test-client/src/loadgen/visibility.rs`
+
+Keep the synthetic search workload on the fork’s signed relay ingest path.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-test-client`
+
+## `perf/scenarios/local-search.toml`
+
+Keep the synthetic search workload on the fork’s signed relay ingest path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `perf/scenarios/search-ab.toml`
+
+Keep the synthetic search workload on the fork’s signed relay ingest path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `perf/scenarios/staging-search.toml`
+
+Keep the synthetic search workload on the fork’s signed relay ingest path.
+
+New module: `true`.
+
+- Verify: `just ci`

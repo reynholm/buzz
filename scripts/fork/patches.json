@@ -27664,6 +27664,116 @@
       "verification_commands": [
         "just ci"
       ]
+    },
+    {
+      "path": "crates/buzz-test-client/src/loadgen/corpus.rs",
+      "responsibility": "Keep the synthetic search workload on the fork’s signed relay ingest path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-test-client"
+      ]
+    },
+    {
+      "path": "crates/buzz-test-client/src/loadgen/mod.rs",
+      "responsibility": "Keep the synthetic search workload on the fork’s signed relay ingest path.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-test-client"
+      ]
+    },
+    {
+      "path": "crates/buzz-test-client/src/loadgen/run.rs",
+      "responsibility": "Keep the synthetic search workload on the fork’s signed relay ingest path.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-test-client"
+      ]
+    },
+    {
+      "path": "crates/buzz-test-client/src/loadgen/scenario.rs",
+      "responsibility": "Keep the synthetic search workload on the fork’s signed relay ingest path.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-test-client"
+      ]
+    },
+    {
+      "path": "crates/buzz-test-client/src/loadgen/search.rs",
+      "responsibility": "Keep the synthetic search workload on the fork’s signed relay ingest path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-test-client"
+      ]
+    },
+    {
+      "path": "crates/buzz-test-client/src/loadgen/seed.rs",
+      "responsibility": "Keep the synthetic search workload on the fork’s signed relay ingest path.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-test-client"
+      ]
+    },
+    {
+      "path": "crates/buzz-test-client/src/loadgen/stats.rs",
+      "responsibility": "Keep the synthetic search workload on the fork’s signed relay ingest path.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-test-client"
+      ]
+    },
+    {
+      "path": "crates/buzz-test-client/src/loadgen/visibility.rs",
+      "responsibility": "Keep the synthetic search workload on the fork’s signed relay ingest path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-test-client"
+      ]
+    },
+    {
+      "path": "perf/scenarios/local-search.toml",
+      "responsibility": "Keep the synthetic search workload on the fork’s signed relay ingest path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "perf/scenarios/search-ab.toml",
+      "responsibility": "Keep the synthetic search workload on the fork’s signed relay ingest path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "perf/scenarios/staging-search.toml",
+      "responsibility": "Keep the synthetic search workload on the fork’s signed relay ingest path.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"
