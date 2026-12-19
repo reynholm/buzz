@@ -145,7 +145,13 @@ pub enum AcpError {
     Protocol(String),
 
     #[error("Agent reported error (code {code}): {message}")]
-    AgentError { code: i64, message: String },
+    AgentError {
+        code: i64,
+        message: String,
+        /// The adapter classified the failure as the provider's own (signed
+        /// out, overloaded, rate limited): it says nothing about the session.
+        provider_side: bool,
+    },
 
     #[error("{0}")]
     CodexHostUnavailable(String),
@@ -196,7 +202,11 @@ fn agent_error_from_json(error: &serde_json::Value) -> AcpError {
         Some(m) => m.to_string(),
         None => error.to_string(),
     };
-    AcpError::AgentError { code, message }
+    AcpError::AgentError {
+        code,
+        message,
+        provider_side: false,
+    }
 }
 
 #[cfg(all(test, unix))]
@@ -5932,7 +5942,7 @@ sleep 1"#,
         // not be silently truncated to "unknown error" — the full JSON is preserved.
         let error = serde_json::json!({"code": -32000, "data": "quota exceeded"});
         match super::agent_error_from_json(&error) {
-            AcpError::AgentError { code, message } => {
+            AcpError::AgentError { code, message, .. } => {
                 assert_eq!(code, -32000);
                 assert!(
                     message.contains("quota exceeded"),
@@ -5947,7 +5957,7 @@ sleep 1"#,
     fn agent_error_from_json_uses_message_field_when_present() {
         let error = serde_json::json!({"code": -32001, "message": "auth denied"});
         match super::agent_error_from_json(&error) {
-            AcpError::AgentError { code, message } => {
+            AcpError::AgentError { code, message, .. } => {
                 assert_eq!(code, -32001);
                 assert_eq!(message, "auth denied");
             }

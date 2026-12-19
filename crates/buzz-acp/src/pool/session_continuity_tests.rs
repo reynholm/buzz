@@ -17,6 +17,8 @@ use std::time::Duration;
 /// too; `SWITCHES=<path>` logs the params of every model switch request,
 /// `REJECT_SWITCH=1` refuses them. `STOPS=<reason>,<reason>,...` names the
 /// stop reason of each prompt in turn (the last one repeats).
+/// `UNKNOWN_SESSION=<id>` answers a prompt of session `<id>` as the buzz agent
+/// answers one of a session it does not know.
 const ADAPTER: &str = r#"
 import json, os, subprocess, sys, time
 log = open(os.environ['LOG'], 'a', buffering=1)
@@ -75,6 +77,10 @@ for line in sys.stdin:
             os.close(1)
             time.sleep(12)
             break
+        if req['params']['sessionId'] == os.environ.get('UNKNOWN_SESSION'):
+            reply['error'] = {'code': -32602, 'message': 'session/prompt: unknown session'}
+            print(json.dumps(reply), flush=True)
+            continue
         time.sleep(float(os.environ.get('PROMPT_DELAY', '0')))
         if os.environ.get('CHECK_STARTED_ROOT'):
             import pathlib

@@ -81,7 +81,7 @@ async fn provider_failure_is_an_application_error_and_same_pipe_can_retry() {
     let second = prompt(&mut client, "network").await;
     client.shutdown().await;
     assert!(
-        matches!(first, Err(AcpError::AgentError { code: -32603, ref message }) if message.contains("stream disconnected")),
+        matches!(first, Err(AcpError::AgentError { code: -32603, ref message, .. }) if message.contains("stream disconnected")),
         "a provider failure must reach the queue retry path: {first:?}"
     );
     assert_eq!(second.unwrap(), StopReason::EndTurn);

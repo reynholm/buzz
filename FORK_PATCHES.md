@@ -2798,7 +2798,7 @@ New module: `false`.
 
 ## `crates/buzz-acp/src/acp.rs`
 
-Integrate existing reynholm/buzz main 33f54de2 without retiring fork patches Route standard usage_update occupancy to the status binding of its own session ID; the harness owns BUZZ_SESSION_STATUS_DIR in adapter spawns. Negotiate structured terminal provider failures and propagate them through the existing queue retry and authentication paths. Kimi recovery: preserve original logical work and delivery identity across bounded retries, permission and checked child retirement. Linux worker memory containment: opt-in cgroup v2 scope per ACP worker, terminal OOM/isolation failures without automatic replay, and checked retirement that retains ownership until cleanup is verified. Drain the Codex prompt and retain the missing-host failure for worker replacement. Keep missing-host warnings local to the prompt and release unsent steers without dropping an accepted acknowledgment. Report whether shutdown reaped the adapter process, so its sessions depart only after a confirmed stop.
+Integrate existing reynholm/buzz main 33f54de2 without retiring fork patches Route standard usage_update occupancy to the status binding of its own session ID; the harness owns BUZZ_SESSION_STATUS_DIR in adapter spawns. Negotiate structured terminal provider failures and propagate them through the existing queue retry and authentication paths, carrying whether the adapter classified the failure as provider-side. Kimi recovery: preserve original logical work and delivery identity across bounded retries, permission and checked child retirement. Linux worker memory containment: opt-in cgroup v2 scope per ACP worker, terminal OOM/isolation failures without automatic replay, and checked retirement that retains ownership until cleanup is verified. Drain the Codex prompt and retain the missing-host failure for worker replacement. Keep missing-host warnings local to the prompt and release unsent steers without dropping an accepted acknowledgment. Report whether shutdown reaped the adapter process, so its sessions depart only after a confirmed stop.
 
 New module: `false`.
 
@@ -2818,6 +2818,7 @@ New module: `false`.
 - Required symbol: `None => return Err(self.worker_exit_error()),`
 - Required symbol: `fn prioritize_resource_failure(&self, error: AcpError) -> AcpError`
 - Required symbol: `pub async fn shutdown(&mut self) -> bool {`
+- Required symbol: `provider_side: bool,`
 - Invocation: `crates/buzz-acp/src/acp.rs` → `record_usage_update`; exact call `crate::session_status::record_usage_update(&self.session_status, msg);`; behavior test `claude_usage_updates_route_by_their_own_session_id`; verify `cargo test -p buzz-acp -- --test-threads=1`
 - Invocation: `crates/buzz-acp/src/acp.rs` → `apply_status_dir_env`; exact call `crate::session_status::apply_status_dir_env(&mut cmd, extra_env);`; behavior test `status_dir_env_is_owned_by_the_harness`; verify `cargo test -p buzz-acp -- --test-threads=1`
 - Invocation: `crates/buzz-acp/src/acp.rs` → `update`; exact call `self.compactions.update(session, update)`; behavior test `compaction_standard_dispatch_terminal_only_duplicate_and_next_request`; verify `cargo test --locked -p buzz-acp --lib compaction_standard_dispatch_terminal_only_duplicate_and_next_request -- --test-threads=1`
@@ -6543,7 +6544,7 @@ New module: `true`.
 
 ## `crates/buzz-acp/src/pool/session_continuity.rs`
 
-Resume or create provider sessions through bounded claim/RPC/commit rounds and preserve delivery state. Retire status generations on the existing discard and depart paths. Keep acquisition fallback exhaustive for the store control error vocabulary. Kimi recovery: preserve original logical work and delivery identity across bounded retries, permission and checked child retirement. Invalidate sessions on terminal resource failures. Automatic transitions keep the provider session: recoverable turn errors, max-token and turn-limit stops count towards a bounded discard that names its cause; a model switch applies to the live session and discards only when the adapter cannot switch. A live record of the deciding worker's own slot is resumed only by the process that holds its lease: a later process of the slot does not resume a session whose previous holder was never confirmed stopped. Before an idle sleep a worker's sessions depart only after its process was reaped. A record held by another live holder (LiveElsewhere) is never claimed: the turn runs an unpersisted session and the holder's record stays intact.
+Resume or create provider sessions through bounded claim/RPC/commit rounds and preserve delivery state. Retire status generations on the existing discard and depart paths. Keep acquisition fallback exhaustive for the store control error vocabulary. Kimi recovery: preserve original logical work and delivery identity across bounded retries, permission and checked child retirement. Invalidate sessions on terminal resource failures. Automatic transitions keep the provider session: recoverable turn errors, max-token and turn-limit stops count towards a bounded discard that names its cause; a failed turn's adapter error is classified: a session the adapter no longer knows is discarded at once (SessionNotFound), a provider-side failure neither counts nor resets the count, and any other adapter error counts; a model switch applies to the live session and discards only when the adapter cannot switch. A live record of the deciding worker's own slot is resumed only by the process that holds its lease: a later process of the slot does not resume a session whose previous holder was never confirmed stopped. Before an idle sleep a worker's sessions depart only after its process was reaped. A record held by another live holder (LiveElsewhere) is never claimed: the turn runs an unpersisted session and the holder's record stays intact.
 
 New module: `true`.
 
@@ -6556,6 +6557,7 @@ New module: `true`.
 - Required symbol: `pub(crate) fn note_max_tokens(`
 - Required symbol: `pub(super) fn switch_model(`
 - Required symbol: `pub(crate) async fn shut_down_idle_workers(`
+- Required symbol: `fn classify_turn_error(`
 - Invocation: `crates/buzz-acp/src/pool/session_continuity.rs` → `retire_status`; exact call `self.retire_status(scope);`; behavior test `new_session_status_precedes_the_prompt_and_spans_ordinary_turns`; verify `cargo test -p buzz-acp -- --test-threads=1`
 - Invocation: `crates/buzz-acp/src/pool/session_continuity.rs` → `retire_all_status`; exact call `self.retire_all_status();`; behavior test `worker_crash_retires_status_before_the_replacement_prompt`; verify `cargo test -p buzz-acp -- --test-threads=1`
 - Invocation: `crates/buzz-acp/src/pool/session_continuity.rs` → `ensure_dispatch_current`; exact call `ensure_dispatch_current(agent)?;`; behavior test `restart_during_delayed_acquisition_fences_old_dispatch`; verify `cargo test -p buzz-acp --lib restart_during_delayed_acquisition_fences_old_dispatch -- --test-threads=1`
@@ -6565,6 +6567,7 @@ New module: `true`.
                         let code = resume_failure_code(&err);`; behavior test `retired_resume_transport_preserves_health_without_fallback_new`; verify `cargo test -p buzz-acp --lib retired_resume_transport_preserves_health_without_fallback_new -- --test-threads=1`
 - Invocation: `crates/buzz-acp/src/pool/session_continuity.rs` → `recycled_reason`; exact call `ctx.session_controls.recycled_reason(scope)`; behavior test `checked_retirement_neighbors_resume_or_start_new_with_recycled_reason`; verify `cargo test -p buzz-acp --lib checked_retirement_neighbors_resume_or_start_new_with_recycled_reason -- --test-threads=1`
 - Invocation: `crates/buzz-acp/src/pool/session_continuity.rs` → `invalidate_scope`; exact call `self.invalidate_scope(scope, DiscardCause::RepeatedFailure);`; behavior test `consecutive_pipe_intact_failures_discard_with_repeated_failure`; verify `cargo test --locked -p buzz-acp --lib consecutive_pipe_intact_failures_discard_with_repeated_failure -- --test-threads=1`
+- Invocation: `crates/buzz-acp/src/pool/session_continuity.rs` → `invalidate_scope`; exact call `self.invalidate_scope(scope, DiscardCause::SessionNotFound);`; behavior test `next_message_starts_a_new_session_when_the_adapter_lost_the_kept_one`; verify `cargo test --locked -p buzz-acp --lib next_message_starts_a_new_session_when_the_adapter_lost_the_kept_one -- --test-threads=1`
 - Invocation: `crates/buzz-acp/src/pool/session_continuity.rs` → `invalidate_scope`; exact call `self.invalidate_scope(scope, DiscardCause::ModelUnsupported);`; behavior test `model_switch_on_an_adapter_without_models_discards_as_model_unsupported`; verify `cargo test --locked -p buzz-acp --lib model_switch_on_an_adapter_without_models_discards_as_model_unsupported -- --test-threads=1`
 - Invocation: `crates/buzz-acp/src/pool/session_continuity.rs` → `invalidate_scope`; exact call `self.invalidate_scope(scope, cause);`; behavior test `consecutive_max_tokens_keep_the_session_until_the_bound_then_discard`; verify `cargo test --locked -p buzz-acp --lib consecutive_max_tokens_keep_the_session_until_the_bound_then_discard -- --test-threads=1`
 - Invocation: `crates/buzz-acp/src/pool/session_continuity.rs` → `new_unpersisted`; exact call `            return new_unpersisted(
@@ -8668,16 +8671,18 @@ New module: `true`.
 
 ## `crates/buzz-acp/src/acp/provider_failure.rs`
 
-Translate negotiated Air v1 terminal provider failures into bounded, classified ACP application errors Kimi recovery: preserve original logical work and delivery identity across bounded retries, permission and checked child retirement. Recognize the Codex Code Mode missing-host warning for the active prompt.
+Translate negotiated Air v1 terminal provider failures into bounded, classified ACP application errors, marking those whose category says nothing about the session as provider-side. Kimi recovery: preserve original logical work and delivery identity across bounded retries, permission and checked child retirement. Recognize the Codex Code Mode missing-host warning for the active prompt.
 
 New module: `true`.
 
 - Required symbol: `pub(super) fn check_response(`
 - Required symbol: `pub(super) fn codex_host_warning(`
+- Required symbol: `fn is_provider_side(&self) -> bool {`
 - Invocation: `crates/buzz-acp/src/acp.rs` → `codex_host_warning`; exact call `provider_failure::codex_host_warning(&msg, session_id)`; behavior test `codex_host_loss_does_not_replay_and_replaces_only_after_collection`; verify `cargo test --locked -p buzz-acp --lib codex_host_loss_does_not_replay_and_replaces_only_after_collection -- --test-threads=1`
 - Verify: `cargo test -p buzz-acp --lib provider_failure -- --test-threads=1`
 - Verify: `BUZZ_TEST_BIN_DIR="$PWD/target/debug" env -u BUZZ_ACP_ALLOWED_RESPOND_TO -u BUZZ_ACP_LAZY_POOL -u BUZZ_ACP_IDLE_POOL_SLEEP -u BUZZ_ACP_SESSION_POLICY cargo test --locked -p buzz-acp -- --test-threads=4`
 - Verify: `cargo test --locked -p buzz-acp --lib codex_host_loss_does_not_replay_and_replaces_only_after_collection -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib provider_failure_metadata_marks_failures_that_say_nothing_about_the_session -- --test-threads=1`
 
 ## `crates/buzz-acp/src/acp/provider_failure_tests.rs`
 
@@ -15133,7 +15138,7 @@ New module: `true`.
 
 ## `crates/buzz-acp/src/pool/session_error_tests.rs`
 
-Prove that recoverable turn errors keep the session, repeated failures discard with their cause, and the durable record departs only after the adapter process was confirmed reaped: a closed stdout or an unconfirmed stop keeps the session leased and pinned to its slot. A handover never overwrites the departing holder's record: the batch waits for the departure and resumes it, or runs unpersisted after the bound.
+Prove that recoverable turn errors keep the session, repeated failures discard with their cause, an adapter that no longer knows the session discards it at once so the next message starts a new one, provider-side errors (sign-in, overload, rate limit, quota) neither count nor discard while other adapter errors count, and the durable record departs only after the adapter process was confirmed reaped: a closed stdout or an unconfirmed stop keeps the session leased and pinned to its slot. A handover never overwrites the departing holder's record: the batch waits for the departure and resumes it, or runs unpersisted after the bound.
 
 New module: `true`.
 
@@ -15151,12 +15156,20 @@ New module: `true`.
 - Required symbol: `async fn handover_keeps_the_record_of_the_departing_holder(`
 - Required symbol: `async fn batch_waits_for_the_departing_holder_then_resumes_its_session(`
 - Required symbol: `async fn batch_runs_unpersisted_when_the_holder_outlasts_the_wait(`
+- Required symbol: `async fn next_message_starts_a_new_session_when_the_adapter_lost_the_kept_one(`
+- Required symbol: `fn adapter_errors_are_classified_by_what_they_say_about_the_session(`
+- Required symbol: `fn other_adapter_errors_count_toward_the_discard(`
+- Required symbol: `fn provider_errors_do_not_count_as_session_failures(`
+- Required symbol: `fn heartbeat_session_is_forgotten_only_when_the_adapter_lost_it(`
 - Verify: `cargo test --locked -p buzz-acp --lib pipe_intact_turn_error_keeps_the_session_for_the_next_turn -- --test-threads=1`
 - Verify: `cargo test --locked -p buzz-acp --lib consecutive_pipe_intact_failures_discard_with_repeated_failure -- --test-threads=1`
 - Verify: `cargo test --locked -p buzz-acp --lib respawn_departs_only_after_the_old_process_stopped -- --test-threads=1`
 - Verify: `cargo test --locked -p buzz-acp --lib clean_checked_retirement_departs_the_sessions -- --test-threads=1`
 - Verify: `cargo test --locked -p buzz-acp --lib unverified_checked_retirement_keeps_the_session_pinned -- --test-threads=1`
 - Verify: `cargo test --locked -p buzz-acp --lib resumed_session_with_pending_setup_gets_it_first -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib next_message_starts_a_new_session_when_the_adapter_lost_the_kept_one -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib adapter_errors_are_classified_by_what_they_say_about_the_session -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib other_adapter_errors_count_toward_the_discard -- --test-threads=1`
 
 ## `crates/buzz-acp/src/pool/session_turn_limit_tests.rs`
 

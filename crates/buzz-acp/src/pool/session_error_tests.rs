@@ -91,12 +91,38 @@ fn application_error() -> PromptOutcome {
     ))
 }
 
-/// An error the provider reports about itself (for example overload).
-fn provider_error() -> PromptOutcome {
-    PromptOutcome::Error(AcpError::AgentError {
-        code: -32000,
-        message: "overloaded".into(),
-    })
+/// Errors the provider reports about itself, as the adapters send them.
+fn provider_errors() -> Vec<PromptOutcome> {
+    let error = |code: i64, message: &str, provider_side: bool| {
+        PromptOutcome::Error(AcpError::AgentError {
+            code,
+            message: message.into(),
+            provider_side,
+        })
+    };
+    vec![
+        // An overload in the adapter's structured failure.
+        error(-32603, "Claude is temporarily overloaded.", true),
+        // Sign-in: the structured failure, ACP's authRequired, an expired
+        // Claude token, the buzz agent's provider sign-in.
+        error(-32000, "Re-authenticate: Sign in to continue.", true),
+        error(-32000, "Authentication required", false),
+        error(-32000, "API Error: 401 OAuth token has expired.", false),
+        error(-32001, "llm auth: invalid api key", false),
+        // ACP quota exceeded.
+        error(-32003, "Quota exceeded", false),
+        // The buzz agent after retrying a rate limit or a server error.
+        error(
+            -32000,
+            "llm: (m) exhausted retries: 503 Service Unavailable: busy (cumulative 2s, 5 attempts)",
+            false,
+        ),
+        error(
+            -32000,
+            "llm: (m) rate limited: slow down (cumulative 2s, 5 attempts)",
+            false,
+        ),
+    ]
 }
 
 /// The text of every prompt the adapter received, in order.
@@ -245,6 +271,28 @@ async fn heartbeat_failure_stays_memory_only() {
     assert_eq!(state.heartbeat_session, None);
     assert_eq!(state.sessions[&scope], "s-1");
     assert!(fixture.record(&scope).live.is_some());
+}
+
+#[test]
+fn heartbeat_session_is_forgotten_only_when_the_adapter_lost_it() {
+    let mut state = SessionState {
+        heartbeat_session: Some("hb".into()),
+        ..SessionState::default()
+    };
+    let adapter_error = |message: &str| {
+        PromptOutcome::Error(AcpError::AgentError {
+            code: -32602,
+            message: message.into(),
+            provider_side: false,
+        })
+    };
+    state.settle_failed_turn(&PromptSource::Heartbeat, &adapter_error("bad prompt"));
+    assert_eq!(state.heartbeat_session.as_deref(), Some("hb"));
+    state.settle_failed_turn(
+        &PromptSource::Heartbeat,
+        &adapter_error("session/prompt: unknown session"),
+    );
+    assert_eq!(state.heartbeat_session, None);
 }
 
 #[tokio::test]
@@ -457,8 +505,10 @@ fn provider_errors_do_not_count_as_session_failures() {
     let fixture = Fixture::new();
     let scope = scope();
     let (mut state, _) = owned_state(&fixture, &scope, "s-1");
-    for _ in 0..=MAX_CONSECUTIVE_TURN_FAILURES {
-        state.settle_failed_turn(&source(&scope), &provider_error());
+    for provider_error in provider_errors() {
+        for _ in 0..=MAX_CONSECUTIVE_TURN_FAILURES {
+            state.settle_failed_turn(&source(&scope), &provider_error);
+        }
     }
     assert_eq!(state.sessions[&scope], "s-1");
     assert!(fixture.record(&scope).live.is_some());
@@ -664,6 +714,111 @@ async fn unconfirmed_stop_before_sleep_keeps_the_session_pinned() {
         None,
         "the process may still hold the session"
     );
+}
+
+#[tokio::test]
+async fn next_message_starts_a_new_session_when_the_adapter_lost_the_kept_one() {
+    // The lost session's first prompt is an ordinary turn, or the setup turn
+    // of the initial message.
+    for (channel, initial_message) in [(101, None), (102, Some(SETUP))] {
+        let fixture = Fixture::new();
+        let human = Keys::generate();
+        let (root, scope) = opened_thread(&human, channel);
+        let (ctx, server) = quiet_ctx(&scope, initial_message).await;
+        let agent = fixture.agent(&[("UNKNOWN_SESSION", "new-1")]).await;
+        let result = failed_turn(agent, &ctx, batch(&scope, root)).await;
+        assert!(matches!(
+            result.outcome,
+            PromptOutcome::Error(AcpError::AgentError { code: -32602, .. })
+        ));
+        assert!(!result.agent.state.sessions.contains_key(&scope));
+        let record = fixture.record(&scope);
+        assert_eq!(record.live, None, "the adapter no longer has the session");
+        assert_eq!(record.discarded_by, Some(DiscardCause::SessionNotFound));
+
+        let mut agent = run_turn(result.agent, &ctx, follow_up(&human, &scope, "two")).await;
+        agent.acp.shutdown().await;
+        server.abort();
+        assert_eq!(
+            agent.state.sessions[&scope], "new-2",
+            "the next message starts a new session"
+        );
+        assert_eq!(fixture.record(&scope).live.unwrap().session_id, "new-2");
+    }
+}
+
+#[test]
+fn adapter_errors_are_classified_by_what_they_say_about_the_session() {
+    let error = |code: i64, message: &str| AcpError::AgentError {
+        code,
+        message: message.into(),
+        provider_side: false,
+    };
+    for (lost, why) in [
+        (error(-32002, "Resource not found"), "ACP sessionNotFound"),
+        (error(-32002, "Session s-1 not found"), "codex-acp"),
+        (error(-32002, "Session not found: s-1"), "session index"),
+        (
+            error(-32602, "session/prompt: unknown session"),
+            "buzz agent",
+        ),
+    ] {
+        assert_eq!(
+            classify_turn_error(&lost),
+            TurnErrorClass::SessionLost,
+            "{why}"
+        );
+    }
+    for (other, why) in [
+        (
+            error(-32002, "llm model not found: (m) 404 Not Found: no session"),
+            "a missing model",
+        ),
+        (
+            error(-32002, "Resource not found: file:///a"),
+            "a missing file",
+        ),
+        (error(-32602, "Invalid params: bad prompt"), "a bad request"),
+        (error(-32603, "Internal error: boom"), "an adapter failure"),
+        (
+            error(-32000, "llm: mcp: tool failed"),
+            "a buzz agent failure",
+        ),
+    ] {
+        assert_eq!(classify_turn_error(&other), TurnErrorClass::Other, "{why}");
+    }
+    for provider in provider_errors() {
+        let PromptOutcome::Error(error) = provider else {
+            unreachable!()
+        };
+        assert_eq!(
+            classify_turn_error(&error),
+            TurnErrorClass::ProviderSide,
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn other_adapter_errors_count_toward_the_discard() {
+    let fixture = Fixture::new();
+    let scope = scope();
+    let (mut state, _) = owned_state(&fixture, &scope, "s-1");
+    let adapter_error = || {
+        PromptOutcome::Error(AcpError::AgentError {
+            code: -32603,
+            message: "Internal error: boom".into(),
+            provider_side: false,
+        })
+    };
+    for _ in 1..MAX_CONSECUTIVE_TURN_FAILURES {
+        state.settle_failed_turn(&source(&scope), &adapter_error());
+        assert_eq!(state.sessions[&scope], "s-1");
+    }
+    state.settle_failed_turn(&source(&scope), &adapter_error());
+    let record = fixture.record(&scope);
+    assert_eq!(record.live, None);
+    assert_eq!(record.discarded_by, Some(DiscardCause::RepeatedFailure));
 }
 
 #[tokio::test]

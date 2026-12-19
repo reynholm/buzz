@@ -70,7 +70,8 @@ async fn resume_not_found_maps_to_code() {
     assert_eq!(
         resume_failure_code(&AcpError::AgentError {
             code: -32603,
-            message: "internal".into()
+            message: "internal".into(),
+            provider_side: false,
         }),
         "rpc_-32603"
     );

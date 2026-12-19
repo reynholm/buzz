@@ -189,6 +189,89 @@ pub(crate) enum MaxTokensOutcome {
     Discard,
 }
 
+/// How a failed turn's error bears on the scope's session.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TurnErrorClass {
+    /// The adapter no longer knows the session.
+    SessionLost,
+    /// The provider reported a failure of its own (signed out, overloaded,
+    /// rate limited, out of quota): it says nothing about the session.
+    ProviderSide,
+    /// Any other failure, which may come from the session itself.
+    Other,
+}
+
+/// JSON-RPC "resource not found", ACP's answer for an unknown session.
+const RESOURCE_NOT_FOUND: i64 = -32002;
+/// JSON-RPC "invalid params".
+const INVALID_PARAMS: i64 = -32602;
+/// ACP "authentication required" (also any server error of an adapter).
+const AUTH_REQUIRED: i64 = -32000;
+/// ACP quota exceeded, sent by claude-agent-acp and codex-acp.
+const QUOTA_EXCEEDED: i64 = -32003;
+/// The buzz agent's provider sign-in failure (`llm auth: …`).
+const LLM_AUTH: i64 = -32001;
+
+/// Classify the error a turn failed with; see [`TurnErrorClass`].
+fn classify_turn_error(error: &AcpError) -> TurnErrorClass {
+    match error {
+        AcpError::KimiFailure(_) | AcpError::CodexHostUnavailable(_) => {
+            TurnErrorClass::ProviderSide
+        }
+        AcpError::AgentError {
+            provider_side: true,
+            ..
+        } => TurnErrorClass::ProviderSide,
+        AcpError::AgentError { code, message, .. } => {
+            if session_lost(*code, message) {
+                TurnErrorClass::SessionLost
+            } else if crate::is_auth_error(error) || provider_rpc_error(*code, message) {
+                TurnErrorClass::ProviderSide
+            } else {
+                TurnErrorClass::Other
+            }
+        }
+        _ => TurnErrorClass::Other,
+    }
+}
+
+/// Whether an adapter's error says it does not know the session: ACP's
+/// `sessionNotFound` (`-32002 Resource not found`, claude-agent-acp), a
+/// `-32002` that names the session (`Session <id> not found`, codex-acp), or
+/// invalid params naming an unknown session (`session/prompt: unknown
+/// session`, the buzz agent). A `-32002` for a missing model is not one.
+fn session_lost(code: i64, message: &str) -> bool {
+    let message = message.to_ascii_lowercase();
+    match code {
+        RESOURCE_NOT_FOUND => {
+            !message.contains("model not found")
+                && (message == "resource not found" || message.contains("session"))
+        }
+        INVALID_PARAMS => {
+            message.contains("unknown session") || message.contains("session not found")
+        }
+        _ => false,
+    }
+}
+
+/// Whether a JSON-RPC error of an adapter is a provider failure: ACP's
+/// `authRequired` and quota-exceeded errors (claude-agent-acp, codex-acp),
+/// and the buzz agent's provider sign-in failure and its terminal error after
+/// retrying a rate limit or a server error. Sign-in failures that
+/// [`crate::is_auth_error`] recognises are classified there.
+fn provider_rpc_error(code: i64, message: &str) -> bool {
+    match code {
+        AUTH_REQUIRED => {
+            message.starts_with("Authentication required")
+                || (message.starts_with("llm: ")
+                    && (message.contains("exhausted retries") || message.contains("rate limited:")))
+        }
+        QUOTA_EXCEEDED => true,
+        LLM_AUTH => message.starts_with("llm auth: "),
+        _ => false,
+    }
+}
+
 /// What a failed turn ended with, for the session log.
 fn failure_label(outcome: &PromptOutcome) -> String {
     match outcome {
@@ -211,14 +294,23 @@ impl SessionState {
     /// retirement) forgets every session in memory but keeps the leases: the
     /// old adapter process may still hold the provider sessions, so they are
     /// marked departed only after it has stopped. Any other failure returns
-    /// the worker with its pipe intact, so the session stays live for the next
-    /// turn; a scope that fails [`MAX_CONSECUTIVE_TURN_FAILURES`] turns in a
-    /// row is discarded. A heartbeat session has no record and is forgotten.
-    /// An error the provider reports about itself (for example overload)
-    /// says nothing about the session: it keeps the session and is not
-    /// counted. Such provider-side errors (`AgentError`, `KimiFailure`,
-    /// `CodexHostUnavailable`) neither count toward nor reset the
-    /// consecutive-failure counter.
+    /// the worker with its pipe intact, and is settled by what its error says
+    /// about the session (see [`classify_turn_error`]):
+    ///
+    /// - The adapter does not know the session: it is discarded at once as
+    ///   [`DiscardCause::SessionNotFound`], so the next turn starts a new one.
+    /// - The provider reported a failure of its own (sign-in, overload, rate
+    ///   limit, quota, a Kimi failure, an unavailable Codex host): the session
+    ///   is kept, and the failure neither counts toward nor resets the
+    ///   consecutive-failure counter.
+    /// - Any other failure, including any other adapter error, keeps the
+    ///   session for the next turn; a scope that fails
+    ///   [`MAX_CONSECUTIVE_TURN_FAILURES`] turns in a row is discarded as
+    ///   [`DiscardCause::RepeatedFailure`].
+    ///
+    /// A heartbeat session has no record and no failure count: it is kept
+    /// after an adapter error unless the adapter lost it, and forgotten after
+    /// any other failure.
     pub(super) fn settle_failed_turn(&mut self, source: &PromptSource, outcome: &PromptOutcome) {
         if outcome.requires_retirement() {
             tracing::warn!(
@@ -230,21 +322,32 @@ impl SessionState {
             self.release_all();
             return;
         }
-        if matches!(
-            outcome,
-            PromptOutcome::Error(
-                AcpError::AgentError { .. }
-                    | AcpError::KimiFailure(_)
-                    | AcpError::CodexHostUnavailable(_)
-            )
-        ) {
+        let class = match outcome {
+            PromptOutcome::Error(error) => classify_turn_error(error),
+            _ => TurnErrorClass::Other,
+        };
+        if class == TurnErrorClass::ProviderSide {
             return;
         }
         let PromptSource::Channel(scope) = source else {
-            self.release_heartbeat();
+            let adapter_error =
+                matches!(outcome, PromptOutcome::Error(AcpError::AgentError { .. }));
+            if class == TurnErrorClass::SessionLost || !adapter_error {
+                self.release_heartbeat();
+            }
             return;
         };
         if !self.sessions.contains_key(scope) {
+            return;
+        }
+        if class == TurnErrorClass::SessionLost {
+            tracing::warn!(
+                target: "pool::session",
+                scope = %scope.telemetry_label(),
+                failure = %failure_label(outcome),
+                "adapter does not know the session; discarding it"
+            );
+            self.invalidate_scope(scope, DiscardCause::SessionNotFound);
             return;
         }
         let failures = self

@@ -81,6 +81,9 @@ pub enum DiscardCause {
     ContextOverflow,
     /// The session reached the operator's `max_turns_per_session` limit.
     TurnLimit,
+    /// The adapter answered a turn of the session that it does not know the
+    /// session.
+    SessionNotFound,
 }
 
 /// Why a scope's session is new or resumed, as reported to the agent.
