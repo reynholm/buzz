@@ -1180,7 +1180,10 @@ async fn retiring_reader_release_skips_the_release_check() {
 async fn live_history_reads_the_replica_on_the_next_real_beat() {
     let (db, _scratch) = same_db_reader("live_p", 5).await;
     db.read_pool_boot_ping_for_tests().await;
-    assert!(db.spawn_fence_probe(), "a reader is configured");
+    assert!(
+        db.spawn_fence_probe().await.expect("start fence probe"),
+        "a reader is configured"
+    );
     // Let the probe replace the forced entry with real, epoch-bound beats.
     tokio::time::sleep(Duration::from_millis(1200)).await;
     assert_eq!(

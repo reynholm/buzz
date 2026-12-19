@@ -3330,16 +3330,10 @@ mod postgres_tests {
             "member"
         );
 
-        let transfer_back = transfer_ownership(
-            &pool,
-            community,
-            &old_owner,
-            &existing_member,
-            &keys,
-            super::MAX_COMMUNITIES_PER_OWNER,
-        )
-        .await
-        .expect("transfer back to the original owner");
+        let transfer_back =
+            transfer_ownership(&pool, community, &old_owner, &existing_member, &keys)
+                .await
+                .expect("transfer back to the original owner");
         assert!(matches!(
             transfer_back.outcome,
             TransferResult::Transferred { .. }
