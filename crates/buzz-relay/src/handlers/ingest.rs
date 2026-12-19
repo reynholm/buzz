@@ -3790,9 +3790,8 @@ async fn ingest_event_inner(
         let (stored_event, was_inserted) = match state
             .db
             .insert_reaction_event_with_thread_metadata(
-                tenant.community(),
+                buzz_db::Scope::channel_or_home(tenant.community(), channel_id),
                 &event,
-                channel_id,
                 thread_params,
                 &target_id,
                 &actor_bytes,

@@ -20353,3 +20353,11 @@ Deploy operator-set agent message tiers after updating all relay writers.
 New module: `true`.
 
 - Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/handlers/push_lease.rs`
+
+Require explicit scoping on push leases, wake jobs, and reactions.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-relay`

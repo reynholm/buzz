@@ -10,7 +10,7 @@ use super::scrub_postgres_tests::{message, options, setup, timestamp};
 use super::*;
 use crate::event::ThreadMetadataParams;
 use crate::reaction::ReactionEventInsertOutcome;
-use crate::{AdmittedTx, CommunityId, Db};
+use crate::{AdmittedTx, CommunityId, Db, Scope};
 use nostr::{EventBuilder, Keys, Kind, Tag, Timestamp};
 use sqlx::PgPool;
 
@@ -269,9 +269,8 @@ async fn reaction_waits_for_a_batch_erasing_its_target_then_refuses() {
             async move {
                 writer
                     .insert_reaction_event_with_thread_metadata(
-                        c,
+                        Scope::Channel(c, ch),
                         &reaction,
-                        Some(ch),
                         None,
                         target.id.as_bytes(),
                         bob.public_key().as_bytes(),
@@ -377,9 +376,8 @@ async fn reaction_writer_holds_no_target_lock_while_it_waits_for_its_reaction_ro
     let first = reaction_to(&target, &alice);
     let outcome = db
         .insert_reaction_event_with_thread_metadata(
-            c,
+            Scope::Channel(c, ch),
             &first,
-            Some(ch),
             None,
             target.id.as_bytes(),
             alice.public_key().as_bytes(),
@@ -422,9 +420,8 @@ async fn reaction_writer_holds_no_target_lock_while_it_waits_for_its_reaction_ro
         async move {
             writer
                 .insert_reaction_event_with_thread_metadata(
-                    c,
+                    Scope::Channel(c, ch),
                     &again,
-                    Some(ch),
                     None,
                     target.id.as_bytes(),
                     alice.public_key().as_bytes(),

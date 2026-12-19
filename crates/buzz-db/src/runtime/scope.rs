@@ -67,6 +67,38 @@ pub enum Scope {
 }
 
 impl Scope {
+    /// The tenant key for a lookup by a row ID that already fixes its scope.
+    pub(crate) fn community_key(&self) -> crate::Result<CommunityId> {
+        self.community()
+            .ok_or_else(|| crate::DbError::InvalidData("expected a community scope".into()))
+    }
+
+    /// The exact user key for a user-scoped store operation.
+    pub(crate) fn user_key(&self) -> crate::Result<(CommunityId, PublicKey)> {
+        match self {
+            Self::User(community, pubkey) => Ok((*community, *pubkey)),
+            _ => Err(crate::DbError::InvalidData("expected a user scope".into())),
+        }
+    }
+
+    /// The community key for operations spanning its users and channels.
+    pub(crate) fn whole_community_key(&self) -> crate::Result<CommunityId> {
+        match self {
+            Self::Community(community) => Ok(*community),
+            _ => Err(crate::DbError::InvalidData(
+                "expected a whole-community scope".into(),
+            )),
+        }
+    }
+
+    /// Require an explicitly fleet-wide store operation.
+    pub(crate) fn fleet_key(&self) -> crate::Result<()> {
+        match self {
+            Self::Fleet => Ok(()),
+            _ => Err(crate::DbError::InvalidData("expected a fleet scope".into())),
+        }
+    }
+
     /// Convert a channel-specific outbox scope to its community and optional channel.
     pub(crate) fn channel_or_home_key(&self) -> crate::Result<(CommunityId, Option<Uuid>)> {
         match self {

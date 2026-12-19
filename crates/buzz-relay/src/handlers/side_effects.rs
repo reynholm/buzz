@@ -3851,6 +3851,14 @@ async fn plan_standard_deletion_targets(
     Ok(planned)
 }
 
+/// The scope of a reaction row: the event's channel, or the home when it has none.
+fn reaction_scope(tenant: &TenantContext, channel_id: Option<Uuid>) -> buzz_db::Scope {
+    channel_id.map_or_else(
+        || buzz_db::Scope::Home(tenant.community()),
+        |channel| buzz_db::Scope::Channel(tenant.community(), channel),
+    )
+}
+
 /// Drop a deleted reaction from the reaction table.
 async fn remove_deleted_reaction(
     tenant: &TenantContext,
@@ -3862,7 +3870,10 @@ async fn remove_deleted_reaction(
     // if the backfill was missed (set_reaction_event_id is best-effort).
     let removed = state
         .db
-        .remove_reaction_by_source_event_id(tenant.community(), target_id)
+        .remove_reaction_by_source_event_id(
+            reaction_scope(tenant, target_event.channel_id),
+            target_id,
+        )
         .await
         .unwrap_or(false);
     if removed {
@@ -3911,7 +3922,7 @@ async fn remove_deleted_reaction(
         if let Err(e) = state
             .db
             .remove_reaction(
-                tenant.community(),
+                reaction_scope(tenant, react_target_event.channel_id),
                 &react_target_id,
                 react_target_ts,
                 &actor,
