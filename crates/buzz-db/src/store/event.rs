@@ -20,7 +20,7 @@ use tracing::Instrument as _;
 use crate::error::{DbError, Result};
 use crate::store::recent_pass::Range;
 use crate::store::replaceable::event_replacement_lock_key;
-use crate::{AdmittedTx, Db};
+use crate::{AdmittedTx, Db, Scope};
 
 // Compatibility exports preserve the pre-extraction public event-store paths.
 pub use crate::reminder::{
@@ -180,6 +180,39 @@ impl EventQuery {
             reader: None,
             notice_channel_types: None,
             exact_match: false,
+        }
+    }
+
+    /// The smallest storage scope that covers the query's channel predicates.
+    pub fn scope(&self) -> Scope {
+        let community = self.community_id;
+        if let Some(channel) = self.channel_id {
+            return if channel.is_nil() {
+                Scope::Home(community)
+            } else {
+                Scope::Channel(community, channel)
+            };
+        }
+        if self.global_only {
+            return Scope::Home(community);
+        }
+        if let Some(channels) = &self.channel_ids {
+            let mut keys = channels.clone();
+            if self.channel_ids_include_global && !keys.contains(&crate::HOME_CHANNEL_ID) {
+                keys.push(crate::HOME_CHANNEL_ID);
+            }
+            return Scope::Channels(community, keys);
+        }
+        Scope::Community(community)
+    }
+
+    fn check_scope(&self, scope: &Scope) -> Result<()> {
+        if &self.scope() == scope {
+            Ok(())
+        } else {
+            Err(DbError::InvalidData(
+                "event query and read scope disagree".into(),
+            ))
         }
     }
 }
@@ -2629,9 +2662,11 @@ impl Db {
     /// or `decision="rejected", reason="strong_read_cap"`.
     pub async fn query_events_strong(
         &self,
+        scope: Scope,
         path: &'static str,
         q: &EventQuery,
     ) -> Result<Vec<StoredEvent>> {
+        q.check_scope(&scope)?;
         if let Some(answer) = crate::event::answer_without_db(q) {
             return answer;
         }
@@ -2712,9 +2747,11 @@ impl Db {
     #[datastore_span(name = "query_events_routed", system = "postgresql")]
     pub async fn query_events_routed(
         &self,
+        scope: Scope,
         path: &'static str,
         q: &EventQuery,
     ) -> Result<Vec<StoredEvent>> {
+        q.check_scope(&scope)?;
         if let Some(answer) = crate::event::answer_without_db(q) {
             return answer;
         }
@@ -2780,9 +2817,11 @@ impl Db {
     #[datastore_span(name = "query_events_routed_bounded", system = "postgresql")]
     pub async fn query_events_routed_bounded(
         &self,
+        scope: Scope,
         path: &'static str,
         q: &EventQuery,
     ) -> Result<Vec<StoredEvent>> {
+        q.check_scope(&scope)?;
         if let Some(answer) = crate::event::answer_without_db(q) {
             return answer;
         }
@@ -2854,7 +2893,13 @@ impl Db {
     /// statement than a page briefly showing a deleted row. `Bounded` ties
     /// the error to the accepted budget `B`.
     #[datastore_span(name = "count_events_routed", system = "postgresql")]
-    pub async fn count_events_routed(&self, path: &'static str, q: &EventQuery) -> Result<i64> {
+    pub async fn count_events_routed(
+        &self,
+        scope: Scope,
+        path: &'static str,
+        q: &EventQuery,
+    ) -> Result<i64> {
+        q.check_scope(&scope)?;
         match self
             .route_read(
                 path,

@@ -1071,7 +1071,7 @@ impl AuxReader<'_> {
     ) -> buzz_db::Result<Vec<buzz_core::StoredEvent>> {
         match self {
             AuxReader::Session(session) => session.query_events(query).await,
-            AuxReader::Routed(db, path) => db.query_events_routed(path, query).await,
+            AuxReader::Routed(db, path) => db.query_events_routed(query.scope(), path, query).await,
             #[cfg(test)]
             AuxReader::Fake(fetch) => Ok(fetch(query)),
         }
@@ -2407,17 +2407,19 @@ async fn query_member_events(
                 // request.
                 let result = match read_route {
                     ReadRoute::Writer => db
-                        .query_events_strong("bridge_query", &query)
+                        .query_events_strong(query.scope(), "bridge_query", &query)
                         .await
                         .map(Arc::new),
                     ReadRoute::Routed => match crate::shared_lookups::lookup_key(&query) {
                         Some(key) => {
                             lookups
-                                .read(key, || db.query_events_routed("bridge_query", &query))
+                                .read(key, || {
+                                    db.query_events_routed(query.scope(), "bridge_query", &query)
+                                })
                                 .await
                         }
                         None => db
-                            .query_events_routed("bridge_query", &query)
+                            .query_events_routed(query.scope(), "bridge_query", &query)
                             .await
                             .map(Arc::new),
                     },
@@ -2765,7 +2767,11 @@ async fn count_member_events(
                 && !needs_result_gated_filtering
                 && !needs_shared_gate_filtering
             {
-                match state.db.count_events_routed("bridge_count", &query).await {
+                match state
+                    .db
+                    .count_events_routed(query.scope(), "bridge_count", &query)
+                    .await
+                {
                     Ok(n) => total += n as u64,
                     Err(e) => {
                         return Err(db_read_error("count error", &e));
@@ -2777,7 +2783,7 @@ async fn count_member_events(
                 crate::handlers::req::prepare_count_fallback(&mut q);
                 match state
                     .db
-                    .query_events_routed_bounded("bridge_count_fallback", &q)
+                    .query_events_routed_bounded(q.scope(), "bridge_count_fallback", &q)
                     .await
                 {
                     Ok(stored_events) => {
@@ -2829,7 +2835,11 @@ async fn count_member_events(
                 && !needs_shared_gate_filtering
             {
                 query.limit = None;
-                match state.db.count_events_routed("bridge_count", &query).await {
+                match state
+                    .db
+                    .count_events_routed(query.scope(), "bridge_count", &query)
+                    .await
+                {
                     Ok(n) => total += n as u64,
                     Err(e) => {
                         return Err(db_read_error("count error", &e));
@@ -2840,7 +2850,7 @@ async fn count_member_events(
                 crate::handlers::req::prepare_count_fallback(&mut query);
                 match state
                     .db
-                    .query_events_routed_bounded("bridge_count_fallback", &query)
+                    .query_events_routed_bounded(query.scope(), "bridge_count_fallback", &query)
                     .await
                 {
                     Ok(stored_events) => {
@@ -11606,7 +11616,9 @@ pub(crate) mod postgres_tests {
             .expect("lock writer events");
         let abandoned = tokio::time::timeout(
             Duration::from_millis(300),
-            fx.state.db.query_events_strong("test", &writer_query),
+            fx.state
+                .db
+                .query_events_strong(writer_query.scope(), "test", &writer_query),
         )
         .await;
         assert!(abandoned.is_err(), "the strong read blocks on the lock");

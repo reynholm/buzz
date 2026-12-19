@@ -1519,6 +1519,7 @@ mod postgres_tests {
         body::Body,
         http::{Request, StatusCode},
     };
+    use buzz_db::Scope;
     use sqlx::Row as _;
     use tower::ServiceExt;
     use uuid::Uuid;

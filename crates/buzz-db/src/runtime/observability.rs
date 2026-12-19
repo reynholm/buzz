@@ -1638,7 +1638,7 @@ mod tests {
             .await;
         let _ = writer_db.list_archived(test_scope).await;
         let _ = writer_db
-            .query_events_routed("pool_operation_matrix_writer", &query)
+            .query_events_routed(query.scope(), "pool_operation_matrix_writer", &query)
             .await;
         // The scope is not a live community, so admission rejects it after the
         // writer acquisition has been attributed to `event_write`.
@@ -1694,7 +1694,7 @@ mod tests {
             .await
             .expect("complete the claim");
         let _ = routed_db
-            .query_events_routed("pool_operation_matrix_reader", &query)
+            .query_events_routed(query.scope(), "pool_operation_matrix_reader", &query)
             .await;
         routed_db.refresh_pool_waiter_metrics();
 

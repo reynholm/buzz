@@ -1074,8 +1074,8 @@ async fn match_nothing_reads_take_no_connection() {
     for (case, q) in &empty_pages {
         let results = [
             db.query_events(q).await,
-            db.query_events_routed("test", q).await,
-            db.query_events_routed_bounded("test", q).await,
+            db.query_events_routed(q.scope(), "test", q).await,
+            db.query_events_routed_bounded(q.scope(), "test", q).await,
         ];
         for (entry, result) in ["writer", "routed", "routed bounded"].iter().zip(results) {
             let events = result.unwrap_or_else(|e| panic!("{case} via {entry}: {e}"));
@@ -1085,8 +1085,8 @@ async fn match_nothing_reads_take_no_connection() {
     for (case, q) in &invalid {
         let results = [
             db.query_events(q).await,
-            db.query_events_routed("test", q).await,
-            db.query_events_routed_bounded("test", q).await,
+            db.query_events_routed(q.scope(), "test", q).await,
+            db.query_events_routed_bounded(q.scope(), "test", q).await,
         ];
         for (entry, result) in ["writer", "routed", "routed bounded"].iter().zip(results) {
             assert!(
@@ -1101,7 +1101,8 @@ async fn match_nothing_reads_take_no_connection() {
         acquiring_roles()
     );
 
-    db.query_events_routed("test", &page(1))
+    let first_page = page(1);
+    db.query_events_routed(first_page.scope(), "test", &first_page)
         .await
         .expect_err("a real page needs the (unreachable) pools");
     assert_eq!(
@@ -1230,6 +1231,38 @@ fn home_rows_cannot_use_the_channel_replica_floor() {
         RoutePredicate::for_query(&query, true),
         RoutePredicate::Bounded
     ));
+}
+
+#[tokio::test]
+async fn event_read_scope_must_match_the_query_before_routing() {
+    let writer = sqlx::postgres::PgPoolOptions::new()
+        .connect_lazy(TEST_DB_URL)
+        .expect("lazy pool");
+    let db = Db::from_pool(writer);
+    let community = CommunityId::from_uuid(Uuid::new_v4());
+    let mut query = EventQuery::for_community(community);
+    let channel = Uuid::new_v4();
+    query.channel_ids = Some(vec![channel]);
+    query.limit = Some(0);
+    assert_eq!(
+        query.scope(),
+        crate::Scope::Channels(community, vec![channel, HOME_CHANNEL_ID])
+    );
+    assert!(matches!(
+        db.query_events_routed(crate::Scope::Home(community), "test", &query)
+            .await,
+        Err(DbError::InvalidData(_))
+    ));
+    assert!(matches!(
+        db.count_events_routed(crate::Scope::Fleet, "test", &query)
+            .await,
+        Err(DbError::InvalidData(_))
+    ));
+    assert!(db
+        .query_events_routed(query.scope(), "test", &query)
+        .await
+        .unwrap()
+        .is_empty());
 }
 
 /// D5 wiring: `read_pool_stats().max` must be the READER pool's own
@@ -1995,7 +2028,7 @@ async fn query_events_routed_defaults_dark_and_routes_covered_when_enabled() {
     // Deploy default: budget unset ⇒ writer, even though the shape is
     // covered-eligible and the fence is open.
     let rows = db
-        .query_events_routed("test_routed", &q)
+        .query_events_routed(q.scope(), "test_routed", &q)
         .await
         .expect("routed query, gate off");
     assert!(
@@ -2010,7 +2043,7 @@ async fn query_events_routed_defaults_dark_and_routes_covered_when_enabled() {
     // Budget set ⇒ the covered arm serves it from the replica.
     db.set_replica_read_max_age_for_tests(Some(std::time::Duration::from_secs(5)));
     let rows = db
-        .query_events_routed("test_routed", &q)
+        .query_events_routed(q.scope(), "test_routed", &q)
         .await
         .expect("routed query, gate on");
     assert!(
@@ -2061,7 +2094,7 @@ async fn count_events_routed_is_bounded_only() {
 
     // Budget unset ⇒ bounded arm disabled ⇒ writer.
     let n = db
-        .count_events_routed("test_count", &q)
+        .count_events_routed(q.scope(), "test_count", &q)
         .await
         .expect("count, gate off");
     assert_eq!(n, 2, "budget unset must count on the writer");
@@ -2069,7 +2102,7 @@ async fn count_events_routed_is_bounded_only() {
     // Budget set + fresh entry ⇒ bounded arm ⇒ replica.
     db.set_replica_read_max_age_for_tests(Some(std::time::Duration::from_secs(5)));
     let n = db
-        .count_events_routed("test_count", &q)
+        .count_events_routed(q.scope(), "test_count", &q)
         .await
         .expect("count, gate on");
     assert_eq!(n, 1, "budget set must count on the replica (bounded)");
@@ -2083,7 +2116,7 @@ async fn count_events_routed_is_bounded_only() {
         std::time::Instant::now() - std::time::Duration::from_secs(10),
     );
     let n = db
-        .count_events_routed("test_count", &q)
+        .count_events_routed(q.scope(), "test_count", &q)
         .await
         .expect("count, entry too old");
     assert_eq!(
@@ -2345,7 +2378,8 @@ async fn saturated_reader_spends_one_acquire_budget_and_rejects_history_reads() 
     let start = std::time::Instant::now();
     let rejected = {
         let _guard = metrics::set_default_local_recorder(&recorder);
-        db.count_events_routed("one_budget_probe", &query).await
+        db.count_events_routed(query.scope(), "one_budget_probe", &query)
+            .await
     }
     .expect_err("a history read must not spill onto the writer");
     let elapsed = start.elapsed();
@@ -2551,7 +2585,7 @@ async fn routed_reads_are_confined_to_the_requested_community() {
     q.channel_id = Some(chan_a);
     q.until = chrono::DateTime::from_timestamp((base + 60) as i64, 0);
     let rows = db
-        .query_events_routed("sep_query", &q)
+        .query_events_routed(q.scope(), "sep_query", &q)
         .await
         .expect("routed query");
     assert_a_only(&rows, "a-replica-only", "query_events_routed");
@@ -2560,7 +2594,7 @@ async fn routed_reads_are_confined_to_the_requested_community() {
     //    missing community predicate could not be masked by the pin).
     let unpinned = EventQuery::for_community(cid_a);
     let rows = db
-        .query_events_routed_bounded("sep_query_bounded", &unpinned)
+        .query_events_routed_bounded(unpinned.scope(), "sep_query_bounded", &unpinned)
         .await
         .expect("routed bounded query");
     assert_a_only(&rows, "a-replica-only", "query_events_routed_bounded");
@@ -2570,7 +2604,7 @@ async fn routed_reads_are_confined_to_the_requested_community() {
     //    and 3 more exist in community B. Exactly 3 proves the read was
     //    both replica-served and community-confined.
     let count = db
-        .count_events_routed("sep_count", &unpinned)
+        .count_events_routed(unpinned.scope(), "sep_count", &unpinned)
         .await
         .expect("routed count");
     assert_eq!(
@@ -4078,7 +4112,10 @@ async fn replica_statement_cancel_propagates_without_writer_rerun() {
     let q = fx.e_tag_query();
 
     // Healthy control: the replica serves before it is locked.
-    let rows = db.query_events_routed("t_cxl", &q).await.expect("healthy");
+    let rows = db
+        .query_events_routed(q.scope(), "t_cxl", &q)
+        .await
+        .expect("healthy");
     assert!(
         contents(&rows).contains(&"replica-reply"),
         "fixture must route to replica"
@@ -4095,15 +4132,21 @@ async fn replica_statement_cancel_propagates_without_writer_rerun() {
         Ok(()) => panic!("{what}: replica cancel was re-run on the writer"),
     };
     cancelled(
-        db.query_events_routed("t_cxl", &q).await.map(drop),
+        db.query_events_routed(q.scope(), "t_cxl", &q)
+            .await
+            .map(drop),
         "query_events_routed",
     );
     cancelled(
-        db.query_events_routed_bounded("t_cxl", &q).await.map(drop),
+        db.query_events_routed_bounded(q.scope(), "t_cxl", &q)
+            .await
+            .map(drop),
         "query_events_routed_bounded",
     );
     cancelled(
-        db.count_events_routed("t_cxl", &q).await.map(drop),
+        db.count_events_routed(q.scope(), "t_cxl", &q)
+            .await
+            .map(drop),
         "count_events_routed",
     );
     let root_id: [u8; 32] = hex::decode(&fx.root_hex)
@@ -4396,7 +4439,10 @@ async fn replica_non_cancel_failure_still_falls_back_to_writer() {
     let fx = e_tag_fixture("nfb").await;
     let db = fx.routed_db().await;
     let q = fx.e_tag_query();
-    let rows = db.query_events_routed("t_nfb", &q).await.expect("healthy");
+    let rows = db
+        .query_events_routed(q.scope(), "t_nfb", &q)
+        .await
+        .expect("healthy");
     assert!(
         contents(&rows).contains(&"replica-reply"),
         "fixture must route to replica"
@@ -4409,8 +4455,8 @@ async fn replica_non_cancel_failure_still_falls_back_to_writer() {
         .expect("drop replica events");
 
     for rows in [
-        db.query_events_routed("t_nfb", &q).await,
-        db.query_events_routed_bounded("t_nfb", &q).await,
+        db.query_events_routed(q.scope(), "t_nfb", &q).await,
+        db.query_events_routed_bounded(q.scope(), "t_nfb", &q).await,
     ] {
         let rows = rows.expect("non-cancel failure must fall back");
         assert!(
@@ -4420,7 +4466,7 @@ async fn replica_non_cancel_failure_still_falls_back_to_writer() {
         );
     }
     assert_eq!(
-        db.count_events_routed("t_nfb", &q)
+        db.count_events_routed(q.scope(), "t_nfb", &q)
             .await
             .expect("count falls back"),
         1

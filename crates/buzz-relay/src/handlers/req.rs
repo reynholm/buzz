@@ -626,7 +626,9 @@ pub async fn handle_admitted_req(
             |(idx, per_filter_channel, params)| {
                 let db = db.clone();
                 async move {
-                    let filter_events = db.query_events_routed("req_historical", &params).await;
+                    let filter_events = db
+                        .query_events_routed(params.scope(), "req_historical", &params)
+                        .await;
                     (idx, per_filter_channel, filter_events)
                 }
             },
@@ -5226,7 +5228,7 @@ mod tests {
                 .pubkeys([alice.public_key(), bob.public_key()]);
             let params = filter_to_query_params(&filter, Some(channel), community);
             let ids: Vec<_> = db
-                .query_events_routed("req_historical", &params)
+                .query_events_routed(params.scope(), "req_historical", &params)
                 .await
                 .expect("query")
                 .into_iter()

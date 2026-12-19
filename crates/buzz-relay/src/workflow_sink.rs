@@ -1016,7 +1016,6 @@ mod postgres_tests {
     use super::*;
     use buzz_core::channel::{ChannelType, ChannelVisibility, MemberRole};
     use buzz_db::CreateCommunityWithOwnerResult;
-    use buzz_db::Scope;
     use std::sync::Arc;
 
     /// Real-PG state mirroring `handlers::event::tests::test_state_with_redis_url`.
