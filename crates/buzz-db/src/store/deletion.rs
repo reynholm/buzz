@@ -115,6 +115,7 @@ pub const EXPECTED_SCOPED_TABLES: &[&str] = &[
     "event_mentions",
     "user_mentions",
     "events",
+    "git_grants",
     "git_repo_names",
     "join_policy_acceptances",
     "managed_deliveries",
@@ -154,7 +155,6 @@ pub const EXPECTED_SCOPED_TABLES: &[&str] = &[
 /// [`EXPECTED_SCOPED_TABLES`] and [`PURGE_SCOPED_TABLES`]. These tables have
 /// no foreign keys, so purge order does not matter.
 pub const PENDING_SCOPED_TABLES: &[&str] = &[
-    "git_grants",
     "identity_retirement_actions",
     "identity_retirement_holds",
     "identity_retirement_workflows",
@@ -263,6 +263,7 @@ pub const PURGE_SCOPED_TABLES: &[&str] = &[
     "artifact_revisions",
     "events",
     "parameterized_event_watermarks",
+    "git_grants",
     "git_repo_names",
     "archived_identities",
     "audit_log",

@@ -28827,6 +28827,76 @@
       "verification_commands": [
         "python3 scripts/fork/sync.py validate"
       ]
+    },
+    {
+      "path": "migrations/20261219082755_governance_audit_indexes.sql",
+      "responsibility": "Expand the fork database for governed Git while retaining the deployed Git writers.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo run --locked --quiet -p buzz-migration-lint"
+      ]
+    },
+    {
+      "path": "migrations/20261219082757_git_repo_authority.sql",
+      "responsibility": "Expand the fork database for governed Git while retaining the deployed Git writers.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo run --locked --quiet -p buzz-migration-lint"
+      ]
+    },
+    {
+      "path": "migrations/20261219082758_git_grants.sql",
+      "responsibility": "Expand the fork database for governed Git while retaining the deployed Git writers.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo run --locked --quiet -p buzz-migration-lint"
+      ]
+    },
+    {
+      "path": "migrations/20261219082759_git_grants_revoke_event.sql",
+      "responsibility": "Expand the fork database for governed Git while retaining the deployed Git writers.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo run --locked --quiet -p buzz-migration-lint"
+      ]
+    },
+    {
+      "path": "migrations/20261219082800_git_audit_lookups.sql",
+      "responsibility": "Expand the fork database for governed Git while retaining the deployed Git writers.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo run --locked --quiet -p buzz-migration-lint"
+      ]
+    },
+    {
+      "path": "schema/tables/public/git_grants.sql",
+      "responsibility": "Expand the fork database for governed Git while retaining the deployed Git writers.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo run --locked --quiet -p buzz-migration-lint"
+      ]
+    },
+    {
+      "path": "schema/tables/public/git_repo_names.sql",
+      "responsibility": "Expand the repository name row for governed Git without requiring legacy writers to populate authority fields.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo run --locked --quiet -p buzz-migration-lint"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

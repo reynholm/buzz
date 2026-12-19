@@ -20947,3 +20947,59 @@ Adapt owner-signed agent role grants with tenant admission, durable disconnects,
 New module: `true`.
 
 - Verify: `python3 scripts/fork/sync.py validate`
+
+## `migrations/20261219082755_governance_audit_indexes.sql`
+
+Expand the fork database for governed Git while retaining the deployed Git writers.
+
+New module: `true`.
+
+- Verify: `cargo run --locked --quiet -p buzz-migration-lint`
+
+## `migrations/20261219082757_git_repo_authority.sql`
+
+Expand the fork database for governed Git while retaining the deployed Git writers.
+
+New module: `true`.
+
+- Verify: `cargo run --locked --quiet -p buzz-migration-lint`
+
+## `migrations/20261219082758_git_grants.sql`
+
+Expand the fork database for governed Git while retaining the deployed Git writers.
+
+New module: `true`.
+
+- Verify: `cargo run --locked --quiet -p buzz-migration-lint`
+
+## `migrations/20261219082759_git_grants_revoke_event.sql`
+
+Expand the fork database for governed Git while retaining the deployed Git writers.
+
+New module: `true`.
+
+- Verify: `cargo run --locked --quiet -p buzz-migration-lint`
+
+## `migrations/20261219082800_git_audit_lookups.sql`
+
+Expand the fork database for governed Git while retaining the deployed Git writers.
+
+New module: `true`.
+
+- Verify: `cargo run --locked --quiet -p buzz-migration-lint`
+
+## `schema/tables/public/git_grants.sql`
+
+Expand the fork database for governed Git while retaining the deployed Git writers.
+
+New module: `true`.
+
+- Verify: `cargo run --locked --quiet -p buzz-migration-lint`
+
+## `schema/tables/public/git_repo_names.sql`
+
+Expand the repository name row for governed Git without requiring legacy writers to populate authority fields.
+
+New module: `false`.
+
+- Verify: `cargo run --locked --quiet -p buzz-migration-lint`

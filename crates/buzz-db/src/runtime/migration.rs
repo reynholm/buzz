@@ -3452,6 +3452,8 @@ mod postgres_tests {
             "entity_deletion_requests",
             "artifact_heads",
             "artifact_revisions",
+            "git_repo_names",
+            "git_grants",
             "channel_members",
             "communities",
             "entity_deletion_stage_history",

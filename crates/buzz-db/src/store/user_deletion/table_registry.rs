@@ -137,6 +137,8 @@ pub const TABLE_POLICIES: &[TableEntry] = &[
          state. Mentions of other people on kept events stay with those events."),
     t("events", Partial, &[PurgeContent, PurgeAccount, PurgeProfile],
         "Each stage deletes the kinds event_kinds assigns it; kinds in NOT_DELETED stay."),
+    t("git_grants", Pending, &[],
+        "The schema is prepared before grant publication. Enable grant writes only after registering owner and agent cleanup."),
     t("git_repo_names", Keep, &[],
         "Repositories survive the user because other people use them; their names stay \
          registered to the owner's key."),
