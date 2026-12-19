@@ -2,6 +2,10 @@
 
 ## Automated Tests
 
+Merge queue runs select every runtime suite, including Desktop and Mobile.
+The fork's branch policy continues to require DCO evidence from its configured
+check producer.
+
 For managed final-report recovery, explicitly run the ignored production-ingest
 and standalone-CLI HTTP checks against an isolated schema-compatible Postgres
 and Redis. The HTTP check uses real NIP-98 verification and replay protection:
@@ -149,7 +153,7 @@ you need to lock it down.
 > buzz-relay
 > ```
 >
-> **In your working / CLI terminal** (for steps 4+ and the ACP harness):
+> **In your working / CLI terminal** (for steps 4+):
 > ```bash
 > export BUZZ_RELAY_URL=http://localhost:3030    # CLI target
 > # verify the relay on the overridden ports:

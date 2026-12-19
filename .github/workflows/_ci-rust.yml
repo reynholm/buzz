@@ -37,7 +37,7 @@ jobs:
       - uses: cashapp/activate-hermit@cea9af7913204a965fd488637a8d1811bba2e616 # v1
       - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32
         with:
-          save-if: ${{ github.event_name != 'pull_request' }}
+          save-if: ${{ github.event_name == 'push' }}
       - name: Format check
         run: just fmt-check
       - name: Desktop Tauri format check
@@ -66,7 +66,7 @@ jobs:
           # with shared-key set, rust-cache ignores `key`, so the cache-bust
           # suffix lives here. Bump it to discard every saved cache.
           shared-key: unit-tests-sherpa-cache-v1
-          save-if: ${{ github.event_name != 'pull_request' }}
+          save-if: ${{ github.event_name == 'push' }}
       - name: Install cargo-nextest
         uses: taiki-e/install-action@0fd46367812ee04360509b4169d9f659d6892bb2 # v2.79.15
         with:
@@ -93,7 +93,7 @@ jobs:
       - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32
         with:
           key: cross-${{ matrix.target }}
-          save-if: ${{ github.event_name != 'pull_request' }}
+          save-if: ${{ github.event_name == 'push' }}
       - name: Install cross
         uses: taiki-e/install-action@0fd46367812ee04360509b4169d9f659d6892bb2 # v2.79.15
         with:
@@ -136,7 +136,7 @@ jobs:
             .
             desktop/src-tauri
           key: windows-msvc
-          save-if: ${{ github.event_name != 'pull_request' }}
+          save-if: ${{ github.event_name == 'push' }}
       # Tauri validates externalBin at compile time, so the Tauri-crate steps
       # below fail without these stubs. Mirrors scripts/bundle-sidecars.sh's
       # Windows naming (binaries/<bin>-<triple>.exe); empty files suffice for a

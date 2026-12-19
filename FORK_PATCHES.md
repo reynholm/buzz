@@ -19921,3 +19921,11 @@ Publish optional read-state signals only to the actor after commit
 New module: `true`.
 
 - Verify: `cargo test --locked -p buzz-relay`
+
+## `scripts/ci-required-gates.test.mjs`
+
+Run the existing required runtime checks on merge queue commits
+
+New module: `false`.
+
+- Verify: `just ci`
