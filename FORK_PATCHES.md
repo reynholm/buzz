@@ -21003,3 +21003,51 @@ Expand the repository name row for governed Git without requiring legacy writers
 New module: `false`.
 
 - Verify: `cargo run --locked --quiet -p buzz-migration-lint`
+
+## `migrations/20261219085432_nip_fi_virtual_allowlist.sql`
+
+Expand the fork database for virtual issuer grants and preserve existing identity, scheduler and agent grant writers.
+
+New module: `true`.
+
+- Verify: `cargo run --locked --quiet -p buzz-migration-lint`
+
+## `migrations/20261219085433_index_scheduled_sends_virtual_grant.sql`
+
+Expand the fork database for virtual issuer grants and preserve existing identity, scheduler and agent grant writers.
+
+New module: `true`.
+
+- Verify: `cargo run --locked --quiet -p buzz-migration-lint`
+
+## `migrations/20261219085434_index_agent_grant_admissions_virtual_grant.sql`
+
+Expand the fork database for virtual issuer grants and preserve existing identity, scheduler and agent grant writers.
+
+New module: `true`.
+
+- Verify: `cargo run --locked --quiet -p buzz-migration-lint`
+
+## `schema/sequences/nip_fi_virtual_grant_generation.sql`
+
+Expand the fork database for virtual issuer grants and preserve existing identity, scheduler and agent grant writers.
+
+New module: `true`.
+
+- Verify: `cargo run --locked --quiet -p buzz-migration-lint`
+
+## `schema/tables/public/nip_fi_virtual_grants.sql`
+
+Expand the fork database for virtual issuer grants and preserve existing identity, scheduler and agent grant writers.
+
+New module: `true`.
+
+- Verify: `cargo run --locked --quiet -p buzz-migration-lint`
+
+## `schema/tables/public/nip_fi_virtual_replays.sql`
+
+Expand the fork database for virtual issuer grants and preserve existing identity, scheduler and agent grant writers.
+
+New module: `true`.
+
+- Verify: `cargo run --locked --quiet -p buzz-migration-lint`

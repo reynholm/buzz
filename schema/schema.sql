@@ -62,6 +62,7 @@ CREATE EXTENSION IF NOT EXISTS pgcrypto;
 \i types/pause_reason.sql
 \i types/channel_add_policy.sql
 \i sequences/search_index_version.sql
+\i sequences/nip_fi_virtual_grant_generation.sql
 
 -- functions
 \i functions/channels_community_id_immutable.sql
@@ -246,6 +247,8 @@ CREATE EXTENSION IF NOT EXISTS pgcrypto;
 \i seeds/nip_fi_command_replays.sql
 \i tables/public/nip_fi_disconnects.sql
 \i seeds/nip_fi_disconnects.sql
+\i tables/public/nip_fi_virtual_grants.sql
+\i tables/public/nip_fi_virtual_replays.sql
 \i tables/public/agent_grant_admissions.sql
 
 \i tables/public/channel_heads.sql

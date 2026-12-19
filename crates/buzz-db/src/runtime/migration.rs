@@ -3478,6 +3478,8 @@ mod postgres_tests {
             "reactions",
             "scheduled_sends",
             "agent_grant_admissions",
+            "nip_fi_virtual_grants",
+            "nip_fi_virtual_replays",
         ] {
             assert_eq!(
                 columns(&desired, table).await,

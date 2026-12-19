@@ -99,6 +99,8 @@ pub const PURGE_BATCH_ROWS: i64 = 5_000;
 /// approval and again before PostgreSQL purge. A new tenant table therefore
 /// blocks deletion until this manifest is intentionally updated.
 pub const EXPECTED_SCOPED_TABLES: &[&str] = &[
+    "nip_fi_virtual_grants",
+    "nip_fi_virtual_replays",
     "nip_fi_profile_heads",
     "agent_grant_admissions",
     "api_tokens",
@@ -158,8 +160,6 @@ pub const PENDING_SCOPED_TABLES: &[&str] = &[
     "identity_retirement_actions",
     "identity_retirement_holds",
     "identity_retirement_workflows",
-    "nip_fi_virtual_grants",
-    "nip_fi_virtual_replays",
     "search_backfill",
     "search_outbox",
     "thread_agent_reply_counts",
@@ -229,6 +229,8 @@ const PROVENANCE_TABLES: [(&str, &str, &str); 2] = [
 /// not matter, but the list must stay complete ([`EXPECTED_SCOPED_TABLES`]
 /// gates it).
 pub const PURGE_SCOPED_TABLES: &[&str] = &[
+    "nip_fi_virtual_grants",
+    "nip_fi_virtual_replays",
     "nip_fi_profile_heads",
     "agent_grant_admissions",
     "personal_read_frontiers",

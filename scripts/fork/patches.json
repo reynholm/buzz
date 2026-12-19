@@ -28897,6 +28897,66 @@
       "verification_commands": [
         "cargo run --locked --quiet -p buzz-migration-lint"
       ]
+    },
+    {
+      "path": "migrations/20261219085432_nip_fi_virtual_allowlist.sql",
+      "responsibility": "Expand the fork database for virtual issuer grants and preserve existing identity, scheduler and agent grant writers.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo run --locked --quiet -p buzz-migration-lint"
+      ]
+    },
+    {
+      "path": "migrations/20261219085433_index_scheduled_sends_virtual_grant.sql",
+      "responsibility": "Expand the fork database for virtual issuer grants and preserve existing identity, scheduler and agent grant writers.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo run --locked --quiet -p buzz-migration-lint"
+      ]
+    },
+    {
+      "path": "migrations/20261219085434_index_agent_grant_admissions_virtual_grant.sql",
+      "responsibility": "Expand the fork database for virtual issuer grants and preserve existing identity, scheduler and agent grant writers.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo run --locked --quiet -p buzz-migration-lint"
+      ]
+    },
+    {
+      "path": "schema/sequences/nip_fi_virtual_grant_generation.sql",
+      "responsibility": "Expand the fork database for virtual issuer grants and preserve existing identity, scheduler and agent grant writers.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo run --locked --quiet -p buzz-migration-lint"
+      ]
+    },
+    {
+      "path": "schema/tables/public/nip_fi_virtual_grants.sql",
+      "responsibility": "Expand the fork database for virtual issuer grants and preserve existing identity, scheduler and agent grant writers.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo run --locked --quiet -p buzz-migration-lint"
+      ]
+    },
+    {
+      "path": "schema/tables/public/nip_fi_virtual_replays.sql",
+      "responsibility": "Expand the fork database for virtual issuer grants and preserve existing identity, scheduler and agent grant writers.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo run --locked --quiet -p buzz-migration-lint"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"
