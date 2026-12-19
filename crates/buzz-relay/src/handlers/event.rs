@@ -2939,6 +2939,7 @@ mod tests {
 
     mod audit_ingest_postgres_tests {
         use super::*;
+        use crate::state::AppState;
 
         async fn audit_state() -> (
             Arc<AppState>,
