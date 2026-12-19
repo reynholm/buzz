@@ -4183,7 +4183,8 @@ mod postgres_tests {
     #[ignore = "requires Postgres"]
     async fn recent_pass_locks_only_the_partitions_below_its_ceiling() {
         use crate::store::recent_pass::{ceiling_at, split_for};
-        let pool = setup_pool().await;
+        let (pool, _scratch) =
+            ScratchDb::migrated(&crate::test_support::database_url(), "event_recent_pass").await;
         let db = crate::Db::from_pool(pool.clone());
         // The layout a running relay keeps: dated monthlies through the
         // months ahead, then an open-ended catch-all.
@@ -4256,7 +4257,11 @@ mod postgres_tests {
     #[ignore = "requires Postgres"]
     async fn since_bounded_mention_read_locks_only_recent_partitions() {
         use crate::store::recent_pass::{ceiling_at, floor_at, next};
-        let pool = setup_pool().await;
+        let (pool, _scratch) = ScratchDb::migrated(
+            &crate::test_support::database_url(),
+            "event_mention_partitions",
+        )
+        .await;
         let db = crate::Db::from_pool(pool.clone());
         db.maintain_partitions(
             crate::partition::PARTITION_MANAGER_MONTHS_AHEAD,
