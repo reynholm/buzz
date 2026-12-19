@@ -17,7 +17,7 @@ use super::group_state_postgres_tests::{
 };
 use super::groups::{
     GROUP_CREATION_OFF, GROUP_MUST_BE_LISTED, GROUP_MUST_BE_OPEN, GROUP_NEVER_EXPIRES,
-    GROUP_NO_WRITERS, GROUP_PEOPLE_ONLY, GROUP_TAKES_NO_POSTS,
+    GROUP_PEOPLE_ONLY, GROUP_TAKES_NO_POSTS,
 };
 use crate::handlers::ingest::ingest_event;
 use crate::state::AppState;
@@ -81,10 +81,7 @@ async fn person_and_agent(state: &AppState, tenant: &TenantContext) -> (Keys, Ke
     for keys in [&owner, &agent] {
         state
             .db
-            .ensure_user(
-                tenant.community(),
-                keys.public_key().as_bytes(),
-            )
+            .ensure_user(tenant.community(), keys.public_key().as_bytes())
             .await
             .expect("ensure user");
     }
@@ -362,10 +359,7 @@ async fn role_of(
 ) -> Option<String> {
     state
         .db
-        .get_member_role(
-            tenant.community(), channel,
-            keys.public_key().as_bytes(),
-        )
+        .get_member_role(tenant.community(), channel, keys.public_key().as_bytes())
         .await
         .expect("member role")
 }
@@ -975,9 +969,7 @@ async fn group_creation_off_refuses_creates_and_keeps_existing_groups_rules() {
         refused_with(created, GROUP_CREATION_OFF);
         assert!(
             matches!(
-                off.db
-                    .get_channel(tenant.community(), id)
-                    .await,
+                off.db.get_channel(tenant.community(), id).await,
                 Err(buzz_db::DbError::ChannelNotFound(_))
             ),
             "{extra:?} left a channel row"
