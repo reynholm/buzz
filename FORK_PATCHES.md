@@ -20129,3 +20129,27 @@ Keep reaction target metadata and reference locks compatible with the deployed s
 New module: `false`.
 
 - Verify: `just migration-lint`
+
+## `crates/buzz-core/src/row_id.rs`
+
+Generate tenant storage identifiers in Rust while preserving wire IDs used by existing push clients.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-core`
+
+## `crates/buzz-db/src/store/api_token.rs`
+
+Generate tenant storage identifiers in Rust while preserving wire IDs used by existing push clients.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/row_id_postgres_tests.rs`
+
+Generate tenant storage identifiers in Rust while preserving wire IDs used by existing push clients.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`

@@ -46,6 +46,8 @@ pub mod presence;
 pub mod private_managed_agent;
 /// Canonical relay runtime identities.
 pub mod relay;
+/// Application-generated row IDs.
+pub mod row_id;
 /// Shared session-control command and result contract.
 pub mod session_control;
 /// Shared session-status contract: snapshot format, identity, scope names and wire tags.
@@ -61,6 +63,7 @@ pub use error::VerificationError;
 pub use event::StoredEvent;
 pub use nostr::{Event, EventId, Filter, Keys, Kind, PublicKey};
 pub use presence::PresenceStatus;
+pub use row_id::new_row_id;
 pub use tenant::{normalize_host, CommunityId, TenantContext};
 pub use verification::verify_event;
 
