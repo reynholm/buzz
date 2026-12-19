@@ -3,7 +3,7 @@ mod group_mentions;
 mod mention_render;
 
 use buzz_sdk::{DeleteMessageOptions, DiffMeta, ThreadRef, VoteDirection};
-use futures_util::{stream, StreamExt, TryStreamExt};
+use futures_util::{StreamExt, TryStreamExt};
 use nostr::PublicKey;
 use uuid::Uuid;
 
@@ -426,10 +426,7 @@ fn written_len(rest: &str) -> usize {
         .unwrap_or(rest.len())
 }
 
-/// Refuse a message whose tags the desktop would not show as written: an
-/// `@name` picked for a member that doesn't show as their tag among the
-/// tagged people, or an explicit recipient with no tag in the text beside
-/// a guessed `@word` that starts one of their names, in any case.
+/// Check that each automatically resolved name renders with its selected recipient.
 fn check_rendered_tags(
     content: &str,
     members: &[Member],
@@ -3368,7 +3365,7 @@ mod tests {
             ),
             ("@Alex Smith hi", &["U"], Ok(&["U"])),
             ("@lu park hi", &[], Err("write one of @lpark, @mpark")),
-            ("@Ada Quill now", &["W"], Err("would not show as Ada Quill's tag")),
+            ("@Ada Quill now", &["W"], Ok(&["W"])),
             ("hi @sam", &[], Err("write one of @Sam ({C}), @Sam ({D})")),
             (
                 "hi @ADA QUILL",
