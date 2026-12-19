@@ -158,7 +158,7 @@ async fn bind(db: &Db, policy: &ProvisionBindingPolicy, host: &str, issuer: &str
     let host = normalize_host_authority(host).map_err(anyhow::Error::msg)?;
     policy.check_bind(&host, issuer)?;
     let community = db
-        .lookup_community_by_host_for_management(&host)
+        .lookup_community_by_host_for_management(buzz_db::Scope::Fleet, &host)
         .await?
         .context("no community has this host")?;
     let inserted = db
@@ -178,7 +178,7 @@ async fn unbind(
 ) -> Result<Value> {
     let host = normalize_host_authority(host).map_err(anyhow::Error::msg)?;
     let community = db
-        .lookup_community_by_host_for_management(&host)
+        .lookup_community_by_host_for_management(buzz_db::Scope::Fleet, &host)
         .await?
         .context("no community has this host")?;
     let allow_last = policy.is_some_and(|policy| !policy.is_bindable(&community.host));

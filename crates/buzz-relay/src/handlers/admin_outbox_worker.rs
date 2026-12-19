@@ -166,7 +166,7 @@ async fn resolve_tenant(
 ) -> Result<buzz_core::tenant::TenantContext, String> {
     let host = state
         .db
-        .lookup_community_host(community_id)
+        .lookup_community_host(buzz_db::Scope::Fleet, community_id)
         .await
         .map_err(|e| format!("{task_type}: host lookup failed: {e}"))?
         .ok_or_else(|| format!("{task_type}: community not found"))?;

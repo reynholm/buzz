@@ -20441,3 +20441,27 @@ Provides the upstream SQL tenancy analyzer using the current community-deletion 
 New module: `true`.
 
 - Verify: `cargo test --locked -p buzz-scope-lint`
+
+## `crates/buzz-admin/src/nip_fi.rs`
+
+Exercises scoped community directory lookups in the existing relay and operator fixtures.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-admin`
+
+## `crates/buzz-relay/src/api/operator/postgres_tests/initial_policy_postgres_tests.rs`
+
+Exercises scoped community directory lookups in the existing relay and operator fixtures.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/tenant.rs`
+
+Exercises scoped community directory lookups in the existing relay and operator fixtures.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-relay`

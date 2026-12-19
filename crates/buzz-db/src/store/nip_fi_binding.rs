@@ -460,7 +460,7 @@ mod postgres_tests {
     }
 
     async fn community_exists(db: &Db, host: &str) -> bool {
-        db.lookup_community_by_host_for_management(host)
+        db.lookup_community_by_host_for_management(crate::Scope::Fleet, host)
             .await
             .expect("lookup community")
             .is_some()

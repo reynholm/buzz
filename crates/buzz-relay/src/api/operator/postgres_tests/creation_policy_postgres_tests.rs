@@ -77,7 +77,7 @@ mod postgres_tests {
         }
         let extra_id = state
             .db
-            .lookup_community_by_host_for_management(&extra)
+            .lookup_community_by_host_for_management(buzz_db::Scope::Fleet, &extra)
             .await
             .unwrap()
             .unwrap()
@@ -255,7 +255,7 @@ mod postgres_tests {
         assert_eq!(before["can_create"], true);
         let id = state
             .db
-            .lookup_community_by_host_for_management(&host)
+            .lookup_community_by_host_for_management(buzz_db::Scope::Fleet, &host)
             .await
             .expect("lookup")
             .expect("row")
@@ -377,7 +377,7 @@ mod postgres_tests {
             .is_err());
         assert!(state
             .db
-            .lookup_community_by_host_for_management(&missing)
+            .lookup_community_by_host_for_management(buzz_db::Scope::Fleet, &missing)
             .await
             .expect("lookup")
             .is_none());
@@ -397,7 +397,7 @@ mod postgres_tests {
             .expect("seed existing-community fixture");
         let id = state
             .db
-            .lookup_community_by_host_for_management(&host)
+            .lookup_community_by_host_for_management(buzz_db::Scope::Fleet, &host)
             .await
             .expect("lookup")
             .expect("row")
@@ -461,7 +461,7 @@ mod postgres_tests {
             .expect("fixture");
         let id = state
             .db
-            .lookup_community_by_host_for_management(&host)
+            .lookup_community_by_host_for_management(buzz_db::Scope::Fleet, &host)
             .await
             .expect("lookup")
             .expect("row")

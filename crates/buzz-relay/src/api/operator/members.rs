@@ -88,7 +88,7 @@ async fn tenant(
     // Archived, deleted and deleting communities have no host here.
     let host = state
         .db
-        .lookup_community_host(community)
+        .lookup_community_host(buzz_db::Scope::Fleet, community)
         .await
         .map_err(unavailable)?
         .ok_or_else(community_not_found)?;

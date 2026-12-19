@@ -626,7 +626,7 @@ async fn workspace_icon_for_tenant(
 ) -> Option<String> {
     state
         .db
-        .get_community_icon(tenant.community())
+        .get_community_icon(buzz_db::Scope::Home(tenant.community()))
         .await
         .ok()
         .flatten()

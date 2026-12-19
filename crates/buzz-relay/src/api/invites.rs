@@ -1135,7 +1135,7 @@ mod postgres_tests {
             .expect("requires reachable Postgres and relay test state");
         let community = state
             .db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
             .await
             .expect("lookup")
             .expect("community exists");
@@ -1203,7 +1203,7 @@ mod postgres_tests {
             .expect("requires reachable Postgres and relay test state");
         let community = state
             .db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
             .await
             .expect("lookup")
             .expect("community exists");
@@ -1319,7 +1319,7 @@ mod postgres_tests {
             .expect("requires reachable Postgres and relay test state");
         let community = state
             .db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
             .await
             .expect("lookup")
             .expect("community exists");
@@ -1580,7 +1580,7 @@ mod postgres_tests {
             .expect("requires reachable Postgres and relay test state");
         let community = state
             .db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
             .await
             .expect("lookup")
             .expect("community exists")
@@ -1768,7 +1768,7 @@ mod postgres_tests {
             .expect("requires reachable Postgres and relay test state");
         let community = state
             .db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
             .await
             .expect("lookup")
             .expect("community exists")
@@ -1876,7 +1876,7 @@ mod postgres_tests {
             .expect("requires reachable Postgres and relay test state");
         let community = state
             .db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
             .await
             .expect("lookup")
             .expect("community exists")
@@ -1974,7 +1974,7 @@ mod postgres_tests {
         let state = invite_test_state(&host).await.expect("local Postgres");
         let community = state
             .db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
             .await
             .expect("lookup")
             .expect("community exists");
@@ -2043,7 +2043,7 @@ mod postgres_tests {
         let state = invite_test_state(&host).await.expect("local Postgres");
         let community = state
             .db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
             .await
             .expect("lookup")
             .expect("community exists")
@@ -2106,7 +2106,7 @@ mod postgres_tests {
         };
         let community = state
             .db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
             .await
             .expect("lookup")
             .expect("community exists");
@@ -2195,7 +2195,7 @@ mod postgres_tests {
 
         let community = state
             .db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
             .await
             .expect("lookup")
             .expect("community exists");
@@ -2399,7 +2399,7 @@ mod postgres_tests {
         };
         let community = state
             .db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
             .await
             .expect("lookup")
             .expect("community exists");
@@ -2444,7 +2444,7 @@ mod postgres_tests {
 
         let community = state
             .db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
             .await
             .expect("lookup")
             .expect("community exists");
@@ -2473,7 +2473,7 @@ mod postgres_tests {
             .expect("second community");
         let community_a = state
             .db
-            .lookup_community_by_host(&host_a)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host_a)
             .await
             .expect("lookup")
             .expect("community a");
@@ -2556,7 +2556,7 @@ mod postgres_tests {
             .expect("requires reachable Postgres and relay test state");
         let community = state
             .db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
             .await
             .expect("lookup")
             .expect("community exists");
@@ -2635,7 +2635,7 @@ mod postgres_tests {
 
         let community = state
             .db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
             .await
             .expect("lookup")
             .expect("community exists");
@@ -3065,7 +3065,7 @@ mod postgres_tests {
     async fn seed_nip_fi_owner(state: &AppState, host: &str, owner: &Keys) {
         let community = state
             .db
-            .lookup_community_by_host(host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, host)
             .await
             .expect("lookup")
             .expect("community exists");

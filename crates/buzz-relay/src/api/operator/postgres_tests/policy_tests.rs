@@ -38,7 +38,7 @@ mod postgres_tests {
         );
         let community = state
             .db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
             .await
             .unwrap()
             .unwrap();

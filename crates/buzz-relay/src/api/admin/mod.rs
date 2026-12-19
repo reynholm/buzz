@@ -8487,7 +8487,7 @@ mod postgres_tests {
             .expect("exists");
         let host = state
             .db
-            .lookup_community_host(cid)
+            .lookup_community_host(buzz_db::Scope::Fleet, cid)
             .await
             .expect("lookup")
             .expect("host");

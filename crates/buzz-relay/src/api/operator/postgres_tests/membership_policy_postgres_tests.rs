@@ -32,7 +32,7 @@ mod postgres_tests {
         );
         let id = state
             .db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
             .await
             .unwrap()
             .unwrap()
@@ -188,7 +188,7 @@ mod postgres_tests {
         assert_eq!(read_json(response).await["require_relay_membership"], true);
         let community = state
             .db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
             .await
             .unwrap()
             .unwrap();

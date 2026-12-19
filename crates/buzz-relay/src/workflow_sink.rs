@@ -244,7 +244,7 @@ impl ActionSink for RelayActionSink {
                 .ok_or_else(|| ActionSinkError::Database("relay is shutting down".into()))?;
             let host = state
                 .db
-                .lookup_community_host(community_id)
+                .lookup_community_host(buzz_db::Scope::Fleet, community_id)
                 .await
                 .map_err(|e| ActionSinkError::Database(e.to_string()))?
                 .ok_or_else(|| {
@@ -364,7 +364,7 @@ impl ActionSink for RelayActionSink {
             // closed if the community no longer maps to a host.
             let host = state
                 .db
-                .lookup_community_host(community_id)
+                .lookup_community_host(buzz_db::Scope::Fleet, community_id)
                 .await
                 .map_err(|e| ActionSinkError::Database(e.to_string()))?
                 .ok_or_else(|| {

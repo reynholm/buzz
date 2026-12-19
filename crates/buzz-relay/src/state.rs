@@ -2416,7 +2416,8 @@ impl AppState {
     ) -> Result<bool, buzz_db::DbError> {
         self.community_active
             .get(community_id, || {
-                self.db.is_community_active_read_at(community_id)
+                self.db
+                    .is_community_active_read_at(buzz_db::Scope::Home(community_id))
             })
             .await
     }

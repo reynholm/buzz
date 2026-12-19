@@ -617,7 +617,11 @@ async fn host_policy_tracks_primary_requirement_and_serving_lifecycle() {
             .execute(db.pool())
             .await
             .unwrap();
-        assert!(db.lookup_community_by_host(host).await.unwrap().is_some());
+        assert!(db
+            .lookup_community_by_host(crate::Scope::Fleet, host)
+            .await
+            .unwrap()
+            .is_some());
         assert!(
             db.community_auth_policy_for_host(host)
                 .await

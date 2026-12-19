@@ -6,7 +6,7 @@ use chrono::{DateTime, Utc};
 use sqlx::Row;
 use uuid::Uuid;
 
-use crate::{relay_members, Db, DbError, ReadAt, Result};
+use crate::{relay_members, Db, DbError, ReadAt, Result, Scope};
 
 // Admission and policy must select the same serving row. A deletion request
 // alone does not stop serving; begin_quiescing changes deletion_state.
@@ -123,23 +123,30 @@ impl Db {
     ///
     /// The caller owns host normalization and turns `None` into the fail-closed
     /// request/connection error. buzz-db only reads the durable host map.
+    ///
+    /// Scope: [`Scope::Fleet`].
     pub async fn lookup_community_by_host(
         &self,
+        scope: Scope,
         normalized_host: &str,
     ) -> Result<Option<CommunityRecord>> {
         Ok(self
-            .lookup_community_by_host_read_at(normalized_host)
+            .lookup_community_by_host_read_at(scope, normalized_host)
             .await?
             .value)
     }
 
     /// [`Self::lookup_community_by_host`], with when its connection was
     /// checked out, for caches that bound staleness from the read.
+    ///
+    /// Scope: [`Scope::Fleet`].
     #[datastore_span(name = "lookup_community_by_host", system = "postgresql")]
     pub async fn lookup_community_by_host_read_at(
         &self,
+        scope: Scope,
         normalized_host: &str,
     ) -> Result<ReadAt<Option<CommunityRecord>>> {
+        scope.fleet_key()?;
         let mut connection = crate::observability::acquire_writer(
             &self.pool,
             crate::observability::WriterOperation::TenantResolution,
@@ -166,17 +173,19 @@ impl Db {
     }
 
     /// Returns whether a community id still exists in the active lifecycle state.
-    pub async fn is_community_active(&self, community_id: CommunityId) -> Result<bool> {
-        Ok(self.is_community_active_read_at(community_id).await?.value)
+    ///
+    /// Scope: [`Scope::Home`].
+    pub async fn is_community_active(&self, scope: Scope) -> Result<bool> {
+        Ok(self.is_community_active_read_at(scope).await?.value)
     }
 
     /// [`Self::is_community_active`], with when its connection was checked
     /// out, for caches that bound staleness from the read.
+    ///
+    /// Scope: [`Scope::Home`].
     #[datastore_span(name = "is_community_active", system = "postgresql")]
-    pub async fn is_community_active_read_at(
-        &self,
-        community_id: CommunityId,
-    ) -> Result<ReadAt<bool>> {
+    pub async fn is_community_active_read_at(&self, scope: Scope) -> Result<ReadAt<bool>> {
+        let community_id = scope.home_key()?;
         let mut connection = crate::observability::acquire_writer(
             &self.pool,
             crate::observability::WriterOperation::Authorization,
@@ -294,14 +303,18 @@ impl Db {
     }
 
     /// Returns a community by host regardless of lifecycle state. Operator-plane only.
+    ///
+    /// Scope: [`Scope::Fleet`].
     #[datastore_span(
         name = "lookup_community_by_host_for_management",
         system = "postgresql"
     )]
     pub async fn lookup_community_by_host_for_management(
         &self,
+        scope: Scope,
         normalized_host: &str,
     ) -> Result<Option<CommunityRecord>> {
+        scope.fleet_key()?;
         let mut connection = crate::observability::acquire_writer(
             &self.pool,
             crate::observability::WriterOperation::Authorization,
@@ -425,8 +438,15 @@ impl Db {
     /// fan out under *that* community rather than the deployment default. The
     /// community is authoritative; the host is read back for labelling only and
     /// is never used to re-derive the community.
+    ///
+    /// Scope: [`Scope::Fleet`].
     #[datastore_span(name = "lookup_community_host", system = "postgresql")]
-    pub async fn lookup_community_host(&self, community_id: CommunityId) -> Result<Option<String>> {
+    pub async fn lookup_community_host(
+        &self,
+        scope: Scope,
+        community_id: CommunityId,
+    ) -> Result<Option<String>> {
+        scope.fleet_key()?;
         let mut connection = crate::observability::acquire_writer(
             &self.pool,
             crate::observability::WriterOperation::TenantResolution,
@@ -457,8 +477,11 @@ impl Db {
     ///
     /// Set by relay admins/owners via the kind:9033 command; the value is
     /// validated and size-capped at that write path.
+    ///
+    /// Scope: [`Scope::Home`].
     #[datastore_span(name = "get_community_icon", system = "postgresql")]
-    pub async fn get_community_icon(&self, community_id: CommunityId) -> Result<Option<String>> {
+    pub async fn get_community_icon(&self, scope: Scope) -> Result<Option<String>> {
+        let community_id = scope.home_key()?;
         let row = sqlx::query(
             r#"
             SELECT icon
@@ -478,12 +501,11 @@ impl Db {
     }
 
     /// Sets or clears (`None`) the community's workspace icon.
+    ///
+    /// Scope: [`Scope::Home`].
     #[datastore_span(name = "set_community_icon", system = "postgresql")]
-    pub async fn set_community_icon(
-        &self,
-        community_id: CommunityId,
-        icon: Option<&str>,
-    ) -> Result<()> {
+    pub async fn set_community_icon(&self, scope: Scope, icon: Option<&str>) -> Result<()> {
+        let community_id = scope.home_key()?;
         let mut connection = crate::observability::acquire_writer(
             &self.pool,
             crate::observability::WriterOperation::EventWrite,
@@ -965,8 +987,15 @@ impl Db {
     ///
     /// Internal relay producers use this to derive tenant context from the row
     /// they are acting on, rather than falling back to an implicit default.
+    ///
+    /// Scope: [`Scope::Fleet`].
     #[datastore_span(name = "community_of_channel", system = "postgresql")]
-    pub async fn community_of_channel(&self, channel_id: Uuid) -> Result<Option<CommunityId>> {
+    pub async fn community_of_channel(
+        &self,
+        scope: Scope,
+        channel_id: Uuid,
+    ) -> Result<Option<CommunityId>> {
+        scope.fleet_key()?;
         let mut connection = crate::observability::acquire_writer(
             &self.pool,
             crate::observability::WriterOperation::TenantResolution,
@@ -1009,11 +1038,15 @@ impl Db {
     /// are intentionally not present rather than mapped to a default —
     /// callers MUST treat "channel-id not in map" as a coverage breach,
     /// never as "use the resolved community".
+    ///
+    /// Scope: [`Scope::Fleet`].
     #[datastore_span(name = "communities_of_channels", system = "postgresql")]
     pub async fn communities_of_channels(
         &self,
+        scope: Scope,
         channel_ids: &[Uuid],
     ) -> Result<std::collections::HashMap<Uuid, CommunityId>> {
+        scope.fleet_key()?;
         if channel_ids.is_empty() {
             return Ok(std::collections::HashMap::new());
         }
@@ -1194,7 +1227,7 @@ mod postgres_tests {
             .expect("insert mixed-case community host");
 
         let found = db
-            .lookup_community_by_host(&lower_host)
+            .lookup_community_by_host(Scope::Fleet, &lower_host)
             .await
             .expect("lookup lower-case host")
             .expect("community found by lower-case host");
@@ -1202,7 +1235,7 @@ mod postgres_tests {
         assert_eq!(found.host, stored_host);
 
         let found = db
-            .lookup_community_by_host(&stored_host)
+            .lookup_community_by_host(Scope::Fleet, &stored_host)
             .await
             .expect("lookup stored-case host")
             .expect("community found by stored-case host");
@@ -1314,7 +1347,7 @@ mod postgres_tests {
             .expect("owned community");
         assert_eq!(archived.id, created.id);
         assert!(
-            db.lookup_community_by_host(&host)
+            db.lookup_community_by_host(Scope::Fleet, &host)
                 .await
                 .expect("active lookup")
                 .is_none(),
@@ -1343,7 +1376,7 @@ mod postgres_tests {
         assert_eq!(restored.id, created.id);
         assert_eq!(restored.host, host);
         assert_eq!(
-            db.lookup_community_by_host(&host)
+            db.lookup_community_by_host(Scope::Fleet, &host)
                 .await
                 .expect("restored lookup")
                 .expect("active community")
@@ -1517,7 +1550,7 @@ mod postgres_tests {
             "the previous owner's archive must be refused"
         );
         assert!(db
-            .is_community_active(created.id)
+            .is_community_active(Scope::Home(created.id))
             .await
             .expect("community state"));
         assert!(db
@@ -1607,7 +1640,7 @@ mod postgres_tests {
             UnarchiveCommunityResult::Unarchived(_)
         ));
         assert!(db
-            .is_community_active(created.id)
+            .is_community_active(Scope::Home(created.id))
             .await
             .expect("restored community state"));
     }
@@ -1707,7 +1740,7 @@ mod postgres_tests {
             CreateCommunityWithOwnerResult::LimitReached
         );
         assert!(
-            db.lookup_community_by_host(&host)
+            db.lookup_community_by_host(Scope::Fleet, &host)
                 .await
                 .expect("look up rolled-back fresh host")
                 .is_none(),
@@ -2024,7 +2057,7 @@ mod postgres_tests {
         let missing = Uuid::new_v4();
 
         let result = db
-            .communities_of_channels(&[existing, missing])
+            .communities_of_channels(Scope::Fleet, &[existing, missing])
             .await
             .expect("communities_of_channels");
 

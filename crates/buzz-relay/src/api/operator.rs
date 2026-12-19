@@ -923,7 +923,11 @@ pub async fn transfer_community(
     // to live subscribers. A delivery failure must not turn a success into an
     // HTTP error, and the next fetch is already correct.
     if write.snapshot.is_some() {
-        match state.db.lookup_community_host(community).await {
+        match state
+            .db
+            .lookup_community_host(buzz_db::Scope::Fleet, community)
+            .await
+        {
             Ok(Some(host)) => {
                 let tenant = TenantContext::resolved(community, host);
                 crate::handlers::side_effects::fan_out_nip43_membership_list(
@@ -1017,7 +1021,7 @@ pub async fn community_availability(
         .map_err(|msg| api_error(StatusCode::BAD_REQUEST, &msg))?;
     let existing = state
         .db
-        .lookup_community_by_host_for_management(&normalized_host)
+        .lookup_community_by_host_for_management(buzz_db::Scope::Fleet, &normalized_host)
         .await
         .map_err(|e| internal_error(&format!("check community availability: {e}")))?;
     // A reserved host (a NIP-FI command audience) is refused by create.
@@ -3067,7 +3071,7 @@ mod postgres_tests {
                 }
                 let row = state
                     .db
-                    .lookup_community_by_host(host)
+                    .lookup_community_by_host(buzz_db::Scope::Fleet, host)
                     .await
                     .expect("lookup");
                 assert_eq!(row.is_some(), created, "create_only={create_only} {host}");
@@ -3272,7 +3276,7 @@ mod postgres_tests {
         );
         let community = state
             .db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
             .await
             .expect("active admission lookup")
             .expect("active community")
@@ -3389,7 +3393,7 @@ mod postgres_tests {
         );
         let community = state
             .db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
             .await
             .expect("active admission lookup")
             .expect("active community")
@@ -3445,7 +3449,7 @@ mod postgres_tests {
         );
         let deleted_community = state
             .db
-            .lookup_community_by_host(&deleted_host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &deleted_host)
             .await
             .expect("active admission lookup")
             .expect("active community")
@@ -3513,7 +3517,7 @@ mod postgres_tests {
         );
         let community = state
             .db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
             .await
             .expect("active admission lookup")
             .expect("active community")
@@ -3626,7 +3630,7 @@ mod postgres_tests {
             .expect("owned community");
         assert!(state
             .db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
             .await
             .expect("archived admission lookup")
             .is_none());
@@ -3678,7 +3682,7 @@ mod postgres_tests {
 
         let active = state
             .db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
             .await
             .expect("restored admission lookup")
             .expect("active community");
@@ -3709,7 +3713,7 @@ mod postgres_tests {
         );
         let community = state
             .db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
             .await
             .expect("lookup community")
             .expect("community exists");
@@ -3808,7 +3812,7 @@ mod postgres_tests {
         );
         assert!(state
             .db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
             .await
             .expect("active lookup after unarchive conflict")
             .is_none());
@@ -3888,7 +3892,7 @@ mod postgres_tests {
         assert!(!first_archived_at.is_null());
         assert!(state
             .db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
             .await
             .expect("active lookup")
             .is_none());
@@ -3947,7 +3951,7 @@ mod postgres_tests {
         );
         let community = state
             .db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
             .await
             .expect("lookup community")
             .expect("community exists");
@@ -3981,7 +3985,7 @@ mod postgres_tests {
         );
         let community = state
             .db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
             .await
             .expect("lookup community")
             .expect("community exists");
@@ -4054,7 +4058,7 @@ mod postgres_tests {
             .is_some_and(|error| error.starts_with("limit_reached:")));
         assert!(state
             .db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
             .await
             .expect("look up rejected fresh host")
             .is_none());
@@ -4080,7 +4084,7 @@ mod postgres_tests {
 
         let community = state
             .db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
             .await
             .expect("lookup community")
             .expect("community exists");
@@ -4177,7 +4181,7 @@ mod postgres_tests {
         );
         let community = state
             .db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
             .await
             .expect("lookup community")
             .expect("community exists");
@@ -4241,7 +4245,7 @@ mod postgres_tests {
         );
         let community = state
             .db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
             .await
             .expect("lookup community")
             .expect("community exists");

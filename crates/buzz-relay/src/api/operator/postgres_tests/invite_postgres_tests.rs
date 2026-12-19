@@ -64,7 +64,7 @@ mod postgres_tests {
         );
         let community = state
             .db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
             .await
             .expect("lookup community")
             .expect("community exists")
@@ -380,7 +380,7 @@ mod postgres_tests {
         );
         let community = state
             .db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
             .await
             .expect("lookup community")
             .expect("community exists")

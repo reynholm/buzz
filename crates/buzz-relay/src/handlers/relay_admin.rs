@@ -443,7 +443,7 @@ async fn execute_relay_admin_command(
         state
             .db
             .set_community_icon(
-                tenant.community(),
+                buzz_db::Scope::Home(tenant.community()),
                 (!icon.is_empty()).then_some(icon.as_str()),
             )
             .await
@@ -892,7 +892,7 @@ mod postgres_tests {
     async fn stored_icon(state: &Arc<AppState>, tenant: &TenantContext) -> Option<String> {
         state
             .db
-            .get_community_icon(tenant.community())
+            .get_community_icon(buzz_db::Scope::Home(tenant.community()))
             .await
             .expect("read icon")
     }

@@ -270,7 +270,11 @@ pub async fn hook_policy_check(
     // than Host. Keep the control-plane transport usable for canonical pushes
     // without authorizing an extra community in single-community mode.
     if !state.config.multi_community_relay {
-        match state.db.lookup_community_host(community).await {
+        match state
+            .db
+            .lookup_community_host(buzz_db::Scope::Fleet, community)
+            .await
+        {
             Ok(Some(host)) if crate::single_community::serves_host(&state.config, &host) => {}
             _ => return (StatusCode::FORBIDDEN, "community not served").into_response(),
         }

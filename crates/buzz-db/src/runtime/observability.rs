@@ -1566,15 +1566,23 @@ mod tests {
             crate::DbReadinessOutcome::Success
         );
         let _ = writer_db
-            .lookup_community_by_host("pool-operation-matrix.invalid")
+            .lookup_community_by_host(crate::Scope::Fleet, "pool-operation-matrix.invalid")
             .await;
         let _ = writer_db
-            .lookup_community_by_host_for_management("pool-operation-matrix.invalid")
+            .lookup_community_by_host_for_management(
+                crate::Scope::Fleet,
+                "pool-operation-matrix.invalid",
+            )
             .await;
         let _ = writer_db.list_communities_owned_by(&"a".repeat(64)).await;
-        let _ = writer_db.lookup_community_host(test_scope).await;
         let _ = writer_db
-            .set_community_icon(test_scope, Some("pool-operation-matrix"))
+            .lookup_community_host(crate::Scope::Fleet, test_scope)
+            .await;
+        let _ = writer_db
+            .set_community_icon(
+                crate::Scope::Home(test_scope),
+                Some("pool-operation-matrix"),
+            )
             .await;
         let _ = writer_db
             .create_community_with_owner(
@@ -1594,8 +1602,12 @@ mod tests {
         let _ = writer_db
             .unarchive_community_owned_by("pool-operation-matrix.invalid", &"c".repeat(64))
             .await;
-        let _ = writer_db.community_of_channel(Uuid::new_v4()).await;
-        let _ = writer_db.communities_of_channels(&[Uuid::new_v4()]).await;
+        let _ = writer_db
+            .community_of_channel(crate::Scope::Fleet, Uuid::new_v4())
+            .await;
+        let _ = writer_db
+            .communities_of_channels(crate::Scope::Fleet, &[Uuid::new_v4()])
+            .await;
         let _ = writer_db
             .ensure_user_for_authorization(test_scope, &[17; 32])
             .await;

@@ -5778,9 +5778,12 @@ DROP FUNCTION protect_community_deletion_manifest_keys();
             .approve(request.id, "approver", None)
             .await
             .expect("approve");
-        db.set_community_icon(request.community_id, Some("active-icon"))
-            .await
-            .expect("active community icon update");
+        db.set_community_icon(
+            crate::Scope::Home(request.community_id),
+            Some("active-icon"),
+        )
+        .await
+        .expect("active community icon update");
         let claim = store
             .claim_specific(request.id, "executor", DEFAULT_LEASE_DURATION)
             .await
@@ -5792,8 +5795,11 @@ DROP FUNCTION protect_community_deletion_manifest_keys();
             .await
             .expect("disable only tombstone trigger");
         assert!(matches!(
-            db.set_community_icon(request.community_id, Some("quiescing-icon"))
-                .await,
+            db.set_community_icon(
+                crate::Scope::Home(request.community_id),
+                Some("quiescing-icon")
+            )
+            .await,
             Err(DbError::AccessDenied(_))
         ));
         sqlx::query("UPDATE communities SET deleted_at = now() WHERE id = $1")
@@ -7553,7 +7559,7 @@ DROP FUNCTION protect_community_deletion_manifest_keys();
             "the production logical-completion transition releases the slot"
         );
         assert!(db
-            .lookup_community_by_host_for_management(&host)
+            .lookup_community_by_host_for_management(crate::Scope::Fleet, &host)
             .await
             .expect("permanent tombstone lookup")
             .is_some());
@@ -9713,12 +9719,12 @@ DROP FUNCTION protect_community_deletion_manifest_keys();
             .expect("recreate attempt");
         assert_eq!(recreated, CreateCommunityWithOwnerResult::HostExists);
         assert!(db
-            .lookup_community_by_host_for_management(&host)
+            .lookup_community_by_host_for_management(crate::Scope::Fleet, &host)
             .await
             .expect("tombstone lookup")
             .is_some());
         assert!(db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(crate::Scope::Fleet, &host)
             .await
             .expect("serving lookup")
             .is_none());

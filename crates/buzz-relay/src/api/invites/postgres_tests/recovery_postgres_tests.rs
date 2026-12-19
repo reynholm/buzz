@@ -43,7 +43,7 @@ mod postgres_tests {
         let state = invite_test_state(&host).await.expect("isolated Postgres");
         let community = state
             .db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
             .await
             .unwrap()
             .unwrap()
@@ -193,7 +193,7 @@ mod postgres_tests {
         let state = invite_test_state(&host).await.expect("test state");
         let community = state
             .db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
             .await
             .unwrap()
             .unwrap()
@@ -335,7 +335,7 @@ mod postgres_tests {
         let state = invite_test_state(&host).await.unwrap();
         let community = state
             .db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
             .await
             .unwrap()
             .unwrap()

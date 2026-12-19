@@ -28194,6 +28194,36 @@
       "verification_commands": [
         "cargo test --locked -p buzz-scope-lint"
       ]
+    },
+    {
+      "path": "crates/buzz-admin/src/nip_fi.rs",
+      "responsibility": "Exercises scoped community directory lookups in the existing relay and operator fixtures.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-admin"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/api/operator/postgres_tests/initial_policy_postgres_tests.rs",
+      "responsibility": "Exercises scoped community directory lookups in the existing relay and operator fixtures.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/tenant.rs",
+      "responsibility": "Exercises scoped community directory lookups in the existing relay and operator fixtures.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

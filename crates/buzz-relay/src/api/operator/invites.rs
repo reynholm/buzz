@@ -91,7 +91,7 @@ pub async fn mint_community_invite(
     // Archived, deleted and deleting communities have no host here.
     let host = state
         .db
-        .lookup_community_host(community)
+        .lookup_community_host(buzz_db::Scope::Fleet, community)
         .await
         .map_err(|e| internal_error(&format!("community invite host lookup: {e}")))?
         .ok_or_else(|| {
