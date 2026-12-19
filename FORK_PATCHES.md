@@ -19825,3 +19825,11 @@ Introduce the named group channel type additively and enforce group restrictions
 New module: `false`.
 
 - Verify: `just migration-lint`
+
+## `crates/buzz-cli/src/commands/groups.rs`
+
+Provide group CLI commands with stable existing channel JSON and the shared group creation builder
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-cli`

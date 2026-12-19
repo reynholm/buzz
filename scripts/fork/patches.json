@@ -27424,6 +27424,16 @@
       "verification_commands": [
         "just migration-lint"
       ]
+    },
+    {
+      "path": "crates/buzz-cli/src/commands/groups.rs",
+      "responsibility": "Provide group CLI commands with stable existing channel JSON and the shared group creation builder",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-cli"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"
