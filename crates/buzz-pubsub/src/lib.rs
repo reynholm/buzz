@@ -532,15 +532,21 @@ impl PubSubManager {
 
 #[cfg(test)]
 pub(crate) mod test_util {
+    pub fn redis_url() -> String {
+        std::env::var("BUZZ_TEST_REDIS_URL")
+            .or_else(|_| std::env::var("REDIS_URL"))
+            .unwrap_or_else(|_| "redis://127.0.0.1:6379".to_owned())
+    }
+
     pub fn make_test_pool() -> crate::RedisConnection {
-        crate::redis_connection("redis://127.0.0.1:6379").expect("Failed to build Redis connection")
+        crate::redis_connection(&redis_url()).expect("Failed to build Redis connection")
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_util::make_test_pool;
+    use crate::test_util::{make_test_pool, redis_url};
     use buzz_core::{CommunityId, TenantContext};
     use nostr::{EventBuilder, Keys, Kind};
     use uuid::Uuid;
@@ -548,7 +554,7 @@ mod tests {
     async fn make_manager() -> Arc<PubSubManager> {
         let pool = make_test_pool();
         Arc::new(
-            PubSubManager::new("redis://127.0.0.1:6379", pool)
+            PubSubManager::new(&redis_url(), pool)
                 .await
                 .expect("Failed to create PubSubManager"),
         )
@@ -677,8 +683,7 @@ mod tests {
         let pool = make_test_pool();
         let manager = Arc::new(
             PubSubManager::with_config(
-                PubSubConfig::new("redis://127.0.0.1:6379")
-                    .with_unsubscribe_debounce(Duration::from_millis(25)),
+                PubSubConfig::new(redis_url()).with_unsubscribe_debounce(Duration::from_millis(25)),
                 pool,
             )
             .await
@@ -873,8 +878,7 @@ mod tests {
     #[tokio::test]
     #[ignore = "requires Redis"]
     async fn live_subscriber_recovers_a_dropped_subscribe_hint() {
-        let redis_url = std::env::var("BUZZ_TEST_REDIS_URL")
-            .unwrap_or_else(|_| "redis://127.0.0.1:6379".to_owned());
+        let redis_url = redis_url();
         let manager = Arc::new(
             PubSubManager::with_config(
                 PubSubConfig::new(&redis_url).with_unsubscribe_debounce(Duration::from_millis(1)),
@@ -940,8 +944,7 @@ mod tests {
     async fn retain_release_refcounts_and_debounces_last_release() {
         let pool = make_test_pool();
         let manager = PubSubManager::with_config(
-            PubSubConfig::new("redis://127.0.0.1:6379")
-                .with_unsubscribe_debounce(Duration::from_millis(1)),
+            PubSubConfig::new(redis_url()).with_unsubscribe_debounce(Duration::from_millis(1)),
             pool,
         )
         .await
