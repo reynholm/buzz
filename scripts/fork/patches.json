@@ -28224,6 +28224,16 @@
       "verification_commands": [
         "cargo test --locked -p buzz-relay"
       ]
+    },
+    {
+      "path": "crates/buzz-pubsub/src/error.rs",
+      "responsibility": "Confirms Redis subscriptions only while they still have a local subscriber.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-pubsub"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

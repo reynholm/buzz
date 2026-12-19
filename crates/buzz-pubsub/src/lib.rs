@@ -289,7 +289,8 @@ impl PubSubManager {
 
     /// Wait until Redis has confirmed a subscription to an already retained
     /// topic, and return the link epoch it was confirmed on. Fails when the
-    /// link drops before it answers; the caller bounds the wait.
+    /// link drops or all subscribers release the topic before it answers.
+    /// The caller bounds the wait.
     pub async fn confirm_topic(
         &self,
         ctx: &TenantContext,
@@ -301,7 +302,10 @@ impl PubSubManager {
             .send(subscriber::SubscriptionCommand::Confirm(topic_key, reply))
             .await
             .map_err(|_| PubSubError::SubscriberStopped)?;
-        answer.await.map_err(|_| PubSubError::SubscriberStopped)
+        answer
+            .await
+            .map_err(|_| PubSubError::SubscriberStopped)?
+            .ok_or(PubSubError::TopicNotRetained)
     }
 
     /// Release local interest in a scoped Redis event topic.

@@ -20465,3 +20465,11 @@ Exercises scoped community directory lookups in the existing relay and operator 
 New module: `false`.
 
 - Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-pubsub/src/error.rs`
+
+Confirms Redis subscriptions only while they still have a local subscriber.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-pubsub`

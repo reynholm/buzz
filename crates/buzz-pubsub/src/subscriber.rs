@@ -32,9 +32,9 @@ pub(crate) enum SubscriptionCommand {
     Subscribe(EventTopicKey),
     /// Unsubscribe only if the desired refcount is still zero when processed.
     UnsubscribeIfIdle(EventTopicKey),
-    /// Subscribe if needed, then answer with the link epoch on which the
-    /// server has confirmed the subscription.
-    Confirm(EventTopicKey, oneshot::Sender<u64>),
+    /// For a retained topic, subscribe if needed and report its link epoch.
+    /// A released topic is answered with `None` without subscribing.
+    Confirm(EventTopicKey, oneshot::Sender<Option<u64>>),
 }
 
 /// Record a possible loss of messages: the epoch advances, so every reader
@@ -158,12 +158,16 @@ async fn connect_and_subscribe(
                         }
                     }
                     SubscriptionCommand::Confirm(topic, reply) => {
+                        if desired_refcount(&desired_topics, topic).await == 0 {
+                            let _ = reply.send(None);
+                            continue;
+                        }
                         let channel = topic.redis_channel();
                         if !active_topics.contains(&channel) {
                             keepalive.bounded(sink.subscribe(&channel)).await?;
                             active_topics.insert(channel);
                         }
-                        let _ = reply.send(link.borrow().epoch);
+                        let _ = reply.send(Some(link.borrow().epoch));
                     }
                     SubscriptionCommand::UnsubscribeIfIdle(topic) => {
                         if desired_refcount(&desired_topics, topic).await == 0 {
@@ -317,10 +321,11 @@ mod tests {
         let (commands, command_rx) = mpsc::channel(4);
         let link = watch::Sender::new(LinkState::default());
         let mut status = link.subscribe();
+        let desired = DesiredTopics::default();
         let task = tokio::spawn(run_subscriber(
             url,
             broadcast,
-            Arc::default(),
+            Arc::clone(&desired),
             command_rx,
             Arc::default(),
             link,
@@ -334,13 +339,14 @@ mod tests {
             *subscriptions.lock().await,
             ["buzz:control:artifact-sync-loss"]
         );
+        desired.lock().await.insert(topic(1), 1);
         let (reply, confirmed) = oneshot::channel();
         commands
             .send(SubscriptionCommand::Confirm(topic(1), reply))
             .await
             .unwrap();
         let epoch = confirmed.await.unwrap();
-        assert_eq!(epoch, status.borrow().epoch);
+        assert_eq!(epoch, Some(status.borrow().epoch));
         for (channel, payload) in [
             (
                 "buzz:control:artifact-sync-loss".to_string(),
@@ -443,8 +449,15 @@ mod tests {
             let (cmd_tx, mut cmd_rx) = mpsc::channel(8);
             let changed = Notify::new();
             let (link, mut link_rx) = watch::channel(LinkState::default());
-            let sub =
-                connect_and_subscribe(&fake.url, &tx, desired, &mut cmd_rx, &changed, &link, FAST);
+            let sub = connect_and_subscribe(
+                &fake.url,
+                &tx,
+                Arc::clone(&desired),
+                &mut cmd_rx,
+                &changed,
+                &link,
+                FAST,
+            );
             tokio::pin!(sub);
 
             let link_ready = async {
@@ -455,6 +468,7 @@ mod tests {
                 result = &mut sub => panic!("subscriber ended before setup: {result:?}"),
                 () = tokio::time::sleep(BOUND) => panic!("subscriber never completed setup"),
             }
+            desired.lock().await.insert(topic(1), 1);
             fake.hold_subscribe.store(true, Ordering::SeqCst);
             let (reply_tx, reply_rx) = oneshot::channel();
             cmd_tx
@@ -474,6 +488,31 @@ mod tests {
             tokio::time::timeout(BOUND, fake.closed.notified())
                 .await
                 .expect("old socket must be closed");
+        }
+
+        #[tokio::test]
+        async fn confirmation_does_not_subscribe_after_the_last_release() {
+            let fake = FakeRedis::start().await;
+            let (tx, _rx) = broadcast::channel(8);
+            let desired = DesiredTopics::default();
+            let (cmd_tx, mut cmd_rx) = mpsc::channel(8);
+            let changed = Notify::new();
+            let (link, _link_rx) = watch::channel(LinkState::default());
+            fake.hold_subscribe.store(true, Ordering::SeqCst);
+            let subscriber =
+                connect_and_subscribe(&fake.url, &tx, desired, &mut cmd_rx, &changed, &link, FAST);
+            tokio::pin!(subscriber);
+            let (reply_tx, reply_rx) = oneshot::channel();
+            cmd_tx
+                .send(SubscriptionCommand::Confirm(topic(1), reply_tx))
+                .await
+                .unwrap();
+
+            tokio::select! {
+                answer = reply_rx => assert_eq!(answer, Ok(None)),
+                result = &mut subscriber => panic!("unretained confirmation closed the link: {result:?}"),
+                () = tokio::time::sleep(BOUND) => panic!("unretained confirmation did not answer"),
+            }
         }
 
         #[tokio::test]
