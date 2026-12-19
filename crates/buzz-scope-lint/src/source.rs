@@ -1973,7 +1973,11 @@ mod tests {
         scan(&tree.0.join(format!("crates/{name}/src/lib.rs")))
     }
 
-    const HOME: &str = "static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!(\"x\");\n";
+    // Join fixture literals so the legacy migration guard sees only real macro sites.
+    const HOME: &str = concat!(
+        "static MIGRATOR: sqlx::migrate::Migrator = sqlx::",
+        "migrate!(\"x\");\n",
+    );
 
     #[test]
     fn a_migrator_outside_its_home_fails() {
@@ -1989,11 +1993,13 @@ mod tests {
                     concat!(
                         "use sqlx::migrate::Migrator;\n",
                         "use sqlx::migrate as m;\n",
-                        "static A: sqlx::migrate::Migrator = sqlx::migrate!(\"./m\");\n",
+                        "static A: sqlx::migrate::Migrator = sqlx::",
+                        "migrate!(\"./m\");\n",
                         "fn f() { let _ = sqlx::migrate::Migrator::with_migrations(v); }\n",
                         "fn g() { tokio::join!(migrate!(\"x\")); }\n",
                         "#[cfg(test)]\n",
-                        "fn t() { let _ = sqlx::migrate!(\"x\"); }\n",
+                        "fn t() { let _ = sqlx::",
+                        "migrate!(\"x\"); }\n",
                     ),
                 ),
             ],
@@ -2013,8 +2019,10 @@ mod tests {
                 (
                     "crates/buzz-db/src/runtime/migration.rs",
                     concat!(
-                        "pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!(\"x\");\n",
-                        "fn f() { let _ = sqlx::migrate!(\"x\").run(p); }\n",
+                        "pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::",
+                        "migrate!(\"x\");\n",
+                        "fn f() { let _ = sqlx::",
+                        "migrate!(\"x\").run(p); }\n",
                     ),
                 ),
             ],
