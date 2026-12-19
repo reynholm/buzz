@@ -1186,7 +1186,8 @@ async fn prepare_removal_roster(
         "SELECT ARRAY(SELECT pubkey FROM relay_members WHERE community_id = $1 ORDER BY pubkey) = \
          ARRAY(SELECT tag->>1 FROM (\
              SELECT tags FROM events WHERE community_id = $1 AND kind = $2 AND pubkey = $3 \
-             AND channel_id IS NULL ORDER BY created_at DESC, id ASC LIMIT 1\
+             AND (channel_id IS NULL OR channel_id = '00000000-0000-0000-0000-000000000000'::uuid) \
+             ORDER BY created_at DESC, id ASC LIMIT 1\
          ) roster CROSS JOIN LATERAL jsonb_array_elements(roster.tags) AS tag \
          WHERE tag->>0 = 'member' ORDER BY 1)",
     )
@@ -1314,7 +1315,8 @@ pub(crate) async fn write_nip43_membership_snapshot(
     sqlx::query(
         "UPDATE events SET deleted_at = NOW() \
          WHERE community_id = $1 AND kind = $2 AND pubkey = $3 \
-         AND channel_id IS NULL AND deleted_at IS NULL",
+         AND (channel_id IS NULL OR channel_id = '00000000-0000-0000-0000-000000000000'::uuid) \
+         AND deleted_at IS NULL",
     )
     .bind(community_id.as_uuid())
     .bind(kind_i32)
@@ -1643,7 +1645,9 @@ impl Db {
             "SELECT (NOT ($6 OR COALESCE((SELECT require_relay_membership FROM communities WHERE id = $1), true)) \
               OR EXISTS (SELECT 1 FROM relay_members WHERE community_id = $1 AND pubkey IN ($4, $5))), \
              (SELECT created_at FROM events WHERE community_id = $1 \
-              AND kind = $2 AND pubkey = $3 AND channel_id IS NULL AND deleted_at IS NULL \
+              AND kind = $2 AND pubkey = $3 \
+              AND (channel_id IS NULL OR channel_id = '00000000-0000-0000-0000-000000000000'::uuid) \
+              AND deleted_at IS NULL \
               ORDER BY created_at DESC LIMIT 1)",
         )
         .bind(community.as_uuid())
@@ -1678,11 +1682,14 @@ impl Db {
             "SELECT removal.created_at, removal.tags, previous.tags FROM events removal \
              CROSS JOIN LATERAL (\
                  SELECT tags FROM events WHERE community_id = $1 AND kind = $2 \
-                 AND pubkey = $3 AND channel_id IS NULL AND created_at < removal.created_at \
+                 AND pubkey = $3 \
+                 AND (channel_id IS NULL OR channel_id = '00000000-0000-0000-0000-000000000000'::uuid) \
+                 AND created_at < removal.created_at \
                  ORDER BY created_at DESC, id ASC LIMIT 1\
              ) previous \
              WHERE removal.community_id = $1 AND removal.kind = $2 AND removal.pubkey = $3 \
-             AND removal.id = $4 AND removal.channel_id IS NULL",
+             AND removal.id = $4 \
+             AND (removal.channel_id IS NULL OR removal.channel_id = '00000000-0000-0000-0000-000000000000'::uuid)",
         )
         .bind(community.as_uuid())
         .bind(buzz_core::kind::KIND_NIP43_MEMBERSHIP_LIST as i32)

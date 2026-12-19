@@ -246,6 +246,21 @@ async fn roster_write_sees_home_roster() {
     };
     let first = write().await;
     f.set_home(&first.event).await;
+    let admitted =
+        f.db.with_relay_roster_admission(
+            f.community,
+            &relay.public_key(),
+            &f.keys.public_key(),
+            None,
+            false,
+            |version| version,
+        )
+        .await
+        .expect("read admitted roster version");
+    assert_eq!(
+        admitted,
+        Some(Some(first.event.created_at.as_secs() as i64))
+    );
     // Put the old roster ahead of the clock, so only the max(created_at)
     // read can make the new one newer.
     let ahead = DateTime::<Utc>::from_timestamp(now() as i64 + 600, 0).expect("time");
