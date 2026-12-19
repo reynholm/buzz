@@ -121,6 +121,7 @@ pub(super) const SELECTIONS: &[(&str, &str)] = &[
     ("scheduled_workflow_fires", "workflow_id=($2->>'workflow_id')::uuid AND scheduled_for=($2->>'scheduled_for')::timestamptz"),
     ("subscriptions", "id=$2->>'id'"),
     ("push_leases", "author=decode($2->>'author','hex') AND installation_id=$2->>'installation_id'"),
+    ("scheduled_sends", "author=decode($2->>'author','hex') AND schedule_id=$2->>'schedule_id'"),
 ];
 
 pub(super) fn selection(item: &Value) -> Result<(&'static str, &'static str)> {

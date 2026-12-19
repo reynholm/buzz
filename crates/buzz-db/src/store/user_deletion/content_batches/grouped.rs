@@ -16,6 +16,7 @@ fn tables(batch: &Value) -> Result<Vec<&str>> {
     tables.sort_by_key(|table| match *table {
         "subscriptions" | "push_leases" | "workflows" => 1,
         "events" => 2,
+        "scheduled_sends" => 3,
         _ => 0,
     });
     Ok(tables)
@@ -161,6 +162,11 @@ async fn children(
             OR EXISTS(SELECT 1 FROM operator_listener_outbox WHERE community_id=$1 AND event_id=decode(w.row_key->>'id','hex'))",
         "workflows" => workflows::DEFINITION_CHILDREN,
         "scheduled_workflow_fires" => workflows::FIRE_HISTORY,
+        "scheduled_sends" => "EXISTS(SELECT 1 FROM scheduled_sends s JOIN events e ON e.community_id=s.community_id
+            AND ((e.id=s.instruction_id AND e.created_at=to_timestamp(s.instruction_created_at))
+              OR (e.id=s.status_id AND e.created_at=to_timestamp(s.status_created_at)))
+            WHERE s.community_id=$1 AND s.author=decode(w.row_key->>'author','hex')
+              AND s.schedule_id=w.row_key->>'schedule_id' AND e.deleted_at IS NULL)",
         _ => return Ok(()),
     };
     let query = format!(

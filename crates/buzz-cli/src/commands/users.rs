@@ -1997,6 +1997,7 @@ mod tests {
 
         // A working check reports nothing.
         let (client, relay) = setup().await;
+        relay.lock().unwrap().info = json!({});
         seed_profile(&relay, &Keys::generate(), r#"{"name":"alice"}"#);
         let (_, warning) = find_profiles(&client, "alice").await.unwrap();
         assert!(warning.is_none());

@@ -3564,7 +3564,7 @@ const SEARCH_OUTBOX_EXEMPT_EVENT_WRITERS: [(&str, &str); 17] = [
         "NIP-SL private schedule kinds 30360 and 30361 are never searchable",
     ),
     (
-        "store/event_deletion.rs: pub(crate) async fn remove_coordinate_versions_in_tx(",
+        "store/event_deletion.rs: pub async fn soft_delete_by_coordinate(",
         "addressable coordinates, plus the known-event SQL constants of \
          soft_delete_event_and_update_thread_in_tx, which queues",
     ),

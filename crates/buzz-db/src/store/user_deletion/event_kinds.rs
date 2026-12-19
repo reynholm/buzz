@@ -15,7 +15,7 @@ pub const CONTENT: &[i32] = &[
     // grants no ownership over its repositories; their events remain excluded.
     30175, 30176, 30178, 30030, 30180, 30621,
     // Private per-viewer state: only the trusted relay's matching d/p snapshot.
-    30622, 1063,
+    30622, 1063, 30360,
     // NIP-PM pin and unpin commands. A recent one keeps its ID and timestamp
     // (`crate::pins::keeps_replay_record`).
     40010, 40011,
@@ -137,6 +137,8 @@ pub const RELAY_SIGNED: &[i32] = &[
     41, 8000, 8001, 9009, 13534, 30623, 39000, 39001, 39002, 39003, 39005, 39006, 39007, 39008,
     39009, 40099, 40901, 40902, 41001, 44100, 44101, 45011, 46001, 46002, 46003, 46004, 46005,
     46006, 46007, 46010, 46011, 46012, 48001, 48104, 49001,
+    // Content cleanup follows the author's schedule row to its relay-signed status.
+    30361,
 ];
 
 #[cfg(test)]
