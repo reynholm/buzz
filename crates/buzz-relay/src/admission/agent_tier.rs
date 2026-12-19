@@ -265,8 +265,17 @@ mod tests {
     /// Mutation: fall back to the standard limit on a Redis error → RED.
     #[tokio::test]
     async fn an_unreachable_tier_store_fails_closed() {
-        let state = crate::state::tests::test_state().await;
+        let mut state = crate::state::tests::test_state().await;
         let pubkey = Keys::generate().public_key();
+        let standard = state
+            .auth
+            .config()
+            .rate_limits
+            .agent_standard_messages_per_min;
+        assert_eq!(agent_messages_per_min(&state, &pubkey).await, Ok(standard));
+
+        let config = &mut std::sync::Arc::make_mut(&mut state).config;
+        std::sync::Arc::make_mut(config).agent_rate_tiers_enabled = true;
         assert_eq!(
             agent_messages_per_min(&state, &pubkey).await,
             Err(AdmissionError::Unavailable)
