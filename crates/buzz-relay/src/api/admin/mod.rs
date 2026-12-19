@@ -9008,10 +9008,9 @@ mod postgres_tests {
     #[tokio::test]
     #[ignore = "requires Postgres — stale outbox claim token rejected on completion"]
     async fn stale_outbox_claim_token_rejected_on_completion() {
-        // Worker A claims an outbox row (token A), its lease expires, worker B
-        // re-claims (token B) and marks it delivered.  Worker A then tries to
-        // record a failure with its stale token — must be rejected (zero rows
-        // updated), so the delivered row is not rewritten to pending/failed.
+        // After A's lease expires, B claims the row and returns it before delivery.
+        // C claims it and completes delivery. A's stale token cannot release or
+        // record a failure for the row.
         let pool = e2e_pool().await;
         let (community_id, _host) = e2e_community(&pool, "race-c2").await;
         let target = vec![22u8; 32];
@@ -9121,7 +9120,7 @@ mod postgres_tests {
             .await
             .expect("expire outbox lease");
 
-        // Worker B re-claims (token B) and marks delivered.
+        // Worker B claims the row under a fresh token.
         let batch_b = state
             .db
             .claim_pending_admin_outbox_batch(
@@ -9141,25 +9140,51 @@ mod postgres_tests {
             "claim tokens must differ"
         );
 
+        assert!(!state
+            .db
+            .release_admin_outbox_row(outbox_id, stale_claim_token)
+            .await
+            .expect("stale release"));
+        assert!(state
+            .db
+            .release_admin_outbox_row(outbox_id, valid_claim_token)
+            .await
+            .expect("release unstarted delivery"));
+        let batch_c = state
+            .db
+            .claim_pending_admin_outbox_batch(
+                "race-c2-worker-c",
+                chrono::Utc::now() + chrono::Duration::seconds(30),
+                100,
+            )
+            .await
+            .expect("claim released row");
+        let row_c = batch_c
+            .iter()
+            .find(|row| row.id == outbox_id)
+            .expect("released row is due immediately");
+        assert_ne!(row_c.claim_token, valid_claim_token);
+        assert_eq!(row_c.attempt_count, row_b.attempt_count);
+
         let delivered = buzz_db::relay_admin_actions::mark_outbox_delivered(
             &pool,
             outbox_id,
-            valid_claim_token,
+            row_c.claim_token,
         )
         .await
-        .expect("mark_delivered B");
-        assert!(delivered, "worker B must mark delivered");
+        .expect("mark_delivered C");
+        assert!(delivered, "worker C must mark delivered");
 
         // Verify delivered.
-        let state_after_b: String =
+        let state_after_delivery: String =
             sqlx::query_scalar("SELECT state FROM relay_admin_outbox WHERE id = $1")
                 .bind(outbox_id)
                 .fetch_one(&pool)
                 .await
-                .expect("state after B");
+                .expect("state after delivery");
         assert_eq!(
-            state_after_b, "delivered",
-            "row must be delivered after worker B"
+            state_after_delivery, "delivered",
+            "row must be delivered after worker C"
         );
 
         // Worker A tries to record a failure with stale token — must fail (0 rows updated).

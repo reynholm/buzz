@@ -2366,6 +2366,26 @@ impl crate::Db {
         mark_outbox_delivered(&self.pool, outbox_id, claim_token).await
     }
 
+    /// Return a claimed, unstarted delivery so another worker can claim it.
+    #[datastore_span(name = "release_admin_outbox_row", system = "postgresql")]
+    pub async fn release_admin_outbox_row(
+        &self,
+        outbox_id: Uuid,
+        claim_token: Uuid,
+    ) -> Result<bool> {
+        let result = sqlx::query(
+            "UPDATE relay_admin_outbox \
+             SET held_by = NULL, lease_expires_at = NULL, outbox_claim_token = NULL, \
+                 updated_at = now() \
+             WHERE id = $1 AND outbox_claim_token = $2 AND state = 'pending'",
+        )
+        .bind(outbox_id)
+        .bind(claim_token)
+        .execute(&self.pool)
+        .await?;
+        Ok(result.rows_affected() > 0)
+    }
+
     /// Mark an outbox record as failed, fenced by the claim token.
     /// Returns `true` if updated, `false` if ownership was already lost.
     #[datastore_span(name = "fail_admin_outbox_row", system = "postgresql")]

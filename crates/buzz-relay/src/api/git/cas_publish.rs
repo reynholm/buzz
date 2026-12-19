@@ -1620,11 +1620,17 @@ mod tests {
     }
 
     fn live_store() -> GitStore {
+        let endpoint =
+            std::env::var("BUZZ_S3_ENDPOINT").unwrap_or_else(|_| "http://localhost:9000".into());
+        let access_key = std::env::var("BUZZ_S3_ACCESS_KEY").unwrap_or_else(|_| "buzz_dev".into());
+        let secret_key =
+            std::env::var("BUZZ_S3_SECRET_KEY").unwrap_or_else(|_| "buzz_dev_secret".into());
+        let bucket = std::env::var("BUZZ_S3_BUCKET").unwrap_or_else(|_| "buzz-media".into());
         GitStore::new(
-            "http://localhost:9000",
-            "buzz_dev",
-            "buzz_dev_secret",
-            "buzz-media",
+            &endpoint,
+            &access_key,
+            &secret_key,
+            &bucket,
             "us-east-1",
             buzz_media::config::S3AddressingStyle::Path,
         )

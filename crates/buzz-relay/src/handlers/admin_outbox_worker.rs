@@ -54,7 +54,18 @@ pub fn run(state: Arc<AppState>) -> impl std::future::Future<Output = ()> {
                     idle_delay = Duration::from_millis(500);
                     let mut complete = true;
                     for row in rows {
-                        complete &= deliver_one(&state, &row).await;
+                        if lifecycle.is_quiescing() {
+                            if let Err(error) = state
+                                .db
+                                .release_admin_outbox_row(row.id, row.claim_token)
+                                .await
+                            {
+                                warn!(outbox_id = %row.id, %error, "Release of unstarted delivery failed");
+                                complete = false;
+                            }
+                        } else {
+                            complete &= deliver_one(&state, &row).await;
+                        }
                     }
                     if complete {
                         Ok(Duration::ZERO)

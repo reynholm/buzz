@@ -550,6 +550,13 @@ impl Worker {
         Self { drain, name }
     }
 
+    /// Whether the worker should return claimed items it has yet to start.
+    pub(crate) fn is_quiescing(&self) -> bool {
+        self.drain
+            .as_ref()
+            .is_some_and(|drain| drain.quiescing.is_cancelled())
+    }
+
     /// Admit before polling any effect and preserve context through the entire
     /// batch. An error, panic or cancellation retains an unresolved-work fault.
     pub async fn batch<T, E>(
