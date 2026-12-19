@@ -289,13 +289,18 @@ async fn replace_parameterized_event_in_transaction_impl(
                      WHERE community_id = $1 AND kind = $2 AND pubkey = $3 AND d_tag = $4 AND deleted_at IS NULL"
                 )
             };
-            sqlx::query(statement)
+            let retired = sqlx::query_as(statement)
                 .bind(community_id.as_uuid())
                 .bind(kind_i32)
                 .bind(pubkey_bytes.as_slice())
                 .bind(d_tag)
-                .execute(tx.conn())
+                .fetch_all(tx.conn())
                 .await?;
+            crate::user_mentions::stage_removed(
+                tx,
+                &crate::user_mentions::removed_from_rows(retired),
+            )
+            .await?;
 
             if is_nip_rs {
                 let previous_value = previous_nip_rs_hard_delete.as_deref().unwrap_or_default();
