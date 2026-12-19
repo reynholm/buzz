@@ -171,7 +171,7 @@ crates/
   buzz-db             # Postgres event store and data access layer
   buzz-auth           # Authentication and authorization
   buzz-pubsub         # Redis pub/sub fan-out, presence, typing indicators
-  buzz-search         # Postgres FTS full-text search
+  buzz-search         # Postgres FTS and OpenSearch message search + indexer
   buzz-audit          # Hash-chain audit log
   buzz-media          # Blossom/S3 media storage
   buzz-outbox         # Workers for the generic transactional outbox in buzz-db

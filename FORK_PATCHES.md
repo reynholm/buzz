@@ -19929,3 +19929,35 @@ Run the existing required runtime checks on merge queue commits
 New module: `false`.
 
 - Verify: `just ci`
+
+## `scripts/dev-setup.sh`
+
+Expose local PostgreSQL and OpenSearch development and test commands
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `scripts/postgres-test-run.sh`
+
+Expose local PostgreSQL and OpenSearch development and test commands
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `scripts/postgres-test-setup.sh`
+
+Expose local PostgreSQL and OpenSearch development and test commands
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `scripts/postgres-test-wrapper.sh`
+
+Expose local PostgreSQL and OpenSearch development and test commands
+
+New module: `false`.
+
+- Verify: `just ci`

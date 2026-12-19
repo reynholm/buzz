@@ -27554,6 +27554,46 @@
       "verification_commands": [
         "just ci"
       ]
+    },
+    {
+      "path": "scripts/dev-setup.sh",
+      "responsibility": "Expose local PostgreSQL and OpenSearch development and test commands",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "scripts/postgres-test-run.sh",
+      "responsibility": "Expose local PostgreSQL and OpenSearch development and test commands",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "scripts/postgres-test-setup.sh",
+      "responsibility": "Expose local PostgreSQL and OpenSearch development and test commands",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "scripts/postgres-test-wrapper.sh",
+      "responsibility": "Expose local PostgreSQL and OpenSearch development and test commands",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

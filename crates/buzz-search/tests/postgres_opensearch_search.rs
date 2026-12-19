@@ -4,7 +4,7 @@
 //! write through the database layer's normal paths and wait for the indexer.
 //! Index generations, live writes during a rebuild and the blue/green
 //! commands have test binaries of their own.
-//! Run through `scripts/postgres-test-run.sh
+//! Run with `just test-search` or through `scripts/postgres-test-run.sh
 //! -p buzz-search --tests` with OpenSearch at `BUZZ_TEST_OPENSEARCH_URL`
 //! (default `http://localhost:9200`; `docker compose --profile search up -d opensearch`).
 
