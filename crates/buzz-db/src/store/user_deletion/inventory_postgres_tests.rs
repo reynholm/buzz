@@ -82,6 +82,48 @@ async fn inventory_failure_rolls_back_request_and_unversioned_workflows_are_reje
 
 #[tokio::test]
 #[ignore = "requires Postgres"]
+async fn concurrent_user_submissions_remain_idempotent_without_the_legacy_unique_constraint() {
+    let pool = sqlx::PgPool::connect(&crate::test_support::database_url())
+        .await
+        .expect("connect isolated database");
+    sqlx::query(
+        "ALTER TABLE entity_deletion_requests
+         DROP CONSTRAINT entity_deletion_requests_entity_type_target_key",
+    )
+    .execute(&pool)
+    .await
+    .expect("test the expanded table without its legacy arbiter");
+    let users = Db::from_pool(pool.clone()).user_deletion_store();
+    let subject = nostr::Keys::generate().public_key().to_hex();
+    let (first, retry) = tokio::join!(
+        users.submit(&subject, "operator", None),
+        users.submit(&subject, "operator", None)
+    );
+    let first = first.expect("submit");
+    let retry = retry.expect("retry");
+    assert_eq!(first.id, retry.id);
+    assert_eq!(first.inventory_digest, retry.inventory_digest);
+    assert_eq!(first.status, "inventoried");
+    assert!(users
+        .submit(&subject, "other-operator", None)
+        .await
+        .is_err());
+
+    sqlx::query("INSERT INTO entity_deletion_requests (target, requested_by) VALUES ($1, $2)")
+        .bind(&subject)
+        .bind("operator")
+        .execute(&pool)
+        .await
+        .expect("simulate a later release that permits fresh requests");
+    let err = users
+        .submit(&subject, "operator", None)
+        .await
+        .expect_err("this release cannot choose between request histories");
+    assert!(err.to_string().contains("exactly one saved request"));
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres"]
 async fn migration_schema_user_target_constraint_matches_desired_state() {
     let pool = sqlx::PgPool::connect(&crate::test_support::database_url())
         .await

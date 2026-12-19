@@ -65,22 +65,41 @@ impl UserDeletionStore {
             return Err(DbError::DeletionSafety("reason exceeds 4096 bytes".into()));
         }
         let mut tx = self.pool.begin().await?;
+        // Serialize matching submissions even after the legacy unique constraint
+        // is retired. On the original schema, ON CONFLICT also handles older
+        // submitters that do not take this advisory lock.
+        sqlx::query(
+            "SELECT pg_advisory_xact_lock(hashtextextended('buzz_user_deletion_submit:' || $1, 0))",
+        )
+        .bind(&target)
+        .execute(&mut *tx)
+        .await?;
+        // Keep the insert ahead of discovery so its table lock still serializes
+        // inventory intake against the media maintenance import.
         sqlx::query(
             "INSERT INTO entity_deletion_requests (target, requested_by, reason)
-             VALUES ($1, $2, $3) ON CONFLICT (entity_type, target) DO NOTHING",
+             SELECT $1, $2, $3
+             WHERE NOT EXISTS (
+                 SELECT 1 FROM entity_deletion_requests WHERE entity_type = 'user' AND target = $1
+             )
+             ON CONFLICT DO NOTHING",
         )
         .bind(&target)
         .bind(requested_by)
         .bind(reason)
         .execute(&mut *tx)
         .await?;
-        let mut request: EntityRequest = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        let matching: Vec<EntityRequest> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT {REQUEST_COLUMNS}
-             FROM entity_deletion_requests WHERE entity_type = 'user' AND target = $1 FOR UPDATE",
+             FROM entity_deletion_requests WHERE entity_type = 'user' AND target = $1
+             ORDER BY id LIMIT 2 FOR UPDATE",
         )))
         .bind(&target)
-        .fetch_one(&mut *tx)
+        .fetch_all(&mut *tx)
         .await?;
+        let [mut request] = <[EntityRequest; 1]>::try_from(matching).map_err(|_| {
+            DbError::DeletionSafety("resubmission requires exactly one saved request".into())
+        })?;
         if request.requested_by != requested_by
             || request.reason.as_deref() != reason
             || (request.status != "submitted"
