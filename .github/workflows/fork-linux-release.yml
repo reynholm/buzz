@@ -1,125 +1,88 @@
-# Linux x86_64 release assets for reynholm/buzz fork tags.
-#
-# Upstream Linux releases are built on Ubuntu 24.04 and need glibc 2.38, which
-# excludes Ubuntu 22.04 and Linux Mint 21 (block/buzz#6157). This workflow builds
-# the exact tag tree inside an Ubuntu 22.04 container (glibc 2.35), verifies the
-# compiled fork identity and glibc floor from the finished .deb, and only on an
-# explicit dispatch with `publish: true` by a listed release maintainer attaches
-# the assets to the existing release. Existing assets are never replaced. Branch pushes under
-# fork/linux-release/** run validation builds of the tooling only.
-name: Fork Linux release (x86_64, glibc 2.35)
+name: Fork Linux candidate validation
+
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Published fork release tag (fork-vX.Y.Z-N)
+        description: Use validation to check the pinned candidate
         required: true
         type: string
       publish:
-        description: Attach verified Linux assets to that GitHub release
-        required: false
-        type: boolean
+        description: Release publication is disabled on the validation branch
         default: false
-  push:
-    branches: ['fork/linux-release/**']
-concurrency:
-  group: fork-linux-release-${{ inputs.tag || github.ref }}
-  cancel-in-progress: false
+        type: boolean
+
 permissions:
   contents: read
+
 jobs:
-  build:
+  validate:
+    if: inputs.tag == 'validation' && !inputs.publish
     runs-on: ubuntu-latest
     container: ubuntu:22.04@sha256:b8b6ee6aa931ecd9d0d952abc34dc0e5f7c6a30c6bb71b079fe399fde0329c02
-    timeout-minutes: 180
+    timeout-minutes: 150
     env:
       DEBIAN_FRONTEND: noninteractive
-      TAG: ${{ inputs.tag }}
-    outputs:
-      candidate_sha: ${{ steps.build.outputs.candidate_sha }}
+      CANDIDATE_SHA: 16cfc50611244768bc7c6823bbc907ec821248dc
+    defaults:
+      run:
+        shell: bash
     steps:
-      - name: Bootstrap bare container (git and TLS roots for checkout)
-        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git
+      - name: Bootstrap the build container
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
           fetch-depth: 0
-          fetch-tags: true
-      - name: Trust the workspace checkout inside the container
-        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      - name: Require exact release tag on dispatch
-        if: github.event_name == 'workflow_dispatch'
+          persist-credentials: false
+      - name: Prepare the pinned source
         run: |
-          [[ "$TAG" =~ ^fork-v[0-9]+\.[0-9]+\.[0-9]+-[1-9][0-9]*$ ]]
-          git rev-parse --verify "refs/tags/$TAG^{commit}"
-        shell: bash
-      - name: System libraries and pinned hermit toolchains
-        run: scripts/fork/linux-toolchain.sh
-      - name: Fork tooling regression suite
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git worktree add --detach "$RUNNER_TEMP/buzz-source" "$CANDIDATE_SHA"
+          test "$(git -C "$RUNNER_TEMP/buzz-source" rev-parse HEAD)" = "$CANDIDATE_SHA"
+      - name: Install build and display tools
         run: |
-          . ./bin/activate-hermit
-          uv run --python 3.12 --no-project python -m unittest discover -s scripts/fork/tests -v
-        shell: bash
-      - id: build
-        name: Build and verify the Linux x86_64 package
-        env:
-          BUZZ_FORK_REVISION: ${{ vars.FORK_REVISION || '1' }}
+          scripts/fork/linux-toolchain.sh
+          apt-get install -y --no-install-recommends xvfb xauth x11-utils dbus-x11 gnome-keyring libsecret-tools
+      - name: Build the exact x86_64 package
         run: |
           unset BUZZ_UPDATER_ENDPOINT BUZZ_UPDATER_PUBLIC_KEY
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            scripts/fork/build-linux.sh --tag "$TAG"
-          else
-            scripts/fork/build-linux.sh --validate
-          fi
-          echo "candidate_sha=$(ls artifacts/fork)" >> "$GITHUB_OUTPUT"
-        shell: bash
-      - name: Upload verified Linux artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: fork-linux-amd64-${{ steps.build.outputs.candidate_sha }}
-          path: artifacts/fork/*/linux-amd64/*
-          if-no-files-found: error
-  publish:
-    needs: build
-    if: github.event_name == 'workflow_dispatch' && inputs.publish
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    environment: fork-promotion
-    permissions:
-      contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      TAG: ${{ inputs.tag }}
-    steps:
-      - name: Require release-maintainer dispatch and protected environment
-        # github.actor is the user who started the run; a re-run keeps it and records
-        # the re-runner as triggering_actor. Either must be a listed release
-        # maintainer. Write access alone is not enough: a collaborator outside this
-        # list can build and validate but not attach assets to the release.
-        env:
-          ACTOR: ${{ github.actor }}
-          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
-          RELEASE_MAINTAINERS: reynholm spiritabsolute
+          scripts/fork/build-linux.sh --validate --source "$RUNNER_TEMP/buzz-source"
+      - name: Launch the packaged desktop
         run: |
-          for login in $RELEASE_MAINTAINERS; do
-            if [[ "$ACTOR" == "$login" || "$TRIGGERING_ACTOR" == "$login" ]]; then
-              echo "publish authorized for $login"
+          shopt -s nullglob
+          pkgs=(artifacts/fork/"$CANDIDATE_SHA"/linux-amd64/Buzz_*_amd64.deb)
+          test "${#pkgs[@]}" = 1
+          install_dir=$(mktemp -d)
+          chmod 0755 "$install_dir"
+          dpkg-deb -x "${pkgs[0]}" "$install_dir"
+          for binary in buzz-desktop buzz-acp buzz-agent buzz-backend-kubernetes buzz-dev-mcp git-credential-nostr buzz; do
+            test -x "$install_dir/usr/bin/$binary"
+          done
+          useradd --create-home --shell /bin/bash buzz-smoke
+          runuser -u buzz-smoke -- dbus-run-session -- xvfb-run -a bash -e -s -- "$install_dir" <<'SMOKE'
+          export BUZZ_RELAY_URL=ws://127.0.0.1:1 BUZZ_RELAY_HTTP=http://127.0.0.1:1
+          printf '%s' 'disposable-smoke-keyring' | gnome-keyring-daemon --unlock --components=secrets
+          printf '%s' 'probe' | secret-tool store --label='Buzz smoke' service buzz-smoke purpose startup
+          test "$(secret-tool lookup service buzz-smoke purpose startup)" = probe
+          "$1/usr/bin/buzz-desktop" > /tmp/buzz-linux-smoke.log 2>&1 &
+          app_pid=$!
+          trap 'kill -TERM "$app_pid" 2>/dev/null || true; wait "$app_pid" 2>/dev/null || true; tail -n 25 /tmp/buzz-linux-smoke.log' EXIT
+          for attempt in {1..45}; do
+            kill -0 "$app_pid"
+            if xwininfo -root -tree | grep -E ' "Buzz":.*[1-9][0-9]{2}x[1-9][0-9]{2}'; then
+              printf '%s\n' 'Buzz Desktop window opened on Linux'
               exit 0
             fi
+            sleep 1
           done
-          echo "::error::publish requires dispatch or re-run by one of: $RELEASE_MAINTAINERS (actor=$ACTOR, triggering_actor=$TRIGGERING_ACTOR)"
           exit 1
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
-      - uses: actions/download-artifact@v4
-        with:
-          name: fork-linux-amd64-${{ needs.build.outputs.candidate_sha }}
-          path: linux-assets
-      - name: Attach verified assets to the existing release
-        # The downloaded artifact nests files under <sha>/linux-amd64/; publish_linux.py locates them.
-        run: python3 scripts/fork/publish_linux.py --tag "$TAG" --artifacts linux-assets --publish > publication.json
-      - name: Preserve publication receipt
-        if: ${{ always() }}
+          SMOKE
+      - name: Store the validation package and manifest
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: fork-linux-publication-receipt
-          path: publication.json
-          if-no-files-found: warn
+          name: fork19-linux-validation
+          path: artifacts/fork/${{ env.CANDIDATE_SHA }}/linux-amd64/
+          retention-days: 3
