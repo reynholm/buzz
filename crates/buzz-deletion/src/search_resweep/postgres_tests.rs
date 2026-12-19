@@ -65,7 +65,7 @@ impl Fixture {
     /// [`Self::postgres_purged`] with its documents in `index`.
     async fn postgres_purged_in(prefix: &str, target_documents: u8, index: SearchIndex) -> Self {
         let (db, mut services, claim) = claimed_test_deletion(prefix).await;
-        buzz_db::search_outbox::enable(db.pool())
+        db.enable_search_outbox()
             .await
             .expect("enable search outbox");
         services.search = Some(index.clone());

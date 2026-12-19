@@ -24,7 +24,6 @@ redis = { workspace = true }
 reqwest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-sqlx = { workspace = true }
 tokio = { workspace = true }
 tokio-util = { workspace = true }
 tracing = { workspace = true }
@@ -39,4 +38,7 @@ libc = "0.2"
 axum = { workspace = true }
 buzz-db = { workspace = true, features = ["test-support"] }
 tracing-subscriber = { workspace = true }
+# Tests seed and inspect rows directly. Production code reaches the
+# database only through buzz-db.
+sqlx = { workspace = true }
 url = { workspace = true }

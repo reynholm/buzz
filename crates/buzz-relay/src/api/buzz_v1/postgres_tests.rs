@@ -1001,7 +1001,9 @@ async fn accessory_cursors_markers_and_the_mention_feed_round_trip() {
                 .insert_event(community, &event, Some(channel))
                 .await
                 .unwrap();
-            buzz_db::insert_mentions(state.db.pool(), community, &event, Some(channel))
+            state
+                .db
+                .insert_mentions(community, &event, Some(channel))
                 .await
                 .unwrap();
             event.id.to_hex()
@@ -1186,7 +1188,7 @@ impl Accessory {
         db.insert_event(self.community, &event, Some(self.channel))
             .await
             .unwrap();
-        buzz_db::insert_mentions(db.pool(), self.community, &event, Some(self.channel))
+        db.insert_mentions(self.community, &event, Some(self.channel))
             .await
             .unwrap();
         event.id.to_hex()

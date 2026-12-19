@@ -34,9 +34,7 @@ pub fn opensearch_url() -> String {
 /// OpenSearch is configured.
 pub async fn sync_db() -> Db {
     let db = unsynced_db().await;
-    buzz_db::search_outbox::enable(db.pool())
-        .await
-        .expect("enable outbox");
+    db.enable_search_outbox().await.expect("enable outbox");
     db
 }
 

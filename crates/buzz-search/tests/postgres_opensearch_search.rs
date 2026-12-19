@@ -465,9 +465,7 @@ async fn a_paused_backfill_still_indexes_new_messages() {
         .await
         .expect("insert");
     }
-    search_outbox::enable(db.pool())
-        .await
-        .expect("enable outbox");
+    db.enable_search_outbox().await.expect("enable outbox");
     let flags = LiveIndexerFlags::new();
     flags.backfill.store(false, Ordering::SeqCst);
     let indexer = Indexer::new(db.clone(), index.clone())
@@ -991,9 +989,7 @@ async fn stored_messages_are_backfilled_newest_first_and_resume() {
     let id = |event: &Event| *event.id.as_bytes();
     assert_eq!(search_outbox::depth(db.pool()).await.expect("depth"), 0);
 
-    search_outbox::enable(db.pool())
-        .await
-        .expect("enable outbox");
+    db.enable_search_outbox().await.expect("enable outbox");
     let service = SearchService::with_opensearch(db.pool().clone(), index.clone());
     // Two keys per batch, and no more queued than one batch at a time.
     let indexer = || {
@@ -1130,9 +1126,7 @@ async fn the_indexer_backfills_on_its_own() {
         .await
         .expect("insert");
     }
-    search_outbox::enable(db.pool())
-        .await
-        .expect("enable outbox");
+    db.enable_search_outbox().await.expect("enable outbox");
     let start = || {
         tokio::spawn(
             Indexer::new(db.clone(), proxy.index(&prefix))
@@ -1240,9 +1234,7 @@ async fn no_community_reports_a_complete_backfill_while_it_runs_again() {
             .expect("insert");
         }
     }
-    search_outbox::enable(db.pool())
-        .await
-        .expect("enable outbox");
+    db.enable_search_outbox().await.expect("enable outbox");
     let indexer = tokio::spawn(
         Indexer::new(db.clone(), proxy.index(&prefix))
             .with_batch_size(2)
@@ -2837,9 +2829,7 @@ async fn only_new_messages_are_sampled_and_a_probe_that_gives_up_still_records()
     db.insert_event(community, &stored, Some(channel))
         .await
         .expect("insert");
-    search_outbox::enable(db.pool())
-        .await
-        .expect("enable outbox");
+    db.enable_search_outbox().await.expect("enable outbox");
     // Long enough to delete the index while the last probe runs.
     let deadline = Duration::from_secs(3);
     let task = tokio::spawn(
