@@ -209,16 +209,28 @@ enum ProductFeedbackCommand {
 
 /// JSON log subscriber. Without `RUST_LOG`, it keeps warnings from the
 /// operator's own crates, deletion purge progress, and errors from everything else.
-fn log_subscriber<W>(rust_log: Option<&str>, writer: W) -> impl tracing::Subscriber + Send + Sync
+fn log_subscriber<W>(
+    rust_log: Option<&str>,
+    record_migration_timeouts: bool,
+    writer: W,
+) -> impl tracing::Subscriber + Send + Sync
 where
     W: for<'w> tracing_subscriber::fmt::MakeWriter<'w> + Send + Sync + 'static,
 {
+    let mut filter = tracing_subscriber::EnvFilter::new(rust_log.unwrap_or(
+        "error,buzz_admin=warn,buzz_db=warn,buzz_db::store::deletion=info,buzz_deletion=warn",
+    ));
+    if record_migration_timeouts {
+        filter = filter.add_directive(
+            "buzz_db::migration=info"
+                .parse()
+                .expect("migration evidence log directive"),
+        );
+    }
     tracing_subscriber::fmt()
         .json()
         .with_writer(writer)
-        .with_env_filter(tracing_subscriber::EnvFilter::new(rust_log.unwrap_or(
-            "error,buzz_admin=warn,buzz_db=warn,buzz_db::store::deletion=info,buzz_deletion=warn",
-        )))
+        .with_env_filter(filter)
         .finish()
 }
 
@@ -232,15 +244,21 @@ async fn main() {
         .install_default()
         .expect("failed to install rustls crypto provider");
 
-    // Logs go to stderr as JSON, so commands that print JSON results keep
-    // stdout clean. Without a subscriber, warnings such as a deletion request
-    // blocked at claim would be dropped.
+    let cli = Cli::parse();
+    let record_migration_timeouts = matches!(
+        &cli.command,
+        Command::Migrate {
+            lock_timeout_ms: Some(_),
+            statement_timeout_ms: Some(_),
+        }
+    );
+    // One subscriber keeps JSON result output clean and records the effective
+    // backend budgets for explicitly bounded migrations.
     tracing_subscriber::util::SubscriberInitExt::init(log_subscriber(
         std::env::var("RUST_LOG").ok().as_deref(),
+        record_migration_timeouts,
         std::io::stderr,
     ));
-
-    let cli = Cli::parse();
 
     let code = match run(cli).await {
         Ok(code) => code,
@@ -267,15 +285,6 @@ async fn run(cli: Cli) -> Result<i32> {
         } => {
             let policy = match (lock_timeout_ms, statement_timeout_ms) {
                 (Some(lock_timeout_ms), Some(statement_timeout_ms)) => {
-                    tracing_subscriber::fmt()
-                        .with_env_filter("buzz_db::migration=info")
-                        .json()
-                        .with_writer(std::io::stderr)
-                        .with_ansi(false)
-                        .try_init()
-                        .map_err(|_| {
-                            anyhow::anyhow!("cannot initialize migration evidence logging")
-                        })?;
                     Some(buzz_db::MigrationTimeouts {
                         lock_timeout_ms,
                         statement_timeout_ms,
@@ -1111,21 +1120,24 @@ mod tests {
     fn log_subscriber_writes_deletion_warnings_as_json() {
         let emit = |rust_log: Option<&str>| -> Vec<serde_json::Value> {
             let logs = CapturedLogs::default();
-            tracing::subscriber::with_default(log_subscriber(rust_log, logs.clone()), || {
-                tracing::warn!(
-                    target: "buzz_db::store::deletion",
-                    request_id = "request-1",
-                    blocked_reason = "catalog drift",
-                    "community deletion request blocked at claim"
-                );
-                tracing::info!(
-                    target: "buzz_db::store::deletion",
-                    rows = 7,
-                    "community deletion purge batch committed"
-                );
-                tracing::info!(target: "buzz_db::runtime", "below the default level");
-                tracing::warn!(target: "sqlx::query", "another crate's warning");
-            });
+            tracing::subscriber::with_default(
+                log_subscriber(rust_log, false, logs.clone()),
+                || {
+                    tracing::warn!(
+                        target: "buzz_db::store::deletion",
+                        request_id = "request-1",
+                        blocked_reason = "catalog drift",
+                        "community deletion request blocked at claim"
+                    );
+                    tracing::info!(
+                        target: "buzz_db::store::deletion",
+                        rows = 7,
+                        "community deletion purge batch committed"
+                    );
+                    tracing::info!(target: "buzz_db::runtime", "below the default level");
+                    tracing::warn!(target: "sqlx::query", "another crate's warning");
+                },
+            );
             logs.records()
         };
 

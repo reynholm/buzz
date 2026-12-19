@@ -56,7 +56,13 @@ async fn s3(
             } else {
                 "A"
             };
-            return (StatusCode::OK, format!("<ListVersionsResult><IsTruncated>true</IsTruncated><DeleteMarker><Key>_uploads/folder/</Key><VersionId>v1</VersionId></DeleteMarker><NextKeyMarker>{key}</NextKeyMarker></ListVersionsResult>")).into_response();
+            let page = format!(
+                "<ListVersionsResult><IsTruncated>true</IsTruncated>\
+                 <DeleteMarker><Key>_uploads/folder/</Key><VersionId>v1</VersionId></DeleteMarker>\
+                 <NextKeyMarker>{key}</NextKeyMarker><NextVersionIdMarker>v1</NextVersionIdMarker>\
+                 </ListVersionsResult>"
+            );
+            return (StatusCode::OK, page).into_response();
         }
         let start = query
             .get("key-marker")
