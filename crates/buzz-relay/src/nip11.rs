@@ -280,6 +280,8 @@ impl RelayInfo {
             "nip-cl".to_string(),
             // Bridge `/query` search accepts `search_sort: "newest"`.
             "buzz-search-sort".to_string(),
+            // Bridge `/query` search accepts `search_from: "people" | "agents"`.
+            "buzz-search-from".to_string(),
             // kind:9002 `unlisted` (NOSTR.md, Unlisted channels). A relay
             // without it ignores the tag beside `visibility`, so a client
             // checks this before opening a channel as unlisted.
@@ -908,6 +910,7 @@ mod tests {
         let extensions = info.supported_extensions.expect("extensions");
         assert!(extensions.contains(&"nip-cl".to_string()));
         assert!(extensions.contains(&"buzz-search-sort".to_string()));
+        assert!(extensions.contains(&"buzz-search-from".to_string()));
         assert!(extensions.contains(&"buzz-unlisted-channels".to_string()));
         assert!(extensions.contains(&"buzz-dm-agents".to_string()));
     }

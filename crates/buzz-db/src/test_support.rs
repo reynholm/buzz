@@ -355,6 +355,8 @@ pub(crate) async fn insert_historical_event(
     crate::store::event_follow_up::after_admitted_insert(
         &mut tx,
         event.id.as_bytes(),
+        chrono::DateTime::from_timestamp(event.created_at.as_secs() as i64, 0)
+            .expect("fixture timestamp"),
         i32::from(event.kind.as_u16()),
         Some(channel),
     )

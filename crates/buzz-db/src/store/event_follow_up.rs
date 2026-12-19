@@ -1,11 +1,14 @@
 //! App-owned follow-up work for a newly inserted `events` row.
 //!
-//! Two pieces of work follow every durable event insert:
+//! Three pieces of work follow every durable event insert:
 //!
 //! - **Push match enqueue.** Eligible events insert the existing durable match
 //!   queue row inside the admitted event transaction under the lease gate.
 //!   Storage and enqueue succeed or roll back together; no transient handoff
 //!   or new tenant table is needed.
+//! - **Search outbox.** A searchable event queues a durable `search_outbox`
+//!   row in the same transaction when search indexing is enabled (see
+//!   [`crate::search_outbox`]).
 //! - **Channel TTL refresh.** A channel-scoped event pushes its ephemeral
 //!   channel's `ttl_deadline` forward. [`AdmittedTx`] records the channel and
 //!   runs the refresh as the last statement before COMMIT (see
@@ -38,15 +41,18 @@ const SQLSTATE_LOCK_NOT_AVAILABLE: &str = "55P03";
 /// Follow-up for an event row inserted in an admitted transaction.
 ///
 /// Call only when the INSERT affected a row, after releasing any savepoint
-/// that may roll it back. Persists push work before commit and records TTL work.
+/// that may roll it back. Use the signed creation time bound by the INSERT.
+/// Persists push and search work before commit and records TTL work.
 pub(crate) async fn after_admitted_insert(
     tx: &mut AdmittedTx,
     event_id: &[u8],
+    created_at: chrono::DateTime<chrono::Utc>,
     kind: i32,
     channel_id: Option<Uuid>,
 ) -> Result<()> {
     let tx_community = tx.community();
     enqueue_push_match(tx.conn(), tx_community, event_id, kind).await?;
+    crate::search_outbox::enqueue_in_transaction(tx, event_id, created_at, kind).await?;
     tx.record_channel_event(channel_id, kind);
     Ok(())
 }

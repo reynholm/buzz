@@ -57,7 +57,8 @@ pub enum ChannelScope {
 /// Search matching semantics.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SearchMode {
-    /// Standard NIP-50-ish word/lexeme search using `websearch_to_tsquery`.
+    /// Standard NIP-50-ish word/lexeme search: `websearch_to_tsquery` on
+    /// Postgres; on OpenSearch, every query word matches exactly or by stem.
     FullText,
     /// Prefix-match the trailing normalized query token (`pro` matches `project`).
     ///
@@ -67,18 +68,41 @@ pub enum SearchMode {
     /// the newest 1000 matches. It does not change the access boundary. A
     /// trailing token that yields a lexeme shorter than three characters
     /// returns no hits unless the query is kind:0-only (see `PREFIX_MIN_CHARS`).
+    /// OpenSearch matches whole words and stems and ranks every match. The
+    /// trailing word is optional in multi-word relevance searches.
     Prefix,
 }
 
 /// Result ordering for a search.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SearchSort {
-    /// `ts_rank_cd` relevance, newest first among equal ranks. In
-    /// [`SearchMode::Prefix`] outside profile search, only the newest 1000
-    /// matches are ranked, so pages end with them.
+    /// On Postgres, `ts_rank_cd` relevance, newest first among equal ranks;
+    /// in [`SearchMode::Prefix`] outside profile search, only the newest 1000
+    /// matches are ranked, so pages end with them. On OpenSearch, the query
+    /// match times an age factor (see [`ScoreParts`]).
     Relevance,
     /// Newest first, ignoring relevance; ties ordered by event id.
     Newest,
+}
+
+/// The kind of author a search keeps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AuthorKind {
+    /// Authors with no agent owner, other than the relay itself.
+    Person,
+    /// Authors with an agent owner (`users.agent_owner_pubkey`), and the
+    /// relay, which signs workflow output.
+    Agent,
+}
+
+/// Keep only the messages one kind of author wrote.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AuthorFilter {
+    /// The kind of author to keep.
+    pub kind: AuthorKind,
+    /// The relay's own public key. Workflow output is signed with it and
+    /// counts as an agent's.
+    pub relay: [u8; 32],
 }
 
 /// A community-scoped FTS query.
@@ -114,6 +138,8 @@ pub struct SearchQuery {
     pub mode: SearchMode,
     /// Result ordering. Paging is over this order.
     pub sort: SearchSort,
+    /// Keep only one kind of author. None = every author.
+    pub from: Option<AuthorFilter>,
 }
 
 /// A single FTS hit. The relay refetches the canonical `StoredEvent` and
@@ -131,7 +157,8 @@ pub struct SearchHit {
     pub channel_id: Option<Uuid>,
     /// Unix seconds.
     pub created_at: i64,
-    /// `ts_rank_cd` relevance score (higher = better).
+    /// Relevance score (higher = better): `ts_rank_cd` on Postgres. Zero
+    /// for an OpenSearch hit sorted by time, which is not scored.
     pub rank: f32,
 }
 
@@ -142,6 +169,67 @@ pub struct SearchResult {
     pub hits: Vec<SearchHit>,
     /// 1-indexed page returned.
     pub page: u32,
+}
+
+/// The parts of a hit's relevance score, for tests, tuning and ranking
+/// evaluation; never sent to clients. An OpenSearch hit ranked by relevance
+/// has the rank Q × T: those results end at the age rescore's window, so
+/// every hit is in it. A hit sorted by time, or from Postgres, has T = 1.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ScoreParts {
+    /// Q, how well the message matches the query.
+    pub query_match: f32,
+    /// T, the age factor: 1 for a new message, falling towards 0.5. It remains
+    /// 1 for date-bounded searches, time sorting and PostgreSQL results.
+    pub age: f32,
+}
+
+/// A hit with the parts of its score.
+#[derive(Debug, Clone)]
+pub struct ScoredHit {
+    /// The hit, as [`SearchService::search`](crate::SearchService::search)
+    /// returns it.
+    pub hit: SearchHit,
+    /// How its rank was made.
+    pub parts: ScoreParts,
+}
+
+/// A search result with each hit's score parts.
+#[derive(Debug, Clone)]
+pub struct ScoredResult {
+    /// Hits on this page, in the query's `sort` order.
+    pub hits: Vec<ScoredHit>,
+    /// 1-indexed page returned.
+    pub page: u32,
+}
+
+impl From<SearchResult> for ScoredResult {
+    /// Each hit's rank as its query match, with no age factor.
+    fn from(result: SearchResult) -> Self {
+        Self {
+            hits: result
+                .hits
+                .into_iter()
+                .map(|hit| ScoredHit {
+                    parts: ScoreParts {
+                        query_match: hit.rank,
+                        age: 1.0,
+                    },
+                    hit,
+                })
+                .collect(),
+            page: result.page,
+        }
+    }
+}
+
+impl From<ScoredResult> for SearchResult {
+    fn from(result: ScoredResult) -> Self {
+        Self {
+            hits: result.hits.into_iter().map(|scored| scored.hit).collect(),
+            page: result.page,
+        }
+    }
 }
 
 const PER_PAGE_MAX: u32 = 500;
@@ -225,7 +313,33 @@ fn push_tsquery(
         }
     }
 }
-fn normalized_search_text(q: &str) -> Option<String> {
+/// The page a [`SearchQuery`] asks for, clamped the same way by every
+/// backend.
+pub(crate) struct PageBounds {
+    /// 1-indexed page, at most [`PAGE_MAX`].
+    pub(crate) page: u32,
+    /// Hits per page: `per_page` clamped to `1..=PER_PAGE_MAX`, or the
+    /// default when it is 0.
+    pub(crate) per_page: u32,
+    /// Hits before this page.
+    pub(crate) offset: i64,
+}
+
+pub(crate) fn page_bounds(query: &SearchQuery) -> PageBounds {
+    let per_page = if query.per_page == 0 {
+        PER_PAGE_DEFAULT
+    } else {
+        query.per_page.clamp(1, PER_PAGE_MAX)
+    };
+    let page = query.page.clamp(1, PAGE_MAX);
+    PageBounds {
+        page,
+        per_page,
+        offset: i64::from(page - 1) * i64::from(per_page),
+    }
+}
+
+pub(crate) fn normalized_search_text(q: &str) -> Option<String> {
     let trimmed = q.trim();
     if trimmed.is_empty() {
         return None;
@@ -275,14 +389,11 @@ pub async fn search(pool: &PgPool, query: &SearchQuery) -> Result<SearchResult, 
         });
     };
 
-    let per_page = query.per_page.clamp(1, PER_PAGE_MAX);
-    let per_page_actual = if query.per_page == 0 {
-        PER_PAGE_DEFAULT
-    } else {
-        per_page
-    };
-    let page = query.page.clamp(1, PAGE_MAX);
-    let offset = ((page - 1) as i64) * (per_page_actual as i64);
+    let PageBounds {
+        page,
+        per_page: per_page_actual,
+        offset,
+    } = page_bounds(query);
     // Profile typeahead uses broad prefix matching. For one- and two-character
     // queries, a busy community can have enough newer prefix matches to push a
     // short exact display name off the bounded first page. Keep the same result
@@ -367,6 +478,26 @@ pub async fn search(pool: &PgPool, query: &SearchQuery) -> Result<SearchResult, 
         if !authors.is_empty() {
             qb.push(" AND pubkey = ANY(");
             qb.push_bind(authors.clone());
+            qb.push(")");
+        }
+    }
+
+    if let Some(from) = query.from {
+        // A primary-key probe per candidate; a pubkey with no users row is a
+        // person.
+        let agent = "EXISTS (SELECT 1 FROM users u WHERE u.community_id = events.community_id \
+                     AND u.pubkey = events.pubkey AND u.agent_owner_pubkey IS NOT NULL)";
+        qb.push(match from.kind {
+            AuthorKind::Person => " AND pubkey <> ",
+            AuthorKind::Agent => " AND (pubkey = ",
+        });
+        qb.push_bind(from.relay.to_vec());
+        qb.push(match from.kind {
+            AuthorKind::Person => " AND NOT ",
+            AuthorKind::Agent => " OR ",
+        });
+        qb.push(agent);
+        if from.kind == AuthorKind::Agent {
             qb.push(")");
         }
     }

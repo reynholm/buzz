@@ -6,6 +6,8 @@
 
 mod media_uploads;
 pub use media_uploads::MediaUploadActivity;
+mod search_index;
+pub use search_index::SEARCH_INDEX_RESWEEP_UNIT;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -908,6 +910,18 @@ impl DeletionStore {
         .fetch_one(&self.pool)
         .await
         .unwrap_or(false)
+    }
+
+    /// Whether an indexing relay has ever maintained a search index against
+    /// this database.
+    pub async fn search_index_maintained(&self) -> Result<bool> {
+        crate::search_outbox::is_index_maintained(&self.pool).await
+    }
+
+    /// Take the next monotonic external version for OpenSearch document
+    /// deletes during community purge.
+    pub async fn next_search_index_version(&self) -> Result<i64> {
+        crate::search_outbox::next_index_version(&self.pool).await
     }
 
     /// Persist a request. Only active non-tombstone communities may be submitted.
@@ -1844,7 +1858,8 @@ impl DeletionStore {
         Ok(())
     }
 
-    /// Renew an owned claim and persist executor liveness.
+    /// Renew an owned claim, or a search-index re-sweep lease on a
+    /// `retention_pending` request, and persist executor liveness.
     pub async fn heartbeat(
         &self,
         token: &LeaseToken,
@@ -1861,7 +1876,8 @@ impl DeletionStore {
                AND request.lease_generation = $3 AND request.lease_until >= now() \
                AND request.blocked_at IS NULL \
                AND request.stage IN ('approved', 'fenced', 'drained', 'bindings_removed', \
-                                      'postgres_purged', 'cache_purged', 'logically_verified') \
+                                      'postgres_purged', 'cache_purged', 'logically_verified', \
+                                      'retention_pending') \
                AND EXISTS (SELECT 1 FROM community_deletion_approvals approval \
                    WHERE approval.request_id = request.id \
                      AND approval.community_id = request.community_id \
@@ -2623,7 +2639,19 @@ impl DeletionStore {
         .fetch_one(&mut *tx)
         .await?;
         let stage_name = stage.to_string();
-        let consecutive_retries = if retry_stage.as_deref() == Some(stage_name.as_str()) {
+        let progressed: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM community_deletion_checkpoints \
+             WHERE request_id = $1 AND stage = $3 \
+               AND (detail->>'progress_generation')::bigint = $2)",
+        )
+        .bind(token.request_id)
+        .bind(token.generation)
+        .bind(&stage_name)
+        .fetch_one(&mut *tx)
+        .await?;
+        let consecutive_retries = if progressed {
+            0
+        } else if retry_stage.as_deref() == Some(stage_name.as_str()) {
             retry_count.saturating_add(1)
         } else {
             1
@@ -3999,6 +4027,67 @@ async fn lift_statement_timeout(tx: &mut Transaction<'_, Postgres>) -> Result<()
     sqlx::query("SELECT set_config('statement_timeout', '0', true)")
         .execute(&mut **tx)
         .await?;
+    Ok(())
+}
+
+/// Clear the request's retry streak after a purge batch that changed rows.
+/// The reset commits with the batch, so it holds even when the attempt ends
+/// without [`DeletionStore::record_retry`] (a lost lease or a shutdown). The
+/// caller holds the request row lock.
+async fn reset_retry_streak_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    token: &LeaseToken,
+) -> Result<()> {
+    sqlx::query(
+        "UPDATE community_deletion_requests SET retry_count = 0 \
+         WHERE id = $1 AND retry_count <> 0",
+    )
+    .bind(token.request_id)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// Add `rows` to a `stage` purge unit's checkpoint. The checkpoint stays
+/// `started` until `done`. A batch that changed rows also records the lease
+/// generation as `progress_generation`, so [`DeletionStore::record_retry`]
+/// does not count that attempt's failure toward the retry block.
+async fn checkpoint_purge_progress_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    token: &LeaseToken,
+    stage: DeletionStage,
+    unit_key: &str,
+    rows: u64,
+    done: bool,
+) -> Result<()> {
+    sqlx::query(
+        r#"
+        INSERT INTO community_deletion_checkpoints
+            (request_id, stage, unit_key, status, lease_generation, detail, completed_at)
+        VALUES ($1, $2, $3, CASE WHEN $6 THEN 'completed' ELSE 'started' END, $4,
+                jsonb_build_object('rows', $5::bigint)
+                    || CASE WHEN $5::bigint > 0
+                            THEN jsonb_build_object('progress_generation', $4::bigint)
+                            ELSE '{}'::jsonb END,
+                CASE WHEN $6 THEN now() END)
+        ON CONFLICT (request_id, stage, unit_key) DO UPDATE
+        SET status = EXCLUDED.status, lease_generation = EXCLUDED.lease_generation,
+            attempts = community_deletion_checkpoints.attempts
+                + (EXCLUDED.lease_generation <> community_deletion_checkpoints.lease_generation)::int,
+            detail = community_deletion_checkpoints.detail || EXCLUDED.detail
+                || jsonb_build_object('rows',
+                    COALESCE((community_deletion_checkpoints.detail->>'rows')::bigint, 0) + $5::bigint),
+            error = NULL, completed_at = EXCLUDED.completed_at
+        "#,
+    )
+    .bind(token.request_id)
+    .bind(stage.to_string())
+    .bind(unit_key)
+    .bind(token.generation)
+    .bind(i64::try_from(rows).unwrap_or(i64::MAX))
+    .bind(done)
+    .execute(&mut **tx)
+    .await?;
     Ok(())
 }
 

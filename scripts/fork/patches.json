@@ -25904,6 +25904,326 @@
       "verification_commands": [
         "just ci"
       ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/deletion/search_index.rs",
+      "responsibility": "Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/search_backfill.rs",
+      "responsibility": "Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/search_outbox.rs",
+      "responsibility": "Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/search_outbox_postgres_tests.rs",
+      "responsibility": "Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/content_batches/search_postgres_tests.rs",
+      "responsibility": "Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-deletion/src/search_resweep.rs",
+      "responsibility": "Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-deletion"
+      ]
+    },
+    {
+      "path": "crates/buzz-deletion/src/search_resweep/postgres_tests.rs",
+      "responsibility": "Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-deletion"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/feature_flags.rs",
+      "responsibility": "Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/handlers/search_backend_postgres_tests.rs",
+      "responsibility": "Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-search/Cargo.toml",
+      "responsibility": "Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-search"
+      ]
+    },
+    {
+      "path": "crates/buzz-search/src/aws_credentials.rs",
+      "responsibility": "Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-search"
+      ]
+    },
+    {
+      "path": "crates/buzz-search/src/backend.rs",
+      "responsibility": "Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-search"
+      ]
+    },
+    {
+      "path": "crates/buzz-search/src/error.rs",
+      "responsibility": "Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-search"
+      ]
+    },
+    {
+      "path": "crates/buzz-search/src/indexer.rs",
+      "responsibility": "Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-search"
+      ]
+    },
+    {
+      "path": "crates/buzz-search/src/lib.rs",
+      "responsibility": "Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-search"
+      ]
+    },
+    {
+      "path": "crates/buzz-search/src/opensearch.rs",
+      "responsibility": "Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-search"
+      ]
+    },
+    {
+      "path": "crates/buzz-search/src/opensearch/relevance.rs",
+      "responsibility": "Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-search"
+      ]
+    },
+    {
+      "path": "crates/buzz-search/src/outbox_metrics.rs",
+      "responsibility": "Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-search"
+      ]
+    },
+    {
+      "path": "crates/buzz-search/tests/postgres_opensearch_consistency.rs",
+      "responsibility": "Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-search"
+      ]
+    },
+    {
+      "path": "crates/buzz-search/tests/postgres_opensearch_relevance.rs",
+      "responsibility": "Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-search"
+      ]
+    },
+    {
+      "path": "crates/buzz-search/tests/postgres_opensearch_search.rs",
+      "responsibility": "Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-search"
+      ]
+    },
+    {
+      "path": "crates/buzz-search/tests/search_suite/mod.rs",
+      "responsibility": "Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-search"
+      ]
+    },
+    {
+      "path": "deploy/charts/buzz/templates/_operator-jobs.tpl",
+      "responsibility": "Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "deploy/charts/buzz/tests/deletion_drain_test.yaml",
+      "responsibility": "Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "docs/opensearch-search-deployment.md",
+      "responsibility": "Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "migrations/20261218234818_search_outbox.sql",
+      "responsibility": "Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
+    },
+    {
+      "path": "migrations/20261218234819_search_backfill.sql",
+      "responsibility": "Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
+    },
+    {
+      "path": "migrations/20261218234821_search_index_version.sql",
+      "responsibility": "Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
+    },
+    {
+      "path": "migrations/20261218234822_search_outbox_parked.sql",
+      "responsibility": "Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
+    },
+    {
+      "path": "schema/sequences/search_index_version.sql",
+      "responsibility": "Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
+    },
+    {
+      "path": "schema/tables/public/search_backfill.sql",
+      "responsibility": "Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
+    },
+    {
+      "path": "schema/tables/public/search_outbox.sql",
+      "responsibility": "Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

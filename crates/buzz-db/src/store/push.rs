@@ -365,6 +365,7 @@ pub async fn accept_lease_event(
     crate::store::event_follow_up::after_admitted_insert(
         &mut tx,
         event.id.as_bytes().as_slice(),
+        created_at,
         30350,
         None,
     )

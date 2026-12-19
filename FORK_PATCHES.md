@@ -18609,3 +18609,259 @@ Port approved user cleanup, bounded media work, and schema compatibility through
 New module: `false`.
 
 - Verify: `just ci`
+
+## `crates/buzz-db/src/store/deletion/search_index.rs`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/search_backfill.rs`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/search_outbox.rs`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/search_outbox_postgres_tests.rs`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/search_postgres_tests.rs`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-deletion/src/search_resweep.rs`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-deletion`
+
+## `crates/buzz-deletion/src/search_resweep/postgres_tests.rs`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-deletion`
+
+## `crates/buzz-relay/src/feature_flags.rs`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/handlers/search_backend_postgres_tests.rs`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-search/Cargo.toml`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-search`
+
+## `crates/buzz-search/src/aws_credentials.rs`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-search`
+
+## `crates/buzz-search/src/backend.rs`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-search`
+
+## `crates/buzz-search/src/error.rs`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-search`
+
+## `crates/buzz-search/src/indexer.rs`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-search`
+
+## `crates/buzz-search/src/lib.rs`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-search`
+
+## `crates/buzz-search/src/opensearch.rs`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-search`
+
+## `crates/buzz-search/src/opensearch/relevance.rs`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-search`
+
+## `crates/buzz-search/src/outbox_metrics.rs`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-search`
+
+## `crates/buzz-search/tests/postgres_opensearch_consistency.rs`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-search`
+
+## `crates/buzz-search/tests/postgres_opensearch_relevance.rs`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-search`
+
+## `crates/buzz-search/tests/postgres_opensearch_search.rs`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-search`
+
+## `crates/buzz-search/tests/search_suite/mod.rs`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-search`
+
+## `deploy/charts/buzz/templates/_operator-jobs.tpl`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `deploy/charts/buzz/tests/deletion_drain_test.yaml`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `docs/opensearch-search-deployment.md`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `migrations/20261218234818_search_outbox.sql`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `migrations/20261218234819_search_backfill.sql`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `migrations/20261218234821_search_index_version.sql`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `migrations/20261218234822_search_outbox_parked.sql`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `schema/sequences/search_index_version.sql`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `schema/tables/public/search_backfill.sql`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `schema/tables/public/search_outbox.sql`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
