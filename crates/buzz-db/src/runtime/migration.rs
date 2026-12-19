@@ -872,6 +872,7 @@ mod postgres_tests {
             "backfill_audit",
             "nip_fi_command_replays",
             "nip_fi_disconnects",
+            "user_mentions_activation",
         ] {
             if normalized[insert_pos..].contains(&format!("'{value}'")) {
                 globals.insert(value.to_owned());

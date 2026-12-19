@@ -25,7 +25,11 @@ mod postgres_tests;
 /// Every table community account cleanup changes, for the table registry.
 #[cfg(test)]
 pub(super) fn cleaned_tables() -> Vec<&'static str> {
-    OPERATIONS.iter().map(|op| op.table).collect()
+    OPERATIONS
+        .iter()
+        .map(|op| op.table)
+        .chain(["user_mentions"])
+        .collect()
 }
 
 /// Every table the global account command changes, from [`GLOBAL_OPERATIONS`].
