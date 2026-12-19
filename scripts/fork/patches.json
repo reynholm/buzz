@@ -27354,6 +27354,76 @@
       "verification_commands": [
         "cargo test --locked -p buzz-relay"
       ]
+    },
+    {
+      "path": "crates/buzz-relay/src/api/typing_postgres_tests.rs",
+      "responsibility": "Introduce the named group channel type additively and enforce group restrictions in existing relay write paths",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/handlers/group_gates_postgres_tests.rs",
+      "responsibility": "Introduce the named group channel type additively and enforce group restrictions in existing relay write paths",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/handlers/groups.rs",
+      "responsibility": "Introduce the named group channel type additively and enforce group restrictions in existing relay write paths",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/handlers/groups_postgres_tests.rs",
+      "responsibility": "Introduce the named group channel type additively and enforce group restrictions in existing relay write paths",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
+    },
+    {
+      "path": "migrations/20261219021640_group_channel_type.sql",
+      "responsibility": "Introduce the named group channel type additively and enforce group restrictions in existing relay write paths",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
+    },
+    {
+      "path": "migrations/20261219021700_group_names_unique.sql",
+      "responsibility": "Introduce the named group channel type additively and enforce group restrictions in existing relay write paths",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
+    },
+    {
+      "path": "schema/types/channel_type.sql",
+      "responsibility": "Introduce the named group channel type additively and enforce group restrictions in existing relay write paths",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

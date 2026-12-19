@@ -3513,6 +3513,18 @@ mod postgres_tests {
             desired_auto_join,
             auto_join(index_shapes(&migrated, "channels").await)
         );
+        let group_name = |shapes: Vec<(String, String, String)>| {
+            shapes.into_iter()
+                .filter(|(name, _, _)| name == "idx_channels_group_name")
+                .collect::<Vec<_>>()
+        };
+        let desired_group_name = group_name(index_shapes(&desired, "channels").await);
+        assert_eq!(desired_group_name.len(), 1, "desired state has the group name index");
+        assert_eq!(
+            desired_group_name,
+            group_name(index_shapes(&migrated, "channels").await),
+            "idx_channels_group_name parity mismatch"
+        );
         assert_eq!(
             events_key_defs(&desired).await,
             events_key_defs(&migrated).await,

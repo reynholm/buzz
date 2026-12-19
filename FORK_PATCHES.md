@@ -19769,3 +19769,59 @@ Enforce the shared Redis budget only after authorization for signed channel impo
 New module: `true`.
 
 - Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/api/typing_postgres_tests.rs`
+
+Introduce the named group channel type additively and enforce group restrictions in existing relay write paths
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/handlers/group_gates_postgres_tests.rs`
+
+Introduce the named group channel type additively and enforce group restrictions in existing relay write paths
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/handlers/groups.rs`
+
+Introduce the named group channel type additively and enforce group restrictions in existing relay write paths
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/handlers/groups_postgres_tests.rs`
+
+Introduce the named group channel type additively and enforce group restrictions in existing relay write paths
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `migrations/20261219021640_group_channel_type.sql`
+
+Introduce the named group channel type additively and enforce group restrictions in existing relay write paths
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `migrations/20261219021700_group_names_unique.sql`
+
+Introduce the named group channel type additively and enforce group restrictions in existing relay write paths
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `schema/types/channel_type.sql`
+
+Introduce the named group channel type additively and enforce group restrictions in existing relay write paths
+
+New module: `false`.
+
+- Verify: `just migration-lint`

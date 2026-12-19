@@ -38,6 +38,11 @@ pub enum DbError {
     #[error("an open channel named \"{0}\" already exists")]
     ChannelNameTaken(String),
 
+    /// Another group in the community already has this name (the
+    /// `idx_channels_group_name` index).
+    #[error("a group named \"{0}\" already exists")]
+    GroupNameTaken(String),
+
     /// The requested member is not in the channel.
     #[error("member not found in channel {0}")]
     MemberNotFound(uuid::Uuid),
@@ -203,6 +208,7 @@ impl DbError {
             E::InvalidData(_) => "invalid_data",
             E::NotFound(_) | E::ChannelNotFound(_) | E::MemberNotFound(_) => "not_found",
             E::AccessDenied(_) => "access_denied",
+            E::GroupNameTaken(_) => "group_name_taken",
             E::NipFiBindingRequired => "nip_fi_binding_required",
             // Preserve the classification from the deferred SQL check while
             // the two enforcement paths coexist.

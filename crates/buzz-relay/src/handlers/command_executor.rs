@@ -91,6 +91,20 @@ enum PersistResult {
     Inserted(Box<buzz_db::AdmittedTx>),
 }
 
+/// Where a command event is stored.
+#[derive(Clone, Copy, Debug)]
+enum CommandChannel {
+    /// The channel in the event's `h` tag, or the community home without
+    /// one. Only for commands that check that channel before persisting.
+    FromHTag,
+    /// This channel, whatever the event's `h` tag says.
+    Channel(Uuid),
+    /// The community home, whatever the event's `h` tag says. For commands
+    /// that act on no channel: an `h` tag must not file them under one,
+    /// where `#h` readers of that channel would see them.
+    Home,
+}
+
 /// Persist a command event inside a transaction. Returns the OPEN transaction
 /// as an idempotency guard — if the event was already stored, `Duplicate` is
 /// returned and the handler skips execution.
@@ -109,11 +123,15 @@ async fn persist_command_event(
     db: &buzz_db::Db,
     tenant: &TenantContext,
     event: &Event,
-    channel_id_override: Option<Uuid>,
+    channel: CommandChannel,
 ) -> Result<PersistResult, IngestError> {
     use buzz_db::replaceable::{ParameterizedReplacePrecondition, ParameterizedReplaceStatus};
 
-    let channel_id = channel_id_override.or_else(|| extract_channel_id(event));
+    let channel_id = match channel {
+        CommandChannel::FromHTag => extract_channel_id(event),
+        CommandChannel::Channel(channel_id) => Some(channel_id),
+        CommandChannel::Home => None,
+    };
     let mut tx = db
         .begin_event_write_transaction(tenant.community())
         .await
@@ -543,7 +561,7 @@ async fn handle_dm_open(
     }
 
     // Persist the command event (idempotency) — returns open transaction
-    let tx = match persist_command_event(&state.db, tenant, event, None).await? {
+    let tx = match persist_command_event(&state.db, tenant, event, CommandChannel::Home).await? {
         PersistResult::Duplicate => {
             return Ok(IngestResult {
                 event_id: event.id.to_hex(),
@@ -754,7 +772,8 @@ async fn handle_dm_add_member(
     }
 
     // Persist the command event — returns open transaction
-    let tx = match persist_command_event(&state.db, tenant, event, None).await? {
+    let tx = match persist_command_event(&state.db, tenant, event, CommandChannel::FromHTag).await?
+    {
         PersistResult::Duplicate => {
             return Ok(IngestResult {
                 event_id: event.id.to_hex(),
@@ -919,7 +938,8 @@ async fn handle_dm_hide(
     }
 
     // Persist the command event — returns open transaction
-    let tx = match persist_command_event(&state.db, tenant, event, None).await? {
+    let tx = match persist_command_event(&state.db, tenant, event, CommandChannel::FromHTag).await?
+    {
         PersistResult::Duplicate => {
             return Ok(IngestResult {
                 event_id: event.id.to_hex(),
@@ -1071,7 +1091,8 @@ async fn handle_workflow_def(
     let hash = compute_definition_hash(&definition_json_final);
 
     // Persist the command event — returns open transaction
-    let tx = match persist_command_event(&state.db, tenant, event, None).await? {
+    let tx = match persist_command_event(&state.db, tenant, event, CommandChannel::FromHTag).await?
+    {
         PersistResult::Duplicate => {
             return Ok(IngestResult {
                 event_id: event.id.to_hex(),
@@ -1094,11 +1115,19 @@ async fn handle_workflow_def(
     // different community — the same guarantee the `(community_id, channel_id)`
     // composite FK enforces on insert, surfaced here as a clean rejection.
     let community_id = tenant.community();
-    state
+    let channel = state
         .db
         .get_channel_for_event_write(community_id, channel_id)
         .await
         .map_err(|_| IngestError::Rejected("invalid: workflow channel not found".into()))?;
+    // A group takes no posts, and a workflow posts as its owner. Dropping the
+    // open transaction rolls the command event back.
+    if super::groups::is_group(&channel.channel_type) {
+        return Err(IngestError::Rejected(format!(
+            "invalid: {}",
+            super::groups::GROUP_TAKES_NO_POSTS
+        )));
+    }
 
     state
         .db
@@ -1213,7 +1242,14 @@ async fn handle_workflow_trigger(
     // Persist the command event under the workflow channel even though the
     // trigger event itself only carries the workflow UUID. Storing channel
     // triggers as global events leaks workflow IDs to unrelated relay members.
-    let tx = match persist_command_event(&state.db, tenant, event, workflow.channel_id).await? {
+    let tx = match persist_command_event(
+        &state.db,
+        tenant,
+        event,
+        CommandChannel::Channel(wf_channel_id),
+    )
+    .await?
+    {
         PersistResult::Duplicate => {
             return Ok(IngestResult {
                 event_id: event.id.to_hex(),
@@ -1226,10 +1262,7 @@ async fn handle_workflow_trigger(
 
     // 4. Execute: create workflow run
     let mut trigger_ctx = TriggerContext {
-        channel_id: workflow
-            .channel_id
-            .map(|id| id.to_string())
-            .unwrap_or_default(),
+        channel_id: wf_channel_id.to_string(),
         author: hex::encode(&self_bytes),
         ..Default::default()
     };
@@ -1333,6 +1366,30 @@ fn check_approver_spec(approver_spec: &str, requester_hex: &str) -> Result<(), I
     )))
 }
 
+/// Where an approval grant or deny is stored: its workflow's channel, so
+/// only that channel's readers see the approver's note, whatever channel the
+/// event's `h` names. A workflow with no channel keeps it in the community
+/// home, where the workflow itself lives.
+async fn approval_channel(
+    state: &Arc<AppState>,
+    tenant: &TenantContext,
+    workflow_id: Uuid,
+) -> Result<CommandChannel, IngestError> {
+    let workflow = state
+        .db
+        .get_workflow(tenant.community(), workflow_id)
+        .await
+        .map_err(|e| match e {
+            buzz_db::DbError::NotFound(_) => {
+                IngestError::Rejected("invalid: approval's workflow not found".into())
+            }
+            e => IngestError::Internal(format!("error: db get_workflow: {e}")),
+        })?;
+    Ok(workflow
+        .channel_id
+        .map_or(CommandChannel::Home, CommandChannel::Channel))
+}
+
 async fn handle_approval_grant(
     tenant: &TenantContext,
     state: &Arc<AppState>,
@@ -1377,7 +1434,8 @@ async fn handle_approval_grant(
     check_approver_spec(&approval.approver_spec, &self_hex)?;
 
     // Persist the command event — returns open transaction
-    let tx = match persist_command_event(&state.db, tenant, event, None).await? {
+    let channel = approval_channel(state, tenant, approval.workflow_id).await?;
+    let tx = match persist_command_event(&state.db, tenant, event, channel).await? {
         PersistResult::Duplicate => {
             return Ok(IngestResult {
                 event_id: event.id.to_hex(),
@@ -1502,7 +1560,8 @@ async fn handle_approval_deny(
     check_approver_spec(&approval.approver_spec, &self_hex)?;
 
     // Persist the command event — returns open transaction
-    let tx = match persist_command_event(&state.db, tenant, event, None).await? {
+    let channel = approval_channel(state, tenant, approval.workflow_id).await?;
+    let tx = match persist_command_event(&state.db, tenant, event, channel).await? {
         PersistResult::Duplicate => {
             return Ok(IngestResult {
                 event_id: event.id.to_hex(),
@@ -1831,7 +1890,13 @@ mod postgres_tests {
             Some(&missing_revision),
             "missing-revision",
         );
-        let error = match persist_command_event(&db, &tenant, &missing_revision_update, None).await
+        let error = match persist_command_event(
+            &db,
+            &tenant,
+            &missing_revision_update,
+            CommandChannel::FromHTag,
+        )
+        .await
         {
             Err(error) => error,
             Ok(_) => panic!("missing revision must not create a workflow"),
@@ -1842,15 +1907,16 @@ mod postgres_tests {
                 if message == "conflict: workflow revision does not exist"
         ));
 
-        let PersistResult::Inserted(tx) = persist_command_event(&db, &tenant, &create, None)
-            .await
-            .expect("persist create")
+        let PersistResult::Inserted(tx) =
+            persist_command_event(&db, &tenant, &create, CommandChannel::FromHTag)
+                .await
+                .expect("persist create")
         else {
             panic!("first create must insert");
         };
         tx.commit().await.expect("commit create");
         assert!(matches!(
-            persist_command_event(&db, &tenant, &create, None)
+            persist_command_event(&db, &tenant, &create, CommandChannel::FromHTag)
                 .await
                 .expect("replay create"),
             PersistResult::Duplicate
@@ -1884,15 +1950,16 @@ mod postgres_tests {
             .find(|candidate| candidate.id.as_bytes() > update.id.as_bytes())
             .expect("find same-second CAS-matching update dominated by current head");
 
-        let PersistResult::Inserted(tx) = persist_command_event(&db, &tenant, &update, None)
-            .await
-            .expect("persist update")
+        let PersistResult::Inserted(tx) =
+            persist_command_event(&db, &tenant, &update, CommandChannel::FromHTag)
+                .await
+                .expect("persist update")
         else {
             panic!("matching update must insert");
         };
         tx.commit().await.expect("commit update");
         assert!(matches!(
-            persist_command_event(&db, &tenant, &update, None)
+            persist_command_event(&db, &tenant, &update, CommandChannel::FromHTag)
                 .await
                 .expect("replay update"),
             PersistResult::Duplicate
@@ -1905,7 +1972,14 @@ mod postgres_tests {
             Some(&create_revision),
             "stale-revision",
         );
-        let error = match persist_command_event(&db, &tenant, &stale_revision_update, None).await {
+        let error = match persist_command_event(
+            &db,
+            &tenant,
+            &stale_revision_update,
+            CommandChannel::FromHTag,
+        )
+        .await
+        {
             Err(error) => error,
             Ok(_) => panic!("stale revision must not replace the current workflow"),
         };
@@ -1915,10 +1989,13 @@ mod postgres_tests {
                 if message == "conflict: workflow changed since it was loaded"
         ));
 
-        let error = match persist_command_event(&db, &tenant, &dominated_update, None).await {
-            Err(error) => error,
-            Ok(_) => panic!("distinct dominated CAS update must not report duplicate success"),
-        };
+        let error =
+            match persist_command_event(&db, &tenant, &dominated_update, CommandChannel::FromHTag)
+                .await
+            {
+                Err(error) => error,
+                Ok(_) => panic!("distinct dominated CAS update must not report duplicate success"),
+            };
         assert!(matches!(
             error,
             IngestError::Rejected(ref message)
@@ -1956,7 +2033,7 @@ mod postgres_tests {
         tx.commit().await.expect("commit legacy seed");
 
         assert!(matches!(
-            persist_command_event(&db, &tenant, &legacy, None)
+            persist_command_event(&db, &tenant, &legacy, CommandChannel::FromHTag)
                 .await
                 .expect("exact legacy replay must remain idempotent"),
             PersistResult::Duplicate
@@ -1969,10 +2046,11 @@ mod postgres_tests {
             Some("not-hex"),
             "distinct-malformed",
         );
-        let error = match persist_command_event(&db, &tenant, &distinct, None).await {
-            Err(error) => error,
-            Ok(_) => panic!("distinct malformed revision must remain rejected"),
-        };
+        let error =
+            match persist_command_event(&db, &tenant, &distinct, CommandChannel::FromHTag).await {
+                Err(error) => error,
+                Ok(_) => panic!("distinct malformed revision must remain rejected"),
+            };
         assert!(matches!(
             error,
             IngestError::Rejected(ref message)
