@@ -191,6 +191,7 @@ pub const RESULT_GATED_KINDS: &[u32] = &[
     KIND_AGENT_TURN_METRIC,
     KIND_MEMBER_ADDED_NOTIFICATION,
     KIND_MEMBER_REMOVED_NOTIFICATION,
+    KIND_READ_STATE_CHANGED,
 ];
 
 /// Kinds whose stored events have `#p`-bound read access — readable only by
@@ -221,6 +222,8 @@ pub const P_GATED_KINDS: &[u32] = &[
     // readable by any unauthenticated or non-owner party, including via `ids`
     // filters — see NIP-AM §Relay Behavior.
     KIND_AGENT_TURN_METRIC,
+    // A read-state signal says when its person reads, so it reaches only them.
+    KIND_READ_STATE_CHANGED,
 ];
 
 /// NIP-AP: Agent Persona (parameterized replaceable, owner-authored).
@@ -545,6 +548,12 @@ pub const KIND_LEGACY_MANAGED_DELIVERY_RECOVERY: u32 = KIND_AGENT_PRESENCE;
 pub const KIND_AGENT_PRESENCE: u32 = 20003;
 /// Ephemeral: owner-scoped encrypted agent observer telemetry and control frame.
 pub const KIND_AGENT_OBSERVER_FRAME: u32 = 24200;
+/// Ephemeral, relay-signed: a person's read state changed. One `p` tag names
+/// the person; the content is an opaque nonce. Only that person's own
+/// connections receive it (see [`P_GATED_KINDS`]), and clients cannot publish
+/// it (see [`is_relay_only_kind`]). It is result-gated too (see
+/// [`RESULT_GATED_KINDS`]). See `docs/buzz-v1-activity.md`.
+pub const KIND_READ_STATE_CHANGED: u32 = 24260;
 /// Ephemeral: huddle emoji reaction burst. Channel-scoped to the ephemeral
 /// huddle channel with an `h` tag; never stored in the timeline.
 pub const KIND_HUDDLE_REACTION: u32 = 24810;
@@ -802,6 +811,7 @@ pub const ALL_KINDS: &[u32] = &[
     KIND_OPERATOR_LISTENER_REGISTRATION,
     KIND_PAIRING,
     KIND_AGENT_OBSERVER_FRAME,
+    KIND_READ_STATE_CHANGED,
     KIND_HTTP_AUTH,
     KIND_STREAM_MESSAGE,
     KIND_STREAM_MESSAGE_V2,
@@ -974,6 +984,7 @@ pub const fn is_relay_only_kind(kind: u32) -> bool {
             | KIND_THREAD_WINDOW_BOUNDS
             | KIND_MEMBERSHIP_SNAPSHOT
             | KIND_MEMBERSHIP_PUBLIC
+            | KIND_READ_STATE_CHANGED
     )
 }
 
@@ -1093,6 +1104,21 @@ mod tests {
         assert!(!ALL_KINDS.contains(&30999));
         assert_eq!(registered_kind_label(30999), "other");
         assert_eq!(registered_kind_label(-1), "other");
+    }
+
+    #[test]
+    fn read_state_signal_is_ephemeral_relay_only_and_reader_gated() {
+        let kind = KIND_READ_STATE_CHANGED;
+        let gates = [
+            is_ephemeral(kind),
+            is_relay_only_kind(kind),
+            P_GATED_KINDS.contains(&kind),
+            RESULT_GATED_KINDS.contains(&kind),
+        ];
+        assert_eq!(
+            gates, [true; 4],
+            "ephemeral, relay-only, P- and result-gated"
+        );
     }
 
     #[test]

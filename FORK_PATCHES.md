@@ -19913,3 +19913,11 @@ Share the signed audience rule between activity reads and DM discovery
 New module: `true`.
 
 - Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-relay/src/api/buzz_v1/signal.rs`
+
+Publish optional read-state signals only to the actor after commit
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
