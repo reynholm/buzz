@@ -1424,7 +1424,7 @@ async fn community_documents_are_readable_by_every_key_they_govern() {
                  WHERE $2 IS NOT NULL ON CONFLICT (community_id, pubkey) DO NOTHING",
                 )
                 .bind(cid)
-                .bind(owner)
+                .bind(&owner)
                 .execute(pool)
                 .await
                 .expect("provision the recorded owner in the fixture");
