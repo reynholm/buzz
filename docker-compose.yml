@@ -151,7 +151,7 @@ services:
 
   # Opt-in message index; see docs/opensearch-search-deployment.md.
   opensearch:
-    image: opensearchproject/opensearch:2.19.3@sha256:e96cc6ae1500a073d973c0906f30f7cf4d9c461f32f855f9242a2da933660cdd
+    image: ${BUZZ_DEV_OPENSEARCH_IMAGE:-opensearchproject/opensearch:2.19.3@sha256:e96cc6ae1500a073d973c0906f30f7cf4d9c461f32f855f9242a2da933660cdd}
     container_name: buzz-opensearch
     profiles: ["search"]
     environment:
@@ -215,7 +215,7 @@ volumes:
     labels:
       com.buzz.volume: "prometheus"
   opensearch-data:
-    name: buzz-opensearch-data
+    name: ${BUZZ_DEV_OPENSEARCH_VOLUME:-buzz-opensearch-data}
     labels:
       com.buzz.volume: "opensearch"
 

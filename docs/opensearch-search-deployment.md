@@ -247,7 +247,7 @@ running `start`, so the same flow also
 [changes the mapping](#changing-the-mapping).
 
 **Prerequisite:** every running relay must be on the release that supports
-blue/green fan-out and backfill fencing (migrations `0125` and `20261219003102`) before
+blue/green fan-out and backfill fencing (migrations `20261219003100` and `20261219003102`) before
 running `start`. An older relay taking the indexer lease mid-build would drain
 tagged rows into `active` instead of `building`. When the rebuild changes the
 mapping, every relay must also support both the active generation's version
@@ -696,23 +696,17 @@ To move from version N-1 to N:
    document shape, so a forgotten N-1 generation can still be purged and
    retired after that release.
 
-**Versions.** This release builds version 5 and also reads and writes
-version 4:
-
-- 4: word parts, accent folding, stems and recency, without prefix subfields.
-  Message text is indexed but left out of `_source`.
-- 5: version 4, keeping the message text in `_source`. Anyone with read
-  access to the cluster or its snapshots can then read every message; see
-  [Security](#security) before moving to it.
-  Searches and their results are the same.
-
-A deployment at version 4 keeps searching and indexing its version 4
-generation after upgrading, and changes nothing on its own. Move it to version
-5 with the steps above. A new deployment starts at version 5.
+**Mapping versions.** The release creates the mapping named by `MAPPING_VERSION`
+in `crates/buzz-search/src/opensearch.rs`. Its comments describe the document
+changes, including when the index began storing full message text. The
+mapping module lists the versions each release can read and write.
+`buzz-admin search-index list` shows each deployed generation's mapping.
+A release upgrade leaves the active generation in service until an operator
+promotes the replacement. Review [Security](#security) before promoting a
+mapping that stores more message content.
 
 **Rolling back.** Before `promote`, run `abort` first, then roll back the
-release: an older release ignores a `building` generation it cannot write,
-but aborting leaves nothing half built. There is no binary rollback past
+release. The older relay can serve the expanded PostgreSQL schema with automatic migrations disabled. Verify the rollback against your current schema before switching writers. There is no binary rollback past
 `promote`: the active generation is then version N, which an older release
 cannot read. Fix forward instead. If the new mapping itself is the problem,
 there is one way back, and only while searches can still be served from
@@ -847,6 +841,13 @@ recorded generation whose index was created again without its write alias
 cannot be purged: deletions retry until an operator replaces and retires it.
 
 ## Local run
+
+CI uses OpenSearch 3.7.0. The Compose search profile keeps its existing disk
+and server version by default. To use 3.7.0 with a separate local index, set
+`BUZZ_DEV_OPENSEARCH_IMAGE` to the image pinned in the relay CI workflow
+and `BUZZ_DEV_OPENSEARCH_VOLUME` to a new volume name before starting the
+profile. The relay can rebuild the local search index from PostgreSQL.
+
 
 ```sh
 docker compose --profile search up -d opensearch

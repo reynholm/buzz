@@ -247,8 +247,27 @@ jobs:
           path: target/ci
       - name: Restore relay executable permission
         run: chmod +x ./target/ci/buzz-relay ./target/ci/buzz
+      - name: Start OpenSearch for PostgreSQL integration tests
+        run: |
+          docker run --detach --name buzz-ci-opensearch \
+            --publish 127.0.0.1:9200:9200 \
+            --env discovery.type=single-node \
+            --env DISABLE_SECURITY_PLUGIN=true \
+            --env DISABLE_INSTALL_DEMO_CONFIG=true \
+            --env OPENSEARCH_JAVA_OPTS="-Xms512m -Xmx512m" \
+            opensearchproject/opensearch:3.7.0@sha256:44ba7ea58a319adf61c33ab16873f9ef5dbb30b291a832d375172f0b2d24e3c9
+          for attempt in {1..40}; do
+            if curl --fail --silent --max-time 3 \
+              'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=1s'; then
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs --tail 100 buzz-ci-opensearch
+          exit 1
       - name: PostgreSQL-backed tests
         env:
+          BUZZ_TEST_OPENSEARCH_URL: http://127.0.0.1:9200
           BUZZ_POSTGRES_ADMIN_URL: postgres://buzz:${{ env.BUZZ_TEST_POSTGRES_PASSWORD }}@localhost:5432/postgres
           PGPASSWORD: ${{ env.BUZZ_TEST_POSTGRES_PASSWORD }}
         run: |
