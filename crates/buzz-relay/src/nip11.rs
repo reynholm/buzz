@@ -523,6 +523,11 @@ pub(crate) async fn nip11_document(
             .get_or_insert_default()
             .push("buzz-groups".to_string());
     }
+    if state.config.mentionable_groups {
+        info.supported_extensions
+            .get_or_insert_default()
+            .push("buzz-mentionable-groups".to_string());
+    }
     info.webhook_gateway_api = state.config.webhook_gateway_api.clone();
     info.requires_nip_fi = policy.required;
     info.workflow_agent_mentions = state.config.workflow_agent_mentions;
@@ -744,7 +749,7 @@ mod tests {
     // A client offers groups only where NIP-11 advertises `buzz-groups`, so
     // the document carries it exactly when `BUZZ_GROUPS_ENABLED` is on.
     #[tokio::test]
-    async fn buzz_groups_is_advertised_only_while_group_creation_is_on() {
+    async fn group_capabilities_follow_their_respective_settings() {
         let base = crate::state::tests::test_state_with_unreachable_database_url(
             "postgres://127.0.0.1:1/none",
         )
@@ -756,10 +761,13 @@ mod tests {
                 std::time::Instant::now(),
             ),
         );
-        for groups_enabled in [true, false] {
+        for (groups_enabled, mentionable_groups) in
+            [(false, false), (true, false), (false, true), (true, true)]
+        {
             let mut state = (*base).clone();
             let mut config = (*state.config).clone();
             config.groups_enabled = groups_enabled;
+            config.mentionable_groups = mentionable_groups;
             state.config = std::sync::Arc::new(config);
             let document = serde_json::to_value(
                 super::nip11_document(&state, "relay.example")
@@ -771,6 +779,10 @@ mod tests {
             assert_eq!(
                 extensions.contains(&serde_json::json!("buzz-groups")),
                 groups_enabled
+            );
+            assert_eq!(
+                extensions.contains(&serde_json::json!("buzz-mentionable-groups")),
+                mentionable_groups
             );
         }
     }
