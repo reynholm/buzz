@@ -19033,3 +19033,11 @@ Preserve fork search, authorization and migration compatibility during staged in
 New module: `true`.
 
 - Verify: `just migration-lint`
+
+## `crates/buzz-db/src/store/archived_identities.rs`
+
+Preserve signed archive history and scope user cleanup to confirmed agent definitions.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-db`
