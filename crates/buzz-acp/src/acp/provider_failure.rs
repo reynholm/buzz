@@ -47,6 +47,22 @@ struct Failure {
     actions: Vec<String>,
 }
 
+impl Failure {
+    /// Whether the failure is the provider's own rather than the session's:
+    /// a sign-in, service, connection or limit failure (claude-agent-acp and
+    /// codex-acp report auth, overload, provider errors, rate limits and
+    /// exhausted quota this way) whose remedy is not a new session. A failure
+    /// that offers a new session (an exhausted context or budget, an internal
+    /// error) may come from the session itself, as may a `request` or
+    /// `unknown` one.
+    fn is_provider_side(&self) -> bool {
+        matches!(
+            self.category.as_str(),
+            "access" | "service" | "connection" | "limit"
+        ) && !self.actions.iter().any(|action| action == "new_session")
+    }
+}
+
 pub(super) fn check_response(result: &serde_json::Value) -> Result<(), AcpError> {
     check_response_for_adapter(result, false)
 }
@@ -92,6 +108,7 @@ fn check_response_for_adapter(result: &serde_json::Value, kimi: bool) -> Result<
                 } else {
                     title
                 },
+                provider_side: failure.is_provider_side(),
             })
         }
         _ => Err(AcpError::Protocol(
@@ -123,6 +140,31 @@ mod tests {
             .unwrap_err();
             assert!(matches!(error, AcpError::AgentError { .. }));
             assert_eq!(crate::is_auth_error(&error), auth);
+        }
+    }
+
+    #[test]
+    fn provider_failure_metadata_marks_failures_that_say_nothing_about_the_session() {
+        for (category, actions, provider_side) in [
+            ("access", vec!["login"], true),
+            ("service", vec!["retry"], true),
+            ("limit", vec!["retry"], true),
+            ("limit", vec![], true),
+            ("connection", vec!["retry"], true),
+            ("service", vec!["retry", "new_session"], false),
+            ("limit", vec!["new_session"], false),
+            ("request", vec![], false),
+            ("unknown", vec![], false),
+        ] {
+            let error = check_response(&response(json!({
+                "category": category, "actions": actions,
+                "severity": "error", "title": "failed"
+            })))
+            .unwrap_err();
+            assert!(
+                matches!(error, AcpError::AgentError { provider_side: side, .. } if side == provider_side),
+                "{category} {actions:?}: {error:?}"
+            );
         }
     }
 

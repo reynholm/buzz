@@ -114,9 +114,6 @@ fn replacement_agent(acp: AcpClient) -> OwnedAgent {
         state: SessionState::default(),
         model_capabilities: None,
         desired_model: None,
-        model_overridden: false,
-        desired_model_request_id: None,
-        desired_model_pending_ack: false,
         startup_effort: None,
         agent_name: "probe".into(),
         goose_system_prompt_supported: None,
@@ -309,6 +306,98 @@ async fn retirement_foreground_panic_cannot_attest_replacement_or_forget_origina
         .take_publications()
         .iter()
         .all(|p| p.result != ControlResult::Terminal(Ok(()))));
+    tasks.shutdown().await;
+    server.abort();
+}
+
+#[tokio::test]
+async fn neighbor_of_a_restarted_worker_waits_for_its_stop_then_resumes() {
+    let fixture = Fixture::new();
+    let a = scope();
+    let b = SessionScope::Thread {
+        channel_id: a.channel_id(),
+        root_event_id: "cd".repeat(32),
+    };
+    let human = Keys::generate();
+    let (mut ctx, server) = relay_context(a.channel_id(), vec![]).await;
+    ctx.session_policy = crate::scope::SessionPolicy::Thread;
+    ctx.session_controls =
+        crate::session_controls::SessionControlRuntime::new(Some(fixture.store.clone()));
+    let mut holder = fixture.agent(&[("RESUME_CAP", "1")]).await;
+    let (mut state, _) = owned_state(&fixture, &b, "s-b");
+    let (_, lease_a) = owned_state(&fixture, &a, "s-a");
+    state.sessions.insert(a.clone(), "s-a".into());
+    state.leases.insert(a.clone(), lease_a);
+    holder.state = state;
+    let mut other = fixture.agent(&[("RESUME_CAP", "1")]).await;
+    other.index = 1;
+    let mut pool = AgentPool::from_slots(vec![Some(holder), Some(other)]);
+    pool.set_session_store(Some(fixture.store.clone()));
+    pool.record_scope_owner(a.clone(), 0);
+    pool.record_scope_owner(b.clone(), 0);
+    let job = authorized_control(&ctx, &human, &a, "!restart none").await;
+    ctx.session_controls.restart(job).unwrap();
+    ctx.session_controls.plan_retirement(&a, [0]);
+    let mut config = crate::error_outcome_emission_tests::test_config();
+    config.agent_command = "/usr/bin/python3".into();
+    config.agent_args = vec!["-u".into(), "-c".into(), ADAPTER.into()];
+    config.persona_env_vars = vec![("LOG".into(), fixture.log().display().to_string())];
+    let mut circuits: Vec<_> = (0..2)
+        .map(|_| crate::SlotCircuit {
+            crash_times: vec![],
+            open_until: None,
+            respawn_in_flight: false,
+        })
+        .collect();
+    let (tx, mut rx) = tokio::sync::mpsc::channel(1);
+    let mut tasks = tokio::task::JoinSet::new();
+    let mut parked = HashMap::new();
+    crate::worker_retirement::drive(
+        &mut pool,
+        &ctx.session_controls,
+        &mut parked,
+        &config,
+        &mut circuits,
+        &tx,
+        &mut tasks,
+        None,
+    );
+    let now = tokio::time::Instant::now();
+    assert!(
+        matches!(
+            pool.hold_decision(&b, now, crate::pool::HOLD_BUSY_OWNER_TIMEOUT),
+            crate::pool::HoldDecision::AwaitDeparture { .. }
+        ),
+        "the neighbour waits while its holder is being stopped"
+    );
+    let mut result = tokio::time::timeout(Duration::from_secs(30), rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!crate::worker_retirement::finish(
+        &mut pool,
+        &ctx.session_controls,
+        &mut parked,
+        &mut result
+    ));
+    let (mut acp, _, _) = result.result.unwrap();
+    acp.shutdown().await;
+    assert_eq!(
+        pool.hold_decision(&b, now, crate::pool::HOLD_BUSY_OWNER_TIMEOUT),
+        crate::pool::HoldDecision::Dispatch
+    );
+    let mut other = pool.try_claim(Some(&b)).unwrap();
+    let (sid, start) = acquire_session(&mut other, &ctx, None, channel_context(&b), &b)
+        .await
+        .unwrap();
+    other.acp.shutdown().await;
+    assert_eq!(sid, "s-b");
+    assert_eq!(
+        start,
+        SessionStart::Resumed {
+            reason: SessionReason::WorkerRecycled
+        }
+    );
     tasks.shutdown().await;
     server.abort();
 }

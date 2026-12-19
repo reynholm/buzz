@@ -16,7 +16,7 @@
 //! section on a record we own, moves that record aside to `.stale` so a later
 //! process does not resume a session this one could not update.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -60,6 +60,30 @@ pub enum Departure {
     WorkerCrash,
     /// Worker retired for a sibling scope restart.
     WorkerRecycled,
+}
+
+/// Why a durable session was discarded. Diagnostic only: stored beside the
+/// tombstone, never part of the wire reason, which stays `discarded`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DiscardCause {
+    /// Owner restart command.
+    UserRestart,
+    /// The channel was removed.
+    ChannelRemoved,
+    /// The kept session failed several turns in a row.
+    RepeatedFailure,
+    /// The owner switched the model on an adapter that cannot switch the
+    /// model of a live session.
+    ModelUnsupported,
+    /// The kept session hit the provider's token limit several turns in a
+    /// row.
+    ContextOverflow,
+    /// The session reached the operator's `max_turns_per_session` limit.
+    TurnLimit,
+    /// The adapter answered a turn of the session that it does not know the
+    /// session.
+    SessionNotFound,
 }
 
 /// Why a scope's session is new or resumed, as reported to the agent.
@@ -154,7 +178,15 @@ pub struct LiveSession {
     pub adapter: String,
     pub session_id: String,
     pub cwd: String,
+    /// The model the scope's session should run: applied to the session
+    /// whenever it is resumed, and kept across model switches.
     pub model: Option<String>,
+    /// `model` was picked live by the owner rather than taken from the
+    /// configuration of the worker that wrote it, so a resume keeps it over
+    /// the resuming worker's configured model. Absent on records written
+    /// before the flag existed.
+    #[serde(default)]
+    pub model_overridden: bool,
     /// Harness process that owns the session.
     pub instance: Uuid,
     pub worker_index: usize,
@@ -164,6 +196,11 @@ pub struct LiveSession {
     /// Oldest first, capped at [`MAX_STORED_DELIVERED_IDS`].
     pub delivered_event_ids: Vec<String>,
     pub hydrated_thread_roots: Vec<String>,
+    /// The configured initial message has not yet completed in this
+    /// session. Absent on records written before the flag existed, whose
+    /// sessions count as briefed.
+    #[serde(default)]
+    pub initial_message_pending: bool,
 }
 
 /// One record per scope. `live: None` is a tombstone: the session was
@@ -187,6 +224,14 @@ pub struct SessionRecord {
     /// Optional on legacy records; independent from the terminal reset result.
     #[serde(default)]
     pub(crate) restart_status: Option<RestartStatus>,
+    /// Why the record was tombstoned; absent on live records, other
+    /// tombstones and legacy records. An unknown cause reads as absent.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_discard_cause"
+    )]
+    pub discarded_by: Option<DiscardCause>,
 }
 
 /// Result of reading a scope's record.
@@ -305,6 +350,11 @@ pub struct SessionStore {
     instance_lock: Mutex<Option<File>>,
     poisoned: Mutex<HashSet<PathBuf>>,
     poisoned_channels: Mutex<HashSet<Uuid>>,
+    /// In-process only: records whose holding worker released them and is
+    /// being stopped, with the lease it holds and when it was released. An
+    /// entry ends when its record changes (departs, is discarded or claimed)
+    /// or its wait bound passes.
+    departing: Mutex<HashMap<SessionScope, (Uuid, tokio::time::Instant)>>,
     #[cfg(test)]
     fail_writes: std::sync::atomic::AtomicBool,
     #[cfg(test)]
@@ -324,6 +374,7 @@ impl SessionStore {
             instance_lock: Mutex::new(None),
             poisoned: Mutex::new(HashSet::new()),
             poisoned_channels: Mutex::new(HashSet::new()),
+            departing: Mutex::new(HashMap::new()),
             #[cfg(test)]
             fail_writes: std::sync::atomic::AtomicBool::new(false),
             #[cfg(test)]
@@ -462,6 +513,7 @@ impl SessionStore {
                 control_receipts: current
                     .map(|r| r.control_receipts.clone())
                     .unwrap_or_default(),
+                discarded_by: None,
             })
         })?;
         Ok(lease)
@@ -483,22 +535,39 @@ impl SessionStore {
         })
     }
 
+    /// Mark the owned live session departed. A failed mark leaves the
+    /// previous record in place and the scope usable: the caller reports it.
     pub fn mark_departed(
         &self,
         scope: &SessionScope,
         lease: Uuid,
         departure: Departure,
     ) -> Result<(), StoreError> {
-        self.commit(scope, lease, |live| live.departed = Some(departure))
+        self.update_with_failure(
+            &self.record_path(scope),
+            |current| {
+                let mut record = owned_record(current, lease)?;
+                if let Some(live) = record.live.as_mut() {
+                    live.departed = Some(departure);
+                }
+                Ok(record)
+            },
+            WriteFailure::Report,
+        )
     }
 
     /// Invalidate the owned provider after an attempt, retaining pending restart
     /// policy until foreground delivery completes it. Explicit scope/channel
     /// revocation uses the separate unconditional discard methods below.
-    pub fn discard(&self, scope: &SessionScope, lease: Uuid) -> Result<(), StoreError> {
+    pub fn discard(
+        &self,
+        scope: &SessionScope,
+        lease: Uuid,
+        cause: DiscardCause,
+    ) -> Result<(), StoreError> {
         self.update(&self.record_path(scope), |current| {
             let owned = owned_record(current, lease)?;
-            let mut record = self.tombstone(Some(&owned));
+            let mut record = self.tombstone(Some(&owned), Some(cause));
             record.pending_restart = owned.pending_restart;
             record.restart_status = owned.restart_status;
             Ok(record)
@@ -513,9 +582,13 @@ impl SessionStore {
             reason = "Explicit policy-revoking API retained; production restart uses one atomic request_restart instead"
         )
     )]
-    pub fn discard_scope(&self, scope: &SessionScope) -> Result<(), StoreError> {
+    pub fn discard_scope(
+        &self,
+        scope: &SessionScope,
+        cause: DiscardCause,
+    ) -> Result<(), StoreError> {
         self.update(&self.record_path(scope), |current| {
-            Ok(self.tombstone(current))
+            Ok(self.tombstone(current, Some(cause)))
         })
     }
 
@@ -561,7 +634,9 @@ impl SessionStore {
             {
                 continue;
             }
-            match self.update(&path, |current| Ok(self.tombstone(current))) {
+            match self.update(&path, |current| {
+                Ok(self.tombstone(current, Some(DiscardCause::ChannelRemoved)))
+            }) {
                 Ok(()) => changed += 1,
                 Err(err) => {
                     first_error.get_or_insert(err);
@@ -584,6 +659,60 @@ impl SessionStore {
                 .lock()
                 .map(|set| set.contains(&self.record_path(scope)))
                 .unwrap_or(true)
+    }
+
+    /// The worker holding `lease` released the scope and its process is
+    /// being stopped: the record departs once the stop is confirmed. The
+    /// first release of a lease keeps its time.
+    ///
+    /// A pending stop of the worker that holds the record now is kept: a
+    /// stale lease released elsewhere must not end that wait early.
+    pub(crate) fn departure_started(&self, scope: &SessionScope, lease: Uuid) {
+        let pending = self
+            .departing
+            .lock()
+            .ok()
+            .and_then(|departing| departing.get(scope).map(|(held, _)| *held));
+        if pending.is_some_and(|held| held == lease || self.live_under(scope, held)) {
+            return;
+        }
+        if let Ok(mut departing) = self.departing.lock() {
+            departing.insert(scope.clone(), (lease, tokio::time::Instant::now()));
+        }
+    }
+
+    /// Whether the scope's record is live under `lease` and not departed.
+    fn live_under(&self, scope: &SessionScope, lease: Uuid) -> bool {
+        matches!(
+            self.load(scope),
+            LoadOutcome::Found(record) if record.live.as_ref().is_some_and(|live| {
+                live.lease == lease && live.departed.is_none()
+            })
+        )
+    }
+
+    /// When the worker holding the scope's record began departing, while
+    /// the record is still live under its lease and not departed, and the
+    /// stop began less than `bound` before `now`. An older pending stop is
+    /// forgotten (it was not confirmed in time), and so is one whose record
+    /// has changed since.
+    pub(crate) fn departure_pending(
+        &self,
+        scope: &SessionScope,
+        now: tokio::time::Instant,
+        bound: Duration,
+    ) -> Option<tokio::time::Instant> {
+        let (lease, since) = *self.departing.lock().ok()?.get(scope)?;
+        let held = now.saturating_duration_since(since) < bound && self.live_under(scope, lease);
+        if held {
+            return Some(since);
+        }
+        if let Ok(mut departing) = self.departing.lock() {
+            if departing.get(scope).is_some_and(|(held, _)| *held == lease) {
+                departing.remove(scope);
+            }
+        }
+        None
     }
 
     #[cfg(test)]
@@ -616,7 +745,13 @@ impl SessionStore {
         self.dir.join(channel_id.to_string())
     }
 
-    fn tombstone(&self, current: Option<&SessionRecord>) -> SessionRecord {
+    /// A record without a live session. `cause` is `Some` only when the
+    /// tombstone is a discard.
+    fn tombstone(
+        &self,
+        current: Option<&SessionRecord>,
+        cause: Option<DiscardCause>,
+    ) -> SessionRecord {
         SessionRecord {
             version: RECORD_VERSION,
             namespace: self.namespace.clone(),
@@ -633,6 +768,7 @@ impl SessionStore {
             control_receipts: current
                 .map(|r| r.control_receipts.clone())
                 .unwrap_or_default(),
+            discarded_by: cause,
         }
     }
 
@@ -664,16 +800,16 @@ impl SessionStore {
         path: &Path,
         decide: impl FnOnce(Option<&SessionRecord>) -> Result<SessionRecord, StoreError>,
     ) -> Result<(), StoreError> {
-        self.update_with_quarantine(path, decide, true)
+        self.update_with_failure(path, decide, WriteFailure::Quarantine)
     }
 
-    fn update_with_quarantine(
+    fn update_with_failure(
         &self,
         path: &Path,
         decide: impl FnOnce(Option<&SessionRecord>) -> Result<SessionRecord, StoreError>,
-        quarantine: bool,
+        failure: WriteFailure,
     ) -> Result<(), StoreError> {
-        let result = self.update_locked(path, decide, quarantine);
+        let result = self.update_locked(path, decide, failure == WriteFailure::Quarantine);
         match &result {
             Ok(())
             | Err(
@@ -682,7 +818,8 @@ impl SessionStore {
                 | StoreError::StaleRequest
                 | StoreError::InvalidControl,
             ) => {}
-            Err(StoreError::Busy) if !quarantine => {}
+            Err(StoreError::Busy) if failure != WriteFailure::Quarantine => {}
+            Err(StoreError::Io(_)) if failure == WriteFailure::Report => {}
             Err(err) => {
                 tracing::warn!(
                     target: "session_store",
@@ -773,6 +910,27 @@ fn store_namespace(relay: &str, agent: &str) -> io::Result<String> {
     let identity = serde_json::to_vec(&("buzz-session-store-v2", relay.as_str(), agent))
         .map_err(io::Error::other)?;
     Ok(hex::encode(Sha256::digest(identity)))
+}
+
+/// What a failed record update leaves behind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WriteFailure {
+    /// Move an accepted record aside and fence the scope.
+    Quarantine,
+    /// Keep the previous record; fence the scope unless the lock was busy.
+    KeepPrevious,
+    /// Keep the previous record and the scope usable; the caller reports.
+    Report,
+}
+
+/// Deserialize a discard cause, reading one this build does not know as
+/// absent so a newer build's tombstone stays readable after a downgrade.
+fn lenient_discard_cause<'de, D>(deserializer: D) -> Result<Option<DiscardCause>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = Option::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(value.and_then(|value| serde_json::from_value(value).ok()))
 }
 
 /// The current record, if its live session carries `lease`.

@@ -70,7 +70,7 @@ async fn other_adapter_rpc_error_keeps_its_existing_contract() {
     )
     .await;
     assert!(
-        matches!(error, AcpError::AgentError { code:-32603, ref message } if message=="Internal error")
+        matches!(error, AcpError::AgentError { code:-32603, ref message, .. } if message=="Internal error")
     );
 }
 

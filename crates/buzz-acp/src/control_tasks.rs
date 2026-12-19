@@ -101,9 +101,7 @@ pub(crate) fn finish(
         .retain(|_, meta| meta.agent_index != index);
     ctx.session_controls
         .finish_compaction_job(&result.job, result.outcome);
-    if !result.job.dispatch.current() {
-        result.agent.state.invalidate_scope(&result.job.job.scope);
-    }
+    // A stale dispatch retires only the control's result; the session stays.
     if let Some(dispatch) = result.agent.state.control_dispatch.take() {
         dispatch.finish();
     }
@@ -114,10 +112,6 @@ pub(crate) fn finish(
     if pool.needs_retirement(&result.agent) {
         pool.return_for_retirement(result.agent);
     } else if result.transport_failed {
-        result
-            .agent
-            .state
-            .depart_all(crate::session_store::Departure::WorkerCrash);
         pool.clear_runtime_hold(index);
         spawn_respawn_task(
             result.agent,
@@ -126,6 +120,7 @@ pub(crate) fn finish(
             respawn_tx,
             tasks,
             observer,
+            crate::session_store::Departure::WorkerCrash,
         );
     } else {
         // Disk-only acquisition becomes authoritative only after its leased

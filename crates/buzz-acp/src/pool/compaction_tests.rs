@@ -394,7 +394,9 @@ async fn compact_never_calls_session_new_failure_matrix() {
         }
         let mut agent = fixture.agent(&env).await;
         if mode == "config" {
-            agent.desired_model = Some("changed".into());
+            // A different model is the scope's desired model, not a different
+            // configuration; a different working directory is.
+            ctx.cwd = "/changed".into();
         }
         if mode == "live_elsewhere" {
             fixture
@@ -801,4 +803,33 @@ async fn compact_observer_routes_resume_prompt_and_updates_to_admitted_scope() {
         }
     }
     result.agent.acp.shutdown().await;
+}
+
+#[tokio::test]
+async fn compact_skips_a_live_record_of_a_previous_process_of_the_slot() {
+    let fixture = Fixture::new();
+    let scope = scope();
+    let mut ctx = ctx();
+    ctx.session_controls =
+        crate::session_controls::SessionControlRuntime::new(Some(fixture.store.clone()));
+    // Slot 0's previous process left the record live: its stop was never
+    // confirmed. A new process of the slot does not hold the lease.
+    let (_, lease) = owned_state(&fixture, &scope, "old-1");
+    let mut agent = fixture.agent(&[("RESUME_CAP", "1")]).await;
+    let job = job(
+        &ctx,
+        &scope,
+        CompactionTarget::Disk {
+            lease,
+            session_id: "old-1".into(),
+        },
+    );
+    let existing = acquire_existing_session_for_compaction(&mut agent, &job, &ctx).await;
+    agent.acp.shutdown().await;
+    assert!(matches!(
+        existing,
+        Err(buzz_core::session_control::ControlFailure::ScopeUnavailable)
+    ));
+    assert!(!fixture.methods().contains(&"session/resume".into()));
+    assert_eq!(fixture.record(&scope).live.unwrap().lease, lease);
 }

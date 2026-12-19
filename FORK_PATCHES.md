@@ -1748,13 +1748,18 @@ New module: `false`.
 
 ## `desktop/src-tauri/src/commands/personas/update.rs`
 
-Task7: Allow definition edit while skipping unauthorized linked instance rename, key resolution, head and profile publication
+Task7: Allow definition edit while skipping unauthorized linked instance rename, key resolution, head and profile publication. Propagate a persona parallelism edit to linked instances that still track the definition value, so the value takes effect on the next restart. An updated instance's own copy of the definition value follows, so its portable export matches what it runs. The definition and the propagated instance values are persisted in one store write, so a failed save never leaves the definition ahead of its instances.
 
 New module: `false`.
 
-- Invocation: `desktop/src-tauri/src/commands/personas/update.rs` → `authorize_instance_authority`; exact call `crate::managed_agents::device_authority::authorize_instance_authority(
-                                record,`; behavior test `remote_definition_rename_does_not_publish_copied_instance`; verify `cargo test --manifest-path desktop/src-tauri/Cargo.toml --lib remote_definition_rename_does_not_publish_copied_instance`
+- Required symbol: `fn propagate_persona_parallelism(`
+- Required symbol: `record.definition_parallelism = Some(new_value);`
+- Required symbol: `save_personas_with_instances(app, &personas, records)`
+- Invocation: `desktop/src-tauri/src/commands/personas/update.rs` → `authorize_instance_authority`; exact call `authorize_instance_authority(
+                                    record,`; behavior test `remote_definition_rename_does_not_publish_copied_instance`; verify `cargo test --manifest-path desktop/src-tauri/Cargo.toml --lib remote_definition_rename_does_not_publish_copied_instance`
+- Invocation: `desktop/src-tauri/src/commands/personas/update.rs` → `propagate_persona_parallelism`; exact call `let updated = propagate_persona_parallelism(`; behavior test `persona_edit_rewrites_linked_instances_in_the_store`; verify `cargo test --manifest-path desktop/src-tauri/Cargo.toml --lib persona_edit_rewrites_linked_instances_in_the_store`
 - Verify: `just desktop-tauri-test desktop-tauri-check`
+- Verify: `cargo test --manifest-path desktop/src-tauri/Cargo.toml --lib parallelism_propagation_tests`
 
 ## `desktop/src-tauri/src/egress_guard_tests.rs`
 
@@ -2793,7 +2798,7 @@ New module: `false`.
 
 ## `crates/buzz-acp/src/acp.rs`
 
-Integrate existing reynholm/buzz main 33f54de2 without retiring fork patches Route standard usage_update occupancy to the status binding of its own session ID; the harness owns BUZZ_SESSION_STATUS_DIR in adapter spawns. Negotiate structured terminal provider failures and propagate them through the existing queue retry and authentication paths. Kimi recovery: preserve original logical work and delivery identity across bounded retries, permission and checked child retirement. Linux worker memory containment: opt-in cgroup v2 scope per ACP worker, terminal OOM/isolation failures without automatic replay, and checked retirement that retains ownership until cleanup is verified. Drain the Codex prompt and retain the missing-host failure for worker replacement. Keep missing-host warnings local to the prompt and release unsent steers without dropping an accepted acknowledgment.
+Integrate existing reynholm/buzz main 33f54de2 without retiring fork patches Route standard usage_update occupancy to the status binding of its own session ID; the harness owns BUZZ_SESSION_STATUS_DIR in adapter spawns. Negotiate structured terminal provider failures and propagate them through the existing queue retry and authentication paths, carrying whether the adapter classified the failure as provider-side. Kimi recovery: preserve original logical work and delivery identity across bounded retries, permission and checked child retirement. Linux worker memory containment: opt-in cgroup v2 scope per ACP worker, terminal OOM/isolation failures without automatic replay, and checked retirement that retains ownership until cleanup is verified. Drain the Codex prompt and retain the missing-host failure for worker replacement. Keep missing-host warnings local to the prompt and release unsent steers without dropping an accepted acknowledgment. Report whether shutdown reaped the adapter process, so its sessions depart only after a confirmed stop.
 
 New module: `false`.
 
@@ -2812,6 +2817,9 @@ New module: `false`.
 - Required symbol: `cmd.env_remove("BUZZ_ACP_RESOURCE_LIMITS");`
 - Required symbol: `None => return Err(self.worker_exit_error()),`
 - Required symbol: `fn prioritize_resource_failure(&self, error: AcpError) -> AcpError`
+- Required symbol: `pub async fn shutdown(&mut self) -> bool {`
+- Required symbol: `provider_side: bool,`
+- Required symbol: `pub(crate) fn try_reaped(&mut self) -> bool {`
 - Invocation: `crates/buzz-acp/src/acp.rs` → `record_usage_update`; exact call `crate::session_status::record_usage_update(&self.session_status, msg);`; behavior test `claude_usage_updates_route_by_their_own_session_id`; verify `cargo test -p buzz-acp -- --test-threads=1`
 - Invocation: `crates/buzz-acp/src/acp.rs` → `apply_status_dir_env`; exact call `crate::session_status::apply_status_dir_env(&mut cmd, extra_env);`; behavior test `status_dir_env_is_owned_by_the_harness`; verify `cargo test -p buzz-acp -- --test-threads=1`
 - Invocation: `crates/buzz-acp/src/acp.rs` → `update`; exact call `self.compactions.update(session, update)`; behavior test `compaction_standard_dispatch_terminal_only_duplicate_and_next_request`; verify `cargo test --locked -p buzz-acp --lib compaction_standard_dispatch_terminal_only_duplicate_and_next_request -- --test-threads=1`
@@ -2897,7 +2905,7 @@ New module: `false`.
 
 ## `crates/buzz-acp/src/lib.rs`
 
-Integrate existing reynholm/buzz main 33f54de2 without retiring fork patches Preserve the heartbeat collection call with a textual drift guard; full live-service-loop behavioral mutation coverage is not claimed. Refresh idle clocks when a non-heartbeat prompt result is handled (port of block/buzz#7173). Enable session status once per harness and retire status on owner rotate and channel removal; forward the status directory to the managed MCP server. Schedule one asynchronous shared process poll, fence its application, and continue capacity dispatch across unavailable scopes. Main-loop select wiring is textually guarded; full relay-loop mutation coverage is not claimed. Kimi recovery: preserve original logical work and delivery identity across bounded retries, permission and checked child retirement. Linux worker memory containment: opt-in cgroup v2 scope per ACP worker, terminal OOM/isolation failures without automatic replay, and checked retirement that retains ownership until cleanup is verified. Report the Codex helper failure in the original conversation without retrying the request and drive bounded worker replacement. Report the failed request and preserve the bounded retry of event-free Codex background collection. Reserve a merge slot only after successfully signaling steer fallback cancellation.
+Integrate existing reynholm/buzz main 33f54de2 without retiring fork patches Preserve the heartbeat collection call with a textual drift guard; full live-service-loop behavioral mutation coverage is not claimed. Refresh idle clocks when a non-heartbeat prompt result is handled (port of block/buzz#7173). Enable session status once per harness and retire status on owner rotate and channel removal; forward the status directory to the managed MCP server. Schedule one asynchronous shared process poll, fence its application, and continue capacity dispatch across unavailable scopes. Main-loop select wiring is textually guarded; full relay-loop mutation coverage is not claimed. Kimi recovery: preserve original logical work and delivery identity across bounded retries, permission and checked child retirement. Linux worker memory containment: opt-in cgroup v2 scope per ACP worker, terminal OOM/isolation failures without automatic replay, and checked retirement that retains ownership until cleanup is verified. Report the Codex helper failure in the original conversation without retrying the request and drive bounded worker replacement. Report the failed request and preserve the bounded retry of event-free Codex background collection. Reserve a merge slot only after successfully signaling steer fallback cancellation. A respawned worker's sessions are released from memory at once and depart only after its process was confirmed reaped, also when the circuit is open; an unconfirmed stop hands the worker back to be retained with its leases, and its slot is not refilled until a later check sees its process reaped. Checked recovery departs them only on a clean termination. Idle sleep departs a worker's sessions only after its process was reaped. A stale or cancelled turn retires its output but keeps the session, and Stop of background collection revokes only the collection. Reasonless runtime holds are reaped after 60 s on every maintenance tick, even when the process snapshot fails. Dispatch leaves a batch queued while the worker holding its scope's record is being stopped. A crashed worker kept after an unconfirmed stop is checked on each maintenance tick without blocking: once its process is reaped its sessions depart and the slot returns to the ordinary refill.
 
 New module: `false`.
 
@@ -2910,8 +2918,10 @@ New module: `false`.
 - Required symbol: `mod permission_view_tests;`
 - Required symbol: `work.human_required("worker_resource_limit");`
 - Required symbol: `fn restore_steer_after_ack(`
+- Required symbol: `old_agent.state.release_all();`
+- Required symbol: `RespawnGuard::new(index, tx).retain(retained, departure);`
 - Invocation: `crates/buzz-acp/src/lib.rs` → `result_refreshes_idle_clock`; exact call `if result_refreshes_idle_clock(&result.source) {`; behavior test `error_outcome_emission_tests::channel_result_refreshes_idle_clock_wiring`; verify `cargo test -p buzz-acp --lib error_outcome_emission_tests::channel_result_refreshes_idle_clock_wiring -- --exact`
-- Invocation: `crates/buzz-acp/src/lib.rs` → `depart_idle_sessions`; exact call `pool.depart_idle_sessions(session_store::Departure::IdleSleep);`; behavior test `pool_sleep_marks_every_idle_session`; verify `cargo test -p buzz-acp -- --test-threads=1`
+- Invocation: `crates/buzz-acp/src/lib.rs` → `shut_down_idle_workers`; exact call `pool.shut_down_idle_workers(session_store::Departure::IdleSleep).await;`; behavior test `pool_sleep_marks_every_idle_session`; verify `cargo test -p buzz-acp -- --test-threads=1`
 - Invocation: `crates/buzz-acp/src/lib.rs` → `restart`; exact call `match ctx.session_controls.restart(job) {`; behavior test `restart_during_delayed_acquisition_fences_old_dispatch`; verify `cargo test -p buzz-acp -- --test-threads=1`
 - Invocation: `crates/buzz-acp/src/lib.rs` → `discard_durable_channel`; exact call `pool.discard_durable_channel(ch);`; behavior test `channel_removal_then_readd_starts_new_session`; verify `cargo test -p buzz-acp -- --test-threads=1`
 - Invocation: `crates/buzz-acp/src/lib.rs` → `open_session_store`; exact call `let session_store = pool::open_session_store(`; behavior test `resume_advertised_uses_session_resume_not_new`; verify `cargo test -p buzz-acp -- --test-threads=1`
@@ -2950,6 +2960,23 @@ New module: `false`.
 - Invocation: `crates/buzz-acp/src/lib.rs` → `requires_checked_retirement`; exact call `if result.agent.acp.requires_checked_retirement() && result.outcome.requires_retirement() {`; behavior test `resource_limit_dead_letters_without_replaying_or_reusing_worker`; verify `cargo test --locked -p buzz-acp --lib resource_limit_dead_letters -- --test-threads=1`
 - Invocation: `crates/buzz-acp/src/lib.rs` → `recover_checked`; exact call `worker_retirement::recover_checked(`; behavior test `resource_review_retains_unverified_scope_owner`; verify `cargo test --locked -p buzz-acp --lib resource_review_ -- --include-ignored --test-threads=1`
 - Invocation: `crates/buzz-acp/src/lib.rs` → `restore_steer_after_ack`; exact call `                    restore_steer_after_ack(`; behavior test `native_steer_fallback_includes_correction_in_first_merged_dm_batch`; verify `cargo test --locked -p buzz-acp --lib native_steer_fallback_includes_correction_in_first_merged_dm_batch -- --test-threads=1`
+- Invocation: `crates/buzz-acp/src/lib.rs` → `shut_down_and_depart`; exact call `if let Some(retained) = old_agent.shut_down_and_depart(departure).await {
+            guard.retain(retained, departure);`; behavior test `respawn_departs_only_after_the_old_process_stopped`; verify `cargo test --locked -p buzz-acp --lib respawn_departs_only_after_the_old_process_stopped -- --test-threads=1`
+- Invocation: `crates/buzz-acp/src/lib.rs` → `retain`; exact call `RespawnGuard::new(index, tx).retain(retained, departure);`; behavior test `unconfirmed_stop_with_an_open_circuit_keeps_the_session_and_the_slot`; verify `cargo test --locked -p buzz-acp --lib unconfirmed_stop_with_an_open_circuit_keeps_the_session_and_the_slot -- --test-threads=1`
+- Invocation: `crates/buzz-acp/src/lib.rs` → `recover_checked`; exact call `worker_retirement::recover_checked(
+            old_agent,
+            config,
+            delay,
+            respawn_tx,
+            respawn_tasks,
+            observer,
+            departure,
+        );`; behavior test `unverified_checked_retirement_keeps_the_session_pinned`; verify `cargo test --locked -p buzz-acp --lib unverified_checked_retirement_keeps_the_session_pinned -- --test-threads=1`
+- Invocation: `crates/buzz-acp/src/lib.rs` → `reap_stale_holds`; exact call `pool.reap_stale_holds(tokio::time::Instant::now());`; behavior test `stale_reasonless_hold_is_released_and_worker_claimable_again`; verify `cargo test --locked -p buzz-acp --lib stale_reasonless_hold_is_released_and_worker_claimable_again -- --test-threads=1`
+- Invocation: `crates/buzz-acp/src/lib.rs` → `revoke_background_collection`; exact call `pool.revoke_background_collection(scope);`; behavior test `stop_of_idle_background_collection_keeps_the_provider_session`; verify `cargo test --locked -p buzz-acp --lib stop_of_idle_background_collection_keeps_the_provider_session -- --test-threads=1`
+- Invocation: `crates/buzz-acp/src/lib.rs` → `AwaitDeparture`; exact call `pool::HoldDecision::AwaitDeparture { waited } => {`; behavior test `batch_waits_for_the_departing_holder_then_resumes_its_session`; verify `cargo test --locked -p buzz-acp --lib batch_waits_for_the_departing_holder_then_resumes_its_session -- --test-threads=1`
+- Invocation: `crates/buzz-acp/src/lib.rs` → `note_unreaped`; exact call `worker_retirement::note_unreaped(&mut awaiting_reap, &rr);`; behavior test `retained_crashed_worker_departs_and_frees_its_slot_once_reaped`; verify `cargo test --locked -p buzz-acp --lib retained_crashed_worker_departs_and_frees_its_slot_once_reaped -- --test-threads=1`
+- Invocation: `crates/buzz-acp/src/lib.rs` → `reap_unreaped`; exact call `worker_retirement::reap_unreaped(`; behavior test `retained_crashed_worker_departs_and_frees_its_slot_once_reaped`; verify `cargo test --locked -p buzz-acp --lib retained_crashed_worker_departs_and_frees_its_slot_once_reaped -- --test-threads=1`
 - Verify: `just ci`
 - Verify: `BUZZ_TEST_BIN_DIR="$PWD/target/debug" env -u BUZZ_ACP_ALLOWED_RESPOND_TO -u BUZZ_ACP_LAZY_POOL -u BUZZ_ACP_IDLE_POOL_SLEEP -u BUZZ_ACP_SESSION_POLICY cargo test --locked -p buzz-acp -- --test-threads=4`
 - Verify: `cargo test --locked -p buzz-acp --lib resource_limit_dead_letters -- --test-threads=1`
@@ -2957,10 +2984,17 @@ New module: `false`.
 - Verify: `cargo test --locked -p buzz-acp --lib codex_host_loss_does_not_replay_and_replaces_only_after_collection -- --test-threads=1`
 - Verify: `cargo test --locked -p buzz-acp --lib codex_host_recovery_tests -- --test-threads=1`
 - Verify: `cargo test --locked -p buzz-acp --lib native_steer_fallback_includes_correction_in_first_merged_dm_batch -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib respawn_departs_only_after_the_old_process_stopped -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib clean_checked_retirement_departs_the_sessions -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib unverified_checked_retirement_keeps_the_session_pinned -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib stale_reasonless_hold_is_released_and_worker_claimable_again -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib stop_of_idle_background_collection_keeps_the_provider_session -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib unconfirmed_respawn_stop_keeps_the_session_and_the_slot -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib unconfirmed_stop_with_an_open_circuit_keeps_the_session_and_the_slot -- --test-threads=1`
 
 ## `crates/buzz-acp/src/pool.rs`
 
-Integrate existing reynholm/buzz main 33f54de2 without retiring fork patches Expose already-known DM metadata for display-only restart activity routing. Kimi recovery: preserve original logical work and delivery identity across bounded retries, permission and checked child retirement. Preserve terminal resource failures through idle-timeout cancellation on ordinary and bootstrap prompts. Exclude failed Codex workers from new requests while allowing their original background collection. Retain the original background session across interruption and capture child PIDs before publishing metrics on a missing-host warning.
+Integrate existing reynholm/buzz main 33f54de2 without retiring fork patches Expose already-known DM metadata for display-only restart activity routing. Kimi recovery: preserve original logical work and delivery identity across bounded retries, permission and checked child retirement. Preserve terminal resource failures through idle-timeout cancellation on ordinary and bootstrap prompts. Exclude failed Codex workers from new requests while allowing their original background collection. Retain the original background session across interruption and capture child PIDs before publishing metrics on a missing-host warning. Keep a provider session live across automatic transitions (stop, steer, stale dispatch, recoverable errors, model switch, token and turn limits): release in-memory state while keeping the durable record, and discard only with an explicit cause. An exited adapter (closed stdout) is not a confirmed stop: its sessions are released from memory with their leases kept and depart only once its process was reaped. Releasing every session before a stop marks the records departing; a batch of such a scope is held, for any scope variant and at most HOLD_DEPARTING_HOLDER_TIMEOUT, until the record departs, then resumes it. Registering a worker's leased records as departing is shared by release_all and a deliberate retirement of the worker.
 
 New module: `false`.
 
@@ -2971,13 +3005,20 @@ New module: `false`.
 - Required symbol: `| AcpError::ResourceLimit { .. }`
 - Required symbol: `if e.is_resource_failure() {`
 - Required symbol: `pub(crate) fn claim_worker(`
-- Invocation: `crates/buzz-acp/src/pool.rs` → `discard_durable`; exact call `self.discard_durable(scope);`; behavior test `invalidate_scope_writes_tombstone`; verify `cargo test -p buzz-acp -- --test-threads=1`
-- Invocation: `crates/buzz-acp/src/pool.rs` → `depart_durable_all`; exact call `self.depart_durable_all(crate::session_store::Departure::WorkerCrash);`; behavior test `invalidate_all_marks_worker_crash_without_tombstone`; verify `cargo test -p buzz-acp -- --test-threads=1`
+- Required symbol: `pub(crate) fn release_scope(`
+- Required symbol: `pub(crate) fn release_all(`
+- Required symbol: `Some(model_id) if live.model_overridden => Some(DesiredModel {`
+- Required symbol: `|| agent.state.deliveries.get(scope).is_some_and(|delivery| delivery.initial_message_pending));`
+- Required symbol: `AwaitDeparture { waited: Duration },`
+- Required symbol: `pub(crate) const HOLD_DEPARTING_HOLDER_TIMEOUT: Duration`
+- Invocation: `crates/buzz-acp/src/pool.rs` → `discard_durable`; exact call `self.discard_durable(scope, cause);`; behavior test `invalidate_scope_writes_tombstone`; verify `cargo test -p buzz-acp -- --test-threads=1`
+- Invocation: `crates/buzz-acp/src/pool.rs` → `release_all`; exact call `tracing::error!(target: "pool::prompt", "agent {} exited during prompt", agent.index);
+            agent.state.release_all();`; behavior test `closed_stdout_keeps_the_session_leased_while_the_process_runs`; verify `cargo test --locked -p buzz-acp --lib closed_stdout_keeps_the_session_leased_while_the_process_runs -- --test-threads=1`
 - Invocation: `crates/buzz-acp/src/pool.rs` → `persist_delivery`; exact call `self.persist_delivery(`; behavior test `delivery_success_persists_ids`; verify `cargo test -p buzz-acp -- --test-threads=1`
 - Invocation: `crates/buzz-acp/src/pool.rs` → `acquire_session`; exact call `match session_continuity::acquire_session(`; behavior test `resume_advertised_uses_session_resume_not_new`; verify `cargo test -p buzz-acp -- --test-threads=1`
-- Invocation: `crates/buzz-acp/src/pool.rs` → `persist_turns`; exact call `agent.state.persist_turns(scope);`; behavior test `max_turns_survives_resume`; verify `cargo test -p buzz-acp -- --test-threads=1`
+- Invocation: `crates/buzz-acp/src/pool/session_continuity.rs` → `persist_turns`; exact call `self.persist_turns(scope);`; behavior test `max_turns_survives_resume`; verify `cargo test -p buzz-acp -- --test-threads=1`
 - Invocation: `crates/buzz-acp/src/pool.rs` → `insert_session_marker`; exact call `session_continuity::insert_session_marker(`; behavior test `marker_present_once_after_start`; verify `cargo test -p buzz-acp -- --test-threads=1`
-- Invocation: `crates/buzz-acp/src/pool.rs` → `invalidate_after_error`; exact call `agent.state.invalidate_after_error(&source, &e);`; behavior test `idle_worker_transport_death_keeps_session_resumable`; verify `cargo test -p buzz-acp -- --test-threads=1`
+- Invocation: `crates/buzz-acp/src/pool.rs` → `settle_failed_turn`; exact call `agent.state.settle_failed_turn(&source, &outcome);`; behavior test `idle_worker_transport_death_keeps_session_resumable`; verify `cargo test -p buzz-acp -- --test-threads=1`
 - Invocation: `crates/buzz-acp/src/pool.rs` → `publish_session_start`; exact call `agent.publish_session_start(`; behavior test `new_session_status_precedes_the_prompt_and_spans_ordinary_turns`; verify `cargo test -p buzz-acp -- --test-threads=1`
 - Invocation: `crates/buzz-acp/src/pool.rs` → `rebind_session_status`; exact call `agent.rebind_session_status(status_runtime, scope, &sid);`; behavior test `new_session_status_precedes_the_prompt_and_spans_ordinary_turns`; verify `cargo test -p buzz-acp -- --test-threads=1`
 - Invocation: `crates/buzz-acp/src/pool.rs` → `history_coverage`; exact call `binding.set_history(session_visibility::history_coverage(`; behavior test `pinned_assignment_outside_the_window_counts_supplied_events_once`; verify `cargo test -p buzz-acp -- --test-threads=1`
@@ -3006,11 +3047,25 @@ New module: `false`.
 - Invocation: `crates/buzz-acp/src/pool.rs` → `confirmed_report`; exact call `crate::managed_work::confirmed_report(&ctx.rest_client, work).await`; behavior test `kimi_confirmed_report_prevents_any_new_provider_rpc`; verify `BUZZ_TEST_BIN_DIR="$PWD/target/debug" env -u BUZZ_ACP_ALLOWED_RESPOND_TO -u BUZZ_ACP_LAZY_POOL -u BUZZ_ACP_IDLE_POOL_SLEEP -u BUZZ_ACP_SESSION_POLICY cargo test --locked -p buzz-acp -- --test-threads=4`
 - Invocation: `crates/buzz-acp/src/pool.rs` → `collection_prompt_batch`; exact call `.and_then(background_work::collection_prompt_batch);`; behavior test `kimi_collection_dm_listener_interrupt_delivers_correction`; verify `BUZZ_TEST_BIN_DIR="$PWD/target/debug" env -u BUZZ_ACP_ALLOWED_RESPOND_TO -u BUZZ_ACP_LAZY_POOL -u BUZZ_ACP_IDLE_POOL_SLEEP -u BUZZ_ACP_SESSION_POLICY cargo test --locked -p buzz-acp -- --test-threads=1`
 - Invocation: `crates/buzz-acp/src/lib.rs` → `claim_worker`; exact call `match pool.claim_worker(Some(&scope), collection_worker)`; behavior test `codex_host_loss_does_not_replay_and_replaces_only_after_collection`; verify `cargo test --locked -p buzz-acp --lib codex_host_loss_does_not_replay_and_replaces_only_after_collection -- --test-threads=1`
+- Invocation: `crates/buzz-acp/src/pool.rs` → `invalidate`; exact call `(ControlSignal::Rotate, _) => state.invalidate(source, DiscardCause::UserRestart),`; behavior test `confirmed_rotate_still_discards_as_user_restart`; verify `cargo test --locked -p buzz-acp --lib confirmed_rotate_still_discards_as_user_restart -- --test-threads=1`
+- Invocation: `crates/buzz-acp/src/pool.rs` → `invalidate_scope`; exact call `if self.invalidate_scope(&scope, DiscardCause::ChannelRemoved) {`; behavior test `channel_removal_invalidation_records_channel_removed`; verify `cargo test --locked -p buzz-acp --lib channel_removal_invalidation_records_channel_removed -- --test-threads=1`
+- Invocation: `crates/buzz-acp/src/pool.rs` → `release_scope`; exact call `agent.state.release_scope(&scope);`; behavior test `ownership_change_releases_memory_but_keeps_the_live_record`; verify `cargo test --locked -p buzz-acp --lib ownership_change_releases_memory_but_keeps_the_live_record -- --test-threads=1`
+- Invocation: `crates/buzz-acp/src/pool.rs` → `departure_started`; exact call `store.departure_started(scope, *lease);`; behavior test `batch_waits_for_the_departing_holder_then_resumes_its_session`; verify `cargo test --locked -p buzz-acp --lib batch_waits_for_the_departing_holder_then_resumes_its_session -- --test-threads=1`
+- Invocation: `crates/buzz-acp/src/pool.rs` → `departing_holder_wait`; exact call `if let Some(waited) = self.departing_holder_wait(scope, now) {`; behavior test `batch_waits_for_the_departing_holder_then_resumes_its_session`; verify `cargo test --locked -p buzz-acp --lib batch_waits_for_the_departing_holder_then_resumes_its_session -- --test-threads=1`
+- Invocation: `crates/buzz-acp/src/pool.rs` → `note_departing`; exact call `self.note_departing(&HashSet::new());`; behavior test `batch_waits_for_the_departing_holder_then_resumes_its_session`; verify `cargo test --locked -p buzz-acp --lib batch_waits_for_the_departing_holder_then_resumes_its_session -- --test-threads=1`
 - Verify: `just ci`
 - Verify: `BUZZ_TEST_BIN_DIR="$PWD/target/debug" env -u BUZZ_ACP_ALLOWED_RESPOND_TO -u BUZZ_ACP_LAZY_POOL -u BUZZ_ACP_IDLE_POOL_SLEEP -u BUZZ_ACP_SESSION_POLICY cargo test --locked -p buzz-acp -- --test-threads=4`
 - Verify: `cargo test --locked -p buzz-acp --lib resource_failure_during -- --test-threads=1`
 - Verify: `cargo test --locked -p buzz-acp --lib codex_host_loss_does_not_replay_and_replaces_only_after_collection -- --test-threads=1`
 - Verify: `cargo test --locked -p buzz-acp --lib codex_host_recovery_tests -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib confirmed_rotate_still_discards_as_user_restart -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib channel_removal_invalidation_records_channel_removed -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib stop_steer_and_interrupt_continue_the_same_provider_session -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib ownership_change_releases_memory_but_keeps_the_live_record -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib resume_applies_the_recorded_pick_over_the_worker_model -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib resumed_session_with_pending_setup_gets_it_first -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib batch_waits_for_the_departing_holder_then_resumes_its_session -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib batch_runs_unpersisted_when_the_holder_outlasts_the_wait -- --test-threads=1`
 
 ## `crates/buzz-acp/src/queue.rs`
 
@@ -5838,7 +5893,7 @@ New module: `false`.
 
 ## `crates/buzz-acp/src/pool/background_work.rs`
 
-Retain collection authority in the original worker/session, poll child exit independently of pool sleep, and compose stable-key final-report instructions. Release uncertainty-only holds without inventing collection; retain observed exit evidence across Unknown. Preserve completed-task evidence across service-only snapshots and remove only proven service instances. Kimi recovery: preserve original logical work and delivery identity across bounded retries, permission and checked child retirement. Keep failed Codex workers resident until background work and collection complete.
+Retain collection authority in the original worker/session, poll child exit independently of pool sleep, and compose stable-key final-report instructions. Release uncertainty-only holds without inventing collection; retain observed exit evidence across Unknown. Preserve completed-task evidence across service-only snapshots and remove only proven service instances. Kimi recovery: preserve original logical work and delivery identity across bounded retries, permission and checked child retirement. Keep failed Codex workers resident until background work and collection complete. Reap a runtime hold without processes, collection or continuation once it is older than HOLD_STALE_AFTER (60 s), so unknown process state cannot wedge a worker. Stop revokes only the background collection and keeps the provider session; a hold for a scope its worker no longer owns is dropped.
 
 New module: `true`.
 
@@ -5848,6 +5903,10 @@ New module: `true`.
 - Required symbol: `agent.acp.observed_background_instances.is_empty()`
 - Required symbol: `pub(super) fn collection_prompt_batch(`
 - Required symbol: `pub(crate) fn take_failed_codex_worker(`
+- Required symbol: `pub(super) const HOLD_STALE_AFTER: Duration = Duration::from_secs(60);`
+- Required symbol: `pub(crate) fn reap_stale_holds(`
+- Required symbol: `now.saturating_duration_since(*installed) > HOLD_STALE_AFTER`
+- Required symbol: `pub(crate) fn revoke_background_collection(`
 - Invocation: `crates/buzz-acp/src/pool.rs` → `followup_prompt`; exact call `background_work::followup_prompt(batch.channel_id, continuation, &ctx.cwd)`; behavior test `background_managed_delivery_key_stays_on_collection_across_error_and_new_message`; verify `env -u BUZZ_ACP_SESSION_POLICY -u BUZZ_ACP_ALLOWED_RESPOND_TO -u BUZZ_ACP_LAZY_POOL -u BUZZ_ACP_IDLE_POOL_SLEEP cargo test -p buzz-acp background_managed_delivery_key_stays_on_collection_across_error_and_new_message -- --test-threads=1`
 - Invocation: `crates/buzz-acp/src/pool/background_work.rs` → `contains`; exact call `!self.retire_on_return.contains(&index)`; behavior test `retirement_targets_include_checked_out_copies_and_block_idle_claims`; verify `cargo test -p buzz-acp --lib retirement_targets_include_checked_out_copies_and_block_idle_claims -- --test-threads=1`
 - Invocation: `crates/buzz-acp/src/pool.rs` → `refresh_runtime_hold`; exact call `self.refresh_runtime_hold(&mut agent);`; behavior test `background_unknown_then_empty_releases_hold_without_inventing_collection`; verify `cargo test -p buzz-acp --lib background_unknown_then_empty_releases_hold_without_inventing_collection -- --test-threads=1`
@@ -5859,17 +5918,24 @@ New module: `true`.
 - Verify: `cargo test -p buzz-acp --lib background_observed_then_unknown_then_empty_collects_exactly_once -- --test-threads=1`
 - Verify: `BUZZ_TEST_BIN_DIR="$PWD/target/debug" env -u BUZZ_ACP_ALLOWED_RESPOND_TO -u BUZZ_ACP_LAZY_POOL -u BUZZ_ACP_IDLE_POOL_SLEEP -u BUZZ_ACP_SESSION_POLICY cargo test --locked -p buzz-acp -- --test-threads=4`
 - Verify: `cargo test --locked -p buzz-acp --lib codex_host_loss_does_not_replay_and_replaces_only_after_collection -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib stale_reasonless_hold_is_released_and_worker_claimable_again -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib reaper_keeps_holds_with_live_processes_collection_or_continuation -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib stop_of_idle_background_collection_keeps_the_provider_session -- --test-threads=1`
 
 ## `crates/buzz-acp/src/pool/background_work_tests.rs`
 
-Production-dispatch local-process regressions for route/session retention, collection progress under repeated preemption, cancellation, rotation and lost-task cleanup. Kimi recovery: preserve original logical work and delivery identity across bounded retries, permission and checked child retirement.
+Production-dispatch local-process regressions for route/session retention, collection progress under repeated preemption, cancellation, rotation and lost-task cleanup. Kimi recovery: preserve original logical work and delivery identity across bounded retries, permission and checked child retirement. Prove that a stale reasonless hold is reaped and its worker becomes claimable again, while holds with real work stay.
 
 New module: `true`.
 
 - Required symbol: `background_collection_completes_under_repeated_ordinary_preemption`
 - Required symbol: `background_explicit_cancel_after_ordinary_control_never_resumes_collection`
+- Required symbol: `async fn stale_reasonless_hold_is_released_and_worker_claimable_again(`
+- Required symbol: `async fn reaper_keeps_holds_with_live_processes_collection_or_continuation(`
 - Verify: `env -u BUZZ_ACP_SESSION_POLICY -u BUZZ_ACP_ALLOWED_RESPOND_TO -u BUZZ_ACP_LAZY_POOL -u BUZZ_ACP_IDLE_POOL_SLEEP cargo test -p buzz-acp background_work_tests -- --test-threads=1`
 - Verify: `BUZZ_TEST_BIN_DIR="$PWD/target/debug" env -u BUZZ_ACP_ALLOWED_RESPOND_TO -u BUZZ_ACP_LAZY_POOL -u BUZZ_ACP_IDLE_POOL_SLEEP -u BUZZ_ACP_SESSION_POLICY cargo test --locked -p buzz-acp -- --test-threads=4`
+- Verify: `cargo test --locked -p buzz-acp --lib stale_reasonless_hold_is_released_and_worker_claimable_again -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib reaper_keeps_holds_with_live_processes_collection_or_continuation -- --test-threads=1`
 
 ## `crates/buzz-acp/src/pool/delivery_runtime_tests.rs`
 
@@ -6426,7 +6492,7 @@ New module: `false`.
 
 ## `crates/buzz-acp/src/session_store.rs`
 
-Community-and-agent isolated, lease-fenced session records with bounded locks, identity validation and channel-wide failure fencing. Preserve restart intent and bounded receipts through claims, commits and tombstones; revision-fence tombstones, enforce byte ceilings, and recover only accepted control metadata from provider quarantine. Lease-fenced automatic attempt cleanup preserves accepted restart policy; explicit scope/channel revocation clears it. Distinguish Alive/Dead/Unknown owner evidence while retaining conservative resume admission.
+Community-and-agent isolated, lease-fenced session records with bounded locks, identity validation and channel-wide failure fencing. Preserve restart intent and bounded receipts through claims, commits and tombstones; revision-fence tombstones, enforce byte ceilings, and recover only accepted control metadata from provider quarantine. Lease-fenced automatic attempt cleanup preserves accepted restart policy; explicit scope/channel revocation clears it. Distinguish Alive/Dead/Unknown owner evidence while retaining conservative resume admission. Record why a session was discarded (DiscardCause) beside the tombstone without changing the wire reason, and read unknown causes leniently. Keep a live model pick (model_overridden) and a pending initial message (initial_message_pending) in the record, both serde-defaulted, so a resumed session keeps the pick and receives its setup first. Track in process which records a released worker is departing, valid only while the record stays live under that lease and within a bound.
 
 New module: `true`.
 
@@ -6442,17 +6508,32 @@ New module: `true`.
 - Required symbol: `record.pending_restart = owned.pending_restart;`
 - Required symbol: `enum InstanceLiveness`
 - Required symbol: `fn instance_liveness(`
+- Required symbol: `pub enum DiscardCause`
+- Required symbol: `pub discarded_by: Option<DiscardCause>`
+- Required symbol: `fn lenient_discard_cause<`
+- Required symbol: `pub model_overridden: bool,`
+- Required symbol: `pub initial_message_pending: bool,`
+- Required symbol: `pub(crate) fn departure_started(`
+- Required symbol: `pub(crate) fn departure_pending(`
+- Required symbol: `fn live_under(`
 - Invocation: `crates/buzz-acp/src/session_store.rs` → `read_record_file`; exact call `read_record_file(&with_suffix(path, "stale"), namespace)?`; behavior test `quarantine_retains_control_metadata_without_recovering_provider_state`; verify `cargo test -p buzz-acp quarantine_retains_control_metadata_without_recovering_provider_state -- --test-threads=1`
 - Invocation: `crates/buzz-acp/src/session_store.rs` → `valid_controls`; exact call `controls::valid_controls(&record)`; behavior test `malformed_or_oversized_receipt_records_are_rejected`; verify `cargo test -p buzz-acp malformed_or_oversized_receipt_records_are_rejected -- --test-threads=1`
 - Invocation: `crates/buzz-acp/src/session_store.rs` → `valid_controls`; exact call `controls::valid_controls(record)`; behavior test `malformed_or_oversized_receipt_records_are_rejected`; verify `cargo test -p buzz-acp malformed_or_oversized_receipt_records_are_rejected -- --test-threads=1`
-- Invocation: `crates/buzz-acp/src/session_store.rs` → `tombstone`; exact call `self.tombstone(Some(&owned))`; behavior test `failed_attempt_discard_preserves_restart_until_matching_completion`; verify `cargo test -p buzz-acp failed_attempt_discard_preserves_restart_until_matching_completion -- --test-threads=1`
+- Invocation: `crates/buzz-acp/src/session_store.rs` → `tombstone`; exact call `self.tombstone(Some(&owned), Some(cause))`; behavior test `failed_attempt_discard_preserves_restart_until_matching_completion`; verify `cargo test -p buzz-acp failed_attempt_discard_preserves_restart_until_matching_completion -- --test-threads=1`
 - Invocation: `crates/buzz-acp/src/session_store.rs` → `instance_liveness`; exact call `self.instance_liveness(instance) != InstanceLiveness::Dead`; behavior test `instance_publication_cannot_be_reaped_before_locking`; verify `cargo test -p buzz-acp --lib instance_publication_cannot_be_reaped_before_locking -- --test-threads=1`
+- Invocation: `crates/buzz-acp/src/session_store.rs` → `tombstone`; exact call `Ok(self.tombstone(current, Some(DiscardCause::ChannelRemoved)))`; behavior test `discard_channel_records_channel_removed_cause`; verify `cargo test --locked -p buzz-acp --lib discard_channel_records_channel_removed_cause -- --test-threads=1`
+- Invocation: `crates/buzz-acp/src/session_store.rs` → `live_under`; exact call `held == lease || self.live_under(scope, held)`; behavior test `stale_lease_release_keeps_the_pending_stop_of_the_holder`; verify `cargo test --locked -p buzz-acp --lib stale_lease_release_keeps_the_pending_stop_of_the_holder -- --test-threads=1`
 - Verify: `cargo test -p buzz-acp -- --test-threads=1`
 - Verify: `cargo test -p buzz-acp --lib instance_publication_cannot_be_reaped_before_locking -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib discard_channel_records_channel_removed_cause -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib unknown_discard_cause_keeps_record_readable -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib resume_applies_the_recorded_pick_over_the_worker_model -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib resumed_session_with_pending_setup_gets_it_first -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib record_without_pending_flag_reads_as_briefed -- --test-threads=1`
 
 ## `crates/buzz-acp/src/session_store_tests.rs`
 
-Durable record ownership, concurrency, corruption and write-failure regressions. Capture revision in the existing tombstone expectation assertion.
+Durable record ownership, concurrency, corruption and write-failure regressions. Capture revision in the existing tombstone expectation assertion. Cover recorded discard causes and lenient reads of unknown causes.
 
 New module: `true`.
 
@@ -6463,11 +6544,13 @@ New module: `true`.
 - Required symbol: `copied_foreign_namespace_record_is_not_resumable`
 - Required symbol: `legacy_unscoped_records_are_not_adopted`
 - Required symbol: `channel_enumeration_failure_poisons_unknown_scopes_until_restart`
+- Required symbol: `fn discard_channel_records_channel_removed_cause(`
+- Required symbol: `fn unknown_discard_cause_keeps_record_readable(`
 - Verify: `cargo test -p buzz-acp -- --test-threads=1`
 
 ## `crates/buzz-acp/src/pool/session_continuity.rs`
 
-Resume or create provider sessions through bounded claim/RPC/commit rounds and preserve delivery state. Retire status generations on the existing discard and depart paths. Keep acquisition fallback exhaustive for the store control error vocabulary. Kimi recovery: preserve original logical work and delivery identity across bounded retries, permission and checked child retirement. Invalidate sessions on terminal resource failures.
+Resume or create provider sessions through bounded claim/RPC/commit rounds and preserve delivery state. Retire status generations on the existing discard and depart paths. Keep acquisition fallback exhaustive for the store control error vocabulary. Kimi recovery: preserve original logical work and delivery identity across bounded retries, permission and checked child retirement. Invalidate sessions on terminal resource failures. Automatic transitions keep the provider session: recoverable turn errors, max-token and turn-limit stops count towards a bounded discard that names its cause; a failed turn's adapter error is classified: a session the adapter no longer knows is discarded at once (SessionNotFound), a provider-side failure neither counts nor resets the count, and any other adapter error counts; a model switch applies to the live session and discards only when the adapter cannot switch; a refused switch restores the last confirmed model, also when it replaced a pending one. A live record of the deciding worker's own slot is resumed only by the process that holds its lease: a later process of the slot does not resume a session whose previous holder was never confirmed stopped. Before an idle sleep a worker's sessions depart only after its process was reaped. A record held by another live holder (LiveElsewhere) is never claimed: the turn runs an unpersisted session and the holder's record stays intact. Only known shapes of an unknown-session error discard a session; a plain internal error naming a provider overload or rate limit is provider-side and does not count toward the discard.
 
 New module: `true`.
 
@@ -6475,6 +6558,15 @@ New module: `true`.
 - Required symbol: `pub(crate) fn resume_decision(`
 - Required symbol: `pub(crate) fn insert_session_marker(`
 - Required symbol: `Err(AcpError::DispatchRetired)`
+- Required symbol: `pub(super) fn settle_failed_turn(`
+- Required symbol: `pub(super) fn settle_completed_turn(`
+- Required symbol: `pub(crate) fn note_max_tokens(`
+- Required symbol: `pub(super) fn switch_model(`
+- Required symbol: `pub(crate) async fn shut_down_idle_workers(`
+- Required symbol: `fn classify_turn_error(`
+- Required symbol: `fn names_lost_session(`
+- Required symbol: `fn provider_overload(`
+- Required symbol: `INTERNAL_ERROR => provider_overload(message),`
 - Invocation: `crates/buzz-acp/src/pool/session_continuity.rs` → `retire_status`; exact call `self.retire_status(scope);`; behavior test `new_session_status_precedes_the_prompt_and_spans_ordinary_turns`; verify `cargo test -p buzz-acp -- --test-threads=1`
 - Invocation: `crates/buzz-acp/src/pool/session_continuity.rs` → `retire_all_status`; exact call `self.retire_all_status();`; behavior test `worker_crash_retires_status_before_the_replacement_prompt`; verify `cargo test -p buzz-acp -- --test-threads=1`
 - Invocation: `crates/buzz-acp/src/pool/session_continuity.rs` → `ensure_dispatch_current`; exact call `ensure_dispatch_current(agent)?;`; behavior test `restart_during_delayed_acquisition_fences_old_dispatch`; verify `cargo test -p buzz-acp --lib restart_during_delayed_acquisition_fences_old_dispatch -- --test-threads=1`
@@ -6483,9 +6575,26 @@ New module: `true`.
                         }
                         let code = resume_failure_code(&err);`; behavior test `retired_resume_transport_preserves_health_without_fallback_new`; verify `cargo test -p buzz-acp --lib retired_resume_transport_preserves_health_without_fallback_new -- --test-threads=1`
 - Invocation: `crates/buzz-acp/src/pool/session_continuity.rs` → `recycled_reason`; exact call `ctx.session_controls.recycled_reason(scope)`; behavior test `checked_retirement_neighbors_resume_or_start_new_with_recycled_reason`; verify `cargo test -p buzz-acp --lib checked_retirement_neighbors_resume_or_start_new_with_recycled_reason -- --test-threads=1`
+- Invocation: `crates/buzz-acp/src/pool/session_continuity.rs` → `invalidate_scope`; exact call `self.invalidate_scope(scope, DiscardCause::RepeatedFailure);`; behavior test `consecutive_pipe_intact_failures_discard_with_repeated_failure`; verify `cargo test --locked -p buzz-acp --lib consecutive_pipe_intact_failures_discard_with_repeated_failure -- --test-threads=1`
+- Invocation: `crates/buzz-acp/src/pool/session_continuity.rs` → `invalidate_scope`; exact call `self.invalidate_scope(scope, DiscardCause::SessionNotFound);`; behavior test `next_message_starts_a_new_session_when_the_adapter_lost_the_kept_one`; verify `cargo test --locked -p buzz-acp --lib next_message_starts_a_new_session_when_the_adapter_lost_the_kept_one -- --test-threads=1`
+- Invocation: `crates/buzz-acp/src/pool/session_continuity.rs` → `invalidate_scope`; exact call `self.invalidate_scope(scope, DiscardCause::ModelUnsupported);`; behavior test `model_switch_on_an_adapter_without_models_discards_as_model_unsupported`; verify `cargo test --locked -p buzz-acp --lib model_switch_on_an_adapter_without_models_discards_as_model_unsupported -- --test-threads=1`
+- Invocation: `crates/buzz-acp/src/pool/session_continuity.rs` → `invalidate_scope`; exact call `self.invalidate_scope(scope, cause);`; behavior test `consecutive_max_tokens_keep_the_session_until_the_bound_then_discard`; verify `cargo test --locked -p buzz-acp --lib consecutive_max_tokens_keep_the_session_until_the_bound_then_discard -- --test-threads=1`
+- Invocation: `crates/buzz-acp/src/pool/session_continuity.rs` → `new_unpersisted`; exact call `            return new_unpersisted(
+                agent,
+                ctx,
+                agent_core,
+                channel,
+                scope,
+                queued.or_else(|| agent.desired()),
+                SessionReason::LiveElsewhere,
+            )`; behavior test `handover_keeps_the_record_of_the_departing_holder`; verify `cargo test --locked -p buzz-acp --lib handover_keeps_the_record_of_the_departing_holder -- --test-threads=1`
 - Verify: `cargo test -p buzz-acp -- --test-threads=1`
 - Verify: `cargo test -p buzz-acp --lib retired_successful_acquisition_keeps_worker_health_and_fences_old_state -- --test-threads=1`
 - Verify: `BUZZ_TEST_BIN_DIR="$PWD/target/debug" env -u BUZZ_ACP_ALLOWED_RESPOND_TO -u BUZZ_ACP_LAZY_POOL -u BUZZ_ACP_IDLE_POOL_SLEEP -u BUZZ_ACP_SESSION_POLICY cargo test --locked -p buzz-acp -- --test-threads=4`
+- Verify: `cargo test --locked -p buzz-acp --lib pipe_intact_turn_error_keeps_the_session_for_the_next_turn -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib consecutive_pipe_intact_failures_discard_with_repeated_failure -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib consecutive_max_tokens_keep_the_session_until_the_bound_then_discard -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib model_switch_on_an_adapter_without_models_discards_as_model_unsupported -- --test-threads=1`
 
 ## `crates/buzz-acp/src/pool/session_continuity_tests.rs`
 
@@ -6502,6 +6611,12 @@ New module: `true`.
 - Required symbol: `acquisition_resumes_canonical_same_community_after_restart`
 - Required symbol: `failed_channel_removal_during_sleep_never_resumes_after_readd`
 - Required symbol: `mod kimi_permission_crash_tests;`
+- Required symbol: `#[path = "session_keep_tests.rs"]`
+- Required symbol: `#[path = "session_error_tests.rs"]`
+- Required symbol: `#[path = "session_turn_limit_tests.rs"]`
+- Required symbol: `channel_removal_invalidation_records_channel_removed`
+- Required symbol: `release_all_keeps_the_record_live_until_the_stop_settles`
+- Required symbol: `decision_same_slot_record_of_a_previous_process_is_live_elsewhere`
 - Verify: `cargo test -p buzz-acp -- --test-threads=1`
 - Verify: `BUZZ_TEST_BIN_DIR="$PWD/target/debug" env -u BUZZ_ACP_ALLOWED_RESPOND_TO -u BUZZ_ACP_LAZY_POOL -u BUZZ_ACP_IDLE_POOL_SLEEP -u BUZZ_ACP_SESSION_POLICY cargo test --locked -p buzz-acp -- --test-threads=4`
 
@@ -6852,7 +6967,7 @@ New module: `true`.
 
 ## `crates/buzz-acp/src/session_store_controls.rs`
 
-Atomic restart tombstone/intent/Started receipts, bounded fresh deduplication, token-fenced completion and explicit owner-generation orphan reconciliation.
+Atomic restart tombstone/intent/Started receipts, bounded fresh deduplication, token-fenced completion and explicit owner-generation orphan reconciliation. Name the owner restart as the cause of its tombstone.
 
 New module: `true`.
 
@@ -6881,12 +6996,14 @@ New module: `true`.
                 created_at,
                 self.instance,
             ));`; behavior test `started_compact_redelivery_never_reexecutes`; verify `cargo test -p buzz-acp started_compact_redelivery_never_reexecutes -- --test-threads=1`
-- Invocation: `crates/buzz-acp/src/session_store_controls.rs` → `update_with_quarantine`; exact call `self.update_with_quarantine(path, decide, false)`; behavior test `restart_started_receipt_is_written_with_tombstone_intent`; verify `cargo test -p buzz-acp restart_started_receipt_is_written_with_tombstone_intent -- --test-threads=1`
+- Invocation: `crates/buzz-acp/src/session_store_controls.rs` → `update_with_failure`; exact call `self.update_with_failure(path, decide, WriteFailure::KeepPrevious)`; behavior test `restart_started_receipt_is_written_with_tombstone_intent`; verify `cargo test -p buzz-acp restart_started_receipt_is_written_with_tombstone_intent -- --test-threads=1`
+- Invocation: `crates/buzz-acp/src/session_store_controls.rs` → `tombstone`; exact call `self.tombstone(current, Some(DiscardCause::UserRestart))`; behavior test `restart_tombstone_records_user_restart_cause`; verify `cargo test --locked -p buzz-acp --lib restart_tombstone_records_user_restart_cause -- --test-threads=1`
 - Verify: `cargo test -p buzz-acp -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib restart_tombstone_records_user_restart_cause -- --test-threads=1`
 
 ## `crates/buzz-acp/src/session_store_control_tests.rs`
 
-Durable controls regression coverage including concurrency, atomic failures, legacy records, ABA, expiry/capacity, orphan fences and quarantine boundaries. Prove failed-attempt intent retention and explicit policy revocation with stale-lease rejection.
+Durable controls regression coverage including concurrency, atomic failures, legacy records, ABA, expiry/capacity, orphan fences and quarantine boundaries. Prove failed-attempt intent retention and explicit policy revocation with stale-lease rejection. Cover the restart tombstone cause.
 
 New module: `true`.
 
@@ -6896,6 +7013,7 @@ New module: `true`.
 - Required symbol: `fn malformed_or_oversized_receipt_records_are_rejected()`
 - Required symbol: `fn failed_attempt_discard_preserves_restart_until_matching_completion()`
 - Required symbol: `fn explicit_scope_and_channel_revocation_clear_intent_but_keep_receipts()`
+- Required symbol: `fn restart_tombstone_records_user_restart_cause(`
 - Verify: `cargo test -p buzz-acp -- --test-threads=1`
 
 ## `crates/buzz-acp/src/session_controls.rs`
@@ -7038,7 +7156,7 @@ New module: `true`.
 
 ## `crates/buzz-acp/src/pool/session_retirement.rs`
 
-Reserve every cached worker copy and retire only after foreign work releases
+Reserve every cached worker copy and retire only after foreign work releases. Mark a worker's sessions departed, including scopes already released from memory, only after its adapter process was confirmed reaped; an unconfirmed stop returns the worker to be retained.
 
 New module: `true`.
 
@@ -7046,8 +7164,16 @@ New module: `true`.
 - Required symbol: `fn mark_retire_on_return`
 - Required symbol: `fn take_retirement_target`
 - Required symbol: `fn finish_worker_retirement`
+- Required symbol: `pub(crate) fn depart_after_stop(`
+- Required symbol: `pub(crate) async fn shut_down_and_depart(`
 - Invocation: `crates/buzz-acp/src/pool/session_retirement.rs` → `mark_departed`; exact call `match store.mark_departed(`; behavior test `checked_retirement_cannot_depart_neighbor_owned_by_a_newer_worker`; verify `cargo test -p buzz-acp --lib checked_retirement_cannot_depart_neighbor_owned_by_a_newer_worker -- --test-threads=1`
+- Invocation: `crates/buzz-acp/src/pool/session_retirement.rs` → `depart_after_stop`; exact call `            return Some(self);
+        }
+        self.depart_after_stop(departure);`; behavior test `respawn_departs_only_after_the_old_process_stopped`; verify `cargo test --locked -p buzz-acp --lib respawn_departs_only_after_the_old_process_stopped -- --test-threads=1`
 - Verify: `cargo test -p buzz-acp -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib respawn_departs_only_after_the_old_process_stopped -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib clean_checked_retirement_departs_the_sessions -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib unconfirmed_respawn_stop_keeps_the_session_and_the_slot -- --test-threads=1`
 
 ## `crates/buzz-acp/src/pool/session_retirement_tests.rs`
 
@@ -7114,7 +7240,7 @@ New module: `true`.
 
 ## `crates/buzz-acp/src/worker_retirement.rs`
 
-Nonblocking checked worker replacement and retained ownership on uncertainty Explicitly drain parked and cancellation-returned original ownership at orderly shutdown using retained checked evidence. Kimi recovery: preserve original logical work and delivery identity across bounded retries, permission and checked child retirement. Apply checked crash recovery to every worker that requires checked retirement, including guarded workers. Replace a failed Codex worker through the existing slot circuit after its background work finishes.
+Nonblocking checked worker replacement and retained ownership on uncertainty Explicitly drain parked and cancellation-returned original ownership at orderly shutdown using retained checked evidence. Kimi recovery: preserve original logical work and delivery identity across bounded retries, permission and checked child retirement. Apply checked crash recovery to every worker that requires checked retirement, including guarded workers. Replace a failed Codex worker through the existing slot circuit after its background work finishes. Sessions depart only after their process stopped: checked recovery marks them departed on a clean termination and keeps them live and pinned to the retained worker on an unverified one; a replaced worker's sessions are released from memory first. A deliberate retirement registers the neighbour records of the retired worker as departing while it is stopped. A crashed worker whose reap was unconfirmed departs its sessions and frees its slot once a non-blocking check sees its process reaped.
 
 New module: `true`.
 
@@ -7125,6 +7251,10 @@ New module: `true`.
 - Required symbol: `pub(crate) async fn shutdown(`
 - Required symbol: `pub(crate) fn recover_checked(`
 - Required symbol: `pub(crate) fn replace_failed_codex_workers(`
+- Required symbol: `agent.state.release_all();`
+- Required symbol: `pub(crate) fn note_unreaped(`
+- Required symbol: `pub(crate) fn reap_unreaped(`
+- Required symbol: `pub reap_departure: Option<crate::session_store::Departure>,`
 - Invocation: `crates/buzz-acp/src/worker_retirement.rs` → `terminate`; exact call `Some(agent) => agent.acp.terminate().await,`; behavior test `checked_retirement_executor_waits_for_verified_kill_and_excludes_refill`; verify `cargo test -p buzz-acp --lib checked_retirement_executor_waits_for_verified_kill_and_excludes_refill -- --test-threads=1`
 - Invocation: `crates/buzz-acp/src/worker_retirement.rs` → `retirement_report`; exact call `controls.retirement_report(result.index, TerminationReport::Clean);`; behavior test `checked_retirement_executor_waits_for_verified_kill_and_excludes_refill`; verify `cargo test -p buzz-acp --lib checked_retirement_executor_waits_for_verified_kill_and_excludes_refill -- --test-threads=1`
 - Invocation: `crates/buzz-acp/src/worker_retirement.rs` → `prepare_retired_neighbors`; exact call `agent.prepare_retired_neighbors(&scopes, &controls)`; behavior test `checked_retirement_cannot_depart_neighbor_owned_by_a_newer_worker`; verify `cargo test -p buzz-acp --lib checked_retirement_cannot_depart_neighbor_owned_by_a_newer_worker -- --test-threads=1`
@@ -7132,11 +7262,16 @@ New module: `true`.
 - Invocation: `crates/buzz-acp/src/lib.rs` → `shutdown`; exact call `worker_retirement::shutdown(`; behavior test `retirement_shutdown_retries_original_parked_after_snapshot_failure`; verify `cargo test -p buzz-acp --lib retirement_shutdown_retries_original_parked_after_snapshot_failure -- --test-threads=1`
 - Invocation: `crates/buzz-acp/src/worker_retirement.rs` → `terminate`; exact call `let report = agent.acp.terminate().await;`; behavior test `retirement_shutdown_drains_original_returned_by_aborted_guard`; verify `cargo test -p buzz-acp --lib retirement_shutdown_drains_original_returned_by_aborted_guard -- --test-threads=1`
 - Invocation: `crates/buzz-acp/src/lib.rs` → `replace_failed_codex_workers`; exact call `worker_retirement::replace_failed_codex_workers(`; behavior test `codex_host_loss_does_not_replay_and_replaces_only_after_collection`; verify `cargo test --locked -p buzz-acp --lib codex_host_loss_does_not_replay_and_replaces_only_after_collection -- --test-threads=1`
+- Invocation: `crates/buzz-acp/src/worker_retirement.rs` → `depart_after_stop`; exact call `agent.depart_after_stop(departure);`; behavior test `clean_checked_retirement_departs_the_sessions`; verify `cargo test --locked -p buzz-acp --lib clean_checked_retirement_departs_the_sessions -- --test-threads=1`
+- Invocation: `crates/buzz-acp/src/worker_retirement.rs` → `note_departing`; exact call `agent.state.note_departing(&scopes);`; behavior test `neighbor_of_a_restarted_worker_waits_for_its_stop_then_resumes`; verify `cargo test --locked -p buzz-acp --lib neighbor_of_a_restarted_worker_waits_for_its_stop_then_resumes -- --test-threads=1`
+- Invocation: `crates/buzz-acp/src/worker_retirement.rs` → `try_reaped`; exact call `if !agent.acp.try_reaped() {`; behavior test `retained_crashed_worker_departs_and_frees_its_slot_once_reaped`; verify `cargo test --locked -p buzz-acp --lib retained_crashed_worker_departs_and_frees_its_slot_once_reaped -- --test-threads=1`
 - Verify: `cargo test -p buzz-acp -- --test-threads=1`
 - Verify: `cargo test -p buzz-acp --lib retirement_shutdown_retries_original_parked_after_snapshot_failure -- --test-threads=1`
 - Verify: `cargo test -p buzz-acp --lib retirement_shutdown_drains_original_returned_by_aborted_guard -- --test-threads=1`
 - Verify: `BUZZ_TEST_BIN_DIR="$PWD/target/debug" env -u BUZZ_ACP_ALLOWED_RESPOND_TO -u BUZZ_ACP_LAZY_POOL -u BUZZ_ACP_IDLE_POOL_SLEEP -u BUZZ_ACP_SESSION_POLICY cargo test --locked -p buzz-acp -- --test-threads=4`
 - Verify: `cargo test --locked -p buzz-acp --lib codex_host_loss_does_not_replay_and_replaces_only_after_collection -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib clean_checked_retirement_departs_the_sessions -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib unverified_checked_retirement_keeps_the_session_pinned -- --test-threads=1`
 
 ## `crates/buzz-acp/src/session_controls/orphans.rs`
 
@@ -7490,7 +7625,7 @@ New module: `true`.
 
 ## `crates/buzz-acp/src/pool/compaction.rs`
 
-Acquire only the exact existing provider session, persist Started before a single compact prompt, and return separately typed control health/results. Reset stale worker observer context to the admitted channel, existing provider session and command identity before resume or compact I/O. Reject disk-only targets before lazy wake when provider resume is disabled, while preserving existing in-memory compaction. Treat resource failures as transport failures so the worker is retired, not returned to the pool. Keep new compaction work off failed Codex workers.
+Acquire only the exact existing provider session, persist Started before a single compact prompt, and return separately typed control health/results. Reset stale worker observer context to the admitted channel, existing provider session and command identity before resume or compact I/O. Reject disk-only targets before lazy wake when provider resume is disabled, while preserving existing in-memory compaction. Treat resource failures as transport failures so the worker is retired, not returned to the pool. Keep new compaction work off failed Codex workers. Admit a compaction resume regardless of the record's model and queue the scope's desired model to be switched in before its next prompt, as on a turn's resume. Apply the turn's same-slot rule: a live record of this slot is compacted only by the process holding its lease.
 
 New module: `true`.
 
@@ -7504,6 +7639,7 @@ New module: `true`.
 - Required symbol: `allow_disk_resume: bool,`
 - Required symbol: `if !allow_disk_resume {`
 - Required symbol: `transport_failed = error.is_resource_failure() ||`
+- Required symbol: `|| agent.state.leases.get(scope) != Some(&live.lease)))`
 - Invocation: `crates/buzz-acp/src/pool/compaction.rs` → `begin_compaction_effect`; exact call `ctx.session_controls.begin_compaction_effect(&job)`; behavior test `compact_exact_prompt_and_durable_started_preserve_delivery_and_turns`; verify `cargo test --locked -p buzz-acp --lib compact_exact_prompt_and_durable_started_preserve_delivery_and_turns -- --test-threads=1`
 - Invocation: `crates/buzz-acp/src/pool/compaction.rs` → `session_resume`; exact call `.session_resume(session_id, &ctx.cwd, ctx.mcp_servers.clone(), None, None)`; behavior test `compact_never_calls_session_new_memory_or_disk_success`; verify `cargo test --locked -p buzz-acp --lib compact_never_calls_session_new_memory_or_disk_success -- --test-threads=1`
 - Invocation: `crates/buzz-acp/src/pool/compaction.rs` → `session_prompt_blocks_with_idle_timeout`; exact call `agent.acp.session_prompt_blocks_with_idle_timeout(&session.session_id, &["/compact"], ctx.idle_timeout, ctx.max_turn_duration)`; behavior test `compact_exact_prompt_and_durable_started_preserve_delivery_and_turns`; verify `cargo test --locked -p buzz-acp --lib compact_exact_prompt_and_durable_started_preserve_delivery_and_turns -- --test-threads=1`
@@ -7514,11 +7650,12 @@ New module: `true`.
 
 ## `crates/buzz-acp/src/pool/compaction_tests.rs`
 
-Exercise existing-only acquisition and actual compact RPC, durable markers, signed result submission and failure/redelivery behavior. Regress actual disk-resume observer envelope routing from stale prior scope.
+Exercise existing-only acquisition and actual compact RPC, durable markers, signed result submission and failure/redelivery behavior. Regress actual disk-resume observer envelope routing from stale prior scope. A live record of a previous process of the same slot is not compacted.
 
 New module: `true`.
 
 - Required symbol: `compact_observer_routes_resume_prompt_and_updates_to_admitted_scope`
+- Required symbol: `compact_skips_a_live_record_of_a_previous_process_of_the_slot`
 - Verify: `cargo test --locked -p buzz-acp -- --test-threads=1`
 
 ## `crates/buzz-acp/src/pool/compaction_runtime_tests.rs`
@@ -7576,7 +7713,7 @@ New module: `true`.
 
 ## `crates/buzz-acp/src/control_tasks.rs`
 
-Dispatch typed control tasks through shared worker ownership and retirement, with separate result accounting and completion activity. Kimi recovery: preserve original logical work and delivery identity across bounded retries, permission and checked child retirement.
+Dispatch typed control tasks through shared worker ownership and retirement, with separate result accounting and completion activity. Kimi recovery: preserve original logical work and delivery identity across bounded retries, permission and checked child retirement. A stale dispatch retires only the control's output and keeps the session; a transport failure respawns the worker, whose sessions depart only after its process stopped.
 
 New module: `true`.
 
@@ -8350,7 +8487,7 @@ New module: `true`.
 
 ## `crates/buzz-acp/src/status_tasks.rs`
 
-Typed finite-priority restart-status scheduling without human queue mutation or unrelated-scope blocking. Maintain ordinary scoped typing activity through the status turn and clear only its scope on completion. Kimi recovery: preserve original logical work and delivery identity across bounded retries, permission and checked child retirement.
+Typed finite-priority restart-status scheduling without human queue mutation or unrelated-scope blocking. Maintain ordinary scoped typing activity through the status turn and clear only its scope on completion. Kimi recovery: preserve original logical work and delivery identity across bounded retries, permission and checked child retirement. A stale dispatch retires only the control's output and keeps the session; a transport failure respawns the worker, whose sessions depart only after its process stopped.
 
 New module: `true`.
 
@@ -8548,16 +8685,18 @@ New module: `true`.
 
 ## `crates/buzz-acp/src/acp/provider_failure.rs`
 
-Translate negotiated Air v1 terminal provider failures into bounded, classified ACP application errors Kimi recovery: preserve original logical work and delivery identity across bounded retries, permission and checked child retirement. Recognize the Codex Code Mode missing-host warning for the active prompt.
+Translate negotiated Air v1 terminal provider failures into bounded, classified ACP application errors, marking those whose category says nothing about the session as provider-side. Kimi recovery: preserve original logical work and delivery identity across bounded retries, permission and checked child retirement. Recognize the Codex Code Mode missing-host warning for the active prompt.
 
 New module: `true`.
 
 - Required symbol: `pub(super) fn check_response(`
 - Required symbol: `pub(super) fn codex_host_warning(`
+- Required symbol: `fn is_provider_side(&self) -> bool {`
 - Invocation: `crates/buzz-acp/src/acp.rs` → `codex_host_warning`; exact call `provider_failure::codex_host_warning(&msg, session_id)`; behavior test `codex_host_loss_does_not_replay_and_replaces_only_after_collection`; verify `cargo test --locked -p buzz-acp --lib codex_host_loss_does_not_replay_and_replaces_only_after_collection -- --test-threads=1`
 - Verify: `cargo test -p buzz-acp --lib provider_failure -- --test-threads=1`
 - Verify: `BUZZ_TEST_BIN_DIR="$PWD/target/debug" env -u BUZZ_ACP_ALLOWED_RESPOND_TO -u BUZZ_ACP_LAZY_POOL -u BUZZ_ACP_IDLE_POOL_SLEEP -u BUZZ_ACP_SESSION_POLICY cargo test --locked -p buzz-acp -- --test-threads=4`
 - Verify: `cargo test --locked -p buzz-acp --lib codex_host_loss_does_not_replay_and_replaces_only_after_collection -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib provider_failure_metadata_marks_failures_that_say_nothing_about_the_session -- --test-threads=1`
 
 ## `crates/buzz-acp/src/acp/provider_failure_tests.rs`
 
@@ -14991,3 +15130,86 @@ New module: `false`.
 - Required symbol: `definition_hosted_elsewhere`
 - Required symbol: `name: "Mention RemoteScout", exact: true`
 - Verify: `cd desktop && pnpm test:e2e:smoke tests/e2e/remote-owned-mentions.spec.ts`
+
+## `crates/buzz-acp/src/pool/session_keep_tests.rs`
+
+Prove that stop, steer, stale dispatch, ownership change and model switch keep the provider session live and discard only for a named cause; a refused model pick restores the last confirmed model, also when it replaced a pending pick, and a later resume applies that model.
+
+New module: `true`.
+
+- Required symbol: `async fn stop_steer_and_interrupt_continue_the_same_provider_session(`
+- Required symbol: `async fn confirmed_rotate_still_discards_as_user_restart(`
+- Required symbol: `async fn model_switch_on_an_adapter_without_models_discards_as_model_unsupported(`
+- Required symbol: `async fn ownership_change_releases_memory_but_keeps_the_live_record(`
+- Required symbol: `async fn stop_of_idle_background_collection_keeps_the_provider_session(`
+- Required symbol: `async fn resume_applies_the_recorded_pick_over_the_worker_model(`
+- Required symbol: `async fn refused_pick_that_replaced_a_pending_one_restores_the_confirmed_model(`
+- Required symbol: `async fn refused_pick_after_an_accepted_one_restores_it_for_the_resume(`
+- Verify: `cargo test --locked -p buzz-acp --lib stop_steer_and_interrupt_continue_the_same_provider_session -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib confirmed_rotate_still_discards_as_user_restart -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib model_switch_on_an_adapter_without_models_discards_as_model_unsupported -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib ownership_change_releases_memory_but_keeps_the_live_record -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib stop_of_idle_background_collection_keeps_the_provider_session -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib resume_applies_the_recorded_pick_over_the_worker_model -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib refused_pick_that_replaced_a_pending_one_restores_the_confirmed_model -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib refused_pick_after_an_accepted_one_restores_it_for_the_resume -- --test-threads=1`
+
+## `crates/buzz-acp/src/pool/session_error_tests.rs`
+
+Prove that recoverable turn errors keep the session, repeated failures discard with their cause, an adapter that no longer knows the session discards it at once so the next message starts a new one, provider-side errors (sign-in, overload, rate limit, quota) neither count nor discard while other adapter errors count, and the durable record departs only after the adapter process was confirmed reaped: a closed stdout or an unconfirmed stop keeps the session leased and pinned to its slot. A handover never overwrites the departing holder's record: the batch waits for the departure and resumes it, or runs unpersisted after the bound.
+
+New module: `true`.
+
+- Required symbol: `async fn pipe_intact_turn_error_keeps_the_session_for_the_next_turn(`
+- Required symbol: `async fn consecutive_pipe_intact_failures_discard_with_repeated_failure(`
+- Required symbol: `async fn respawn_departs_only_after_the_old_process_stopped(`
+- Required symbol: `async fn unverified_checked_retirement_keeps_the_session_pinned(`
+- Required symbol: `async fn clean_checked_retirement_departs_the_sessions(`
+- Required symbol: `async fn resumed_session_with_pending_setup_gets_it_first(`
+- Required symbol: `async fn closed_stdout_keeps_the_session_leased_while_the_process_runs(`
+- Required symbol: `async fn agent_exit_departs_once_the_process_is_reaped(`
+- Required symbol: `async fn unconfirmed_respawn_stop_keeps_the_session_and_the_slot(`
+- Required symbol: `async fn unconfirmed_stop_with_an_open_circuit_keeps_the_session_and_the_slot(`
+- Required symbol: `async fn unconfirmed_stop_before_sleep_keeps_the_session_pinned(`
+- Required symbol: `async fn handover_keeps_the_record_of_the_departing_holder(`
+- Required symbol: `async fn batch_waits_for_the_departing_holder_then_resumes_its_session(`
+- Required symbol: `async fn batch_runs_unpersisted_when_the_holder_outlasts_the_wait(`
+- Required symbol: `async fn next_message_starts_a_new_session_when_the_adapter_lost_the_kept_one(`
+- Required symbol: `fn adapter_errors_are_classified_by_what_they_say_about_the_session(`
+- Required symbol: `fn other_adapter_errors_count_toward_the_discard(`
+- Required symbol: `fn provider_errors_do_not_count_as_session_failures(`
+- Required symbol: `fn heartbeat_session_is_forgotten_only_when_the_adapter_lost_it(`
+- Verify: `cargo test --locked -p buzz-acp --lib pipe_intact_turn_error_keeps_the_session_for_the_next_turn -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib consecutive_pipe_intact_failures_discard_with_repeated_failure -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib respawn_departs_only_after_the_old_process_stopped -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib clean_checked_retirement_departs_the_sessions -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib unverified_checked_retirement_keeps_the_session_pinned -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib resumed_session_with_pending_setup_gets_it_first -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib next_message_starts_a_new_session_when_the_adapter_lost_the_kept_one -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib adapter_errors_are_classified_by_what_they_say_about_the_session -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib other_adapter_errors_count_toward_the_discard -- --test-threads=1`
+
+## `crates/buzz-acp/src/pool/session_turn_limit_tests.rs`
+
+Prove that max-token and turn-limit stops keep the session until their bound and then discard with the matching cause, also when deferred behind background work.
+
+New module: `true`.
+
+- Required symbol: `async fn consecutive_max_tokens_keep_the_session_until_the_bound_then_discard(`
+- Required symbol: `fn deferred_context_overflow_discards_with_its_cause_once_background_work_ends(`
+- Required symbol: `fn deferred_turn_limit_discards_with_its_cause_once_background_work_ends(`
+- Verify: `cargo test --locked -p buzz-acp --lib consecutive_max_tokens_keep_the_session_until_the_bound_then_discard -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib deferred_turn_limit_discards_with_its_cause_once_background_work_ends -- --test-threads=1`
+
+## `desktop/src-tauri/src/commands/personas/update/parallelism_propagation_tests.rs`
+
+Prove that a persona parallelism edit reaches linked agent instances that track it, leaves customised instances alone, and reaches the spawn environment, and keeps a minted instance's exported definition value in step.
+
+New module: `true`.
+
+- Required symbol: `fn instance_tracking_the_definition_receives_the_new_value(`
+- Required symbol: `fn customised_instance_keeps_its_own_value(`
+- Required symbol: `fn propagated_value_reaches_the_spawn_environment(`
+- Required symbol: `fn persona_edit_rewrites_linked_instances_in_the_store(`
+- Required symbol: `fn minted_instance_exports_the_new_definition_value(`
+- Verify: `cargo test --manifest-path desktop/src-tauri/Cargo.toml --lib parallelism_propagation_tests`

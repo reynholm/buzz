@@ -2198,14 +2198,14 @@ fn handle_cancel_turn_control_with_status(
 /// Handle a `switch_model` control frame (Phase 3a, Option ii).
 ///
 /// Busy path: deliver `SwitchModel` over the in-flight task's oneshot — the
-/// task cancels the turn, sets `desired_model`, and requeues the batch so it
-/// re-runs on a fresh session under the new model. A catalog miss surfaces
-/// post-cancel via `create_session_and_apply_model` (the turn restarts on the
-/// unchanged model + an `unsupported_model` result).
+/// task cancels the turn, keeps the session with the pick pending for the
+/// turn's scope, and requeues the batch, so the pick is applied to the same
+/// session before the re-run prompt. A catalog miss surfaces there (the turn
+/// re-runs on the unchanged model + an `unsupported_model` result).
 ///
-/// Idle path: validate against the cached catalog *before* invalidating
-/// (pre-cancel guard), then set `desired_model` + invalidate. The override
-/// takes visible effect on the agent's next turn.
+/// Idle path: validate against the cached catalog *before* touching the
+/// session (pre-cancel guard), then set the pick pending for the session's
+/// scope. The override takes visible effect on the scope's next turn.
 fn handle_switch_model_control(
     payload: &serde_json::Value,
     pool: &mut AgentPool,
@@ -2477,14 +2477,47 @@ impl RespawnGuard {
     /// Send the result and disarm the guard. Uses `try_send` (sync) so there
     /// is no await boundary between marking `sent` and actually enqueueing —
     /// cancellation cannot slip between the two.
-    fn send(mut self, result: Result<(AcpClient, u32, String)>) {
-        // Invariant: try_send succeeds because the channel capacity equals the
-        // slot count, and respawn_in_flight guarantees at most one outstanding
-        // result per slot. If this ever fails, the channel sizing or the
-        // respawn_in_flight guard has drifted — that's a bug, not a transient.
+    fn send(self, result: Result<(AcpClient, u32, String)>) {
+        self.deliver(None, result);
+    }
+
+    /// Hand back a crashed worker whose process could not be confirmed
+    /// reaped. The main loop parks it like an unverified checked retirement:
+    /// its sessions stay leased and its slot is not refilled until the
+    /// maintenance tick sees the process reaped.
+    fn retain(self, agent: OwnedAgent, departure: session_store::Departure) {
+        self.deliver(
+            Some(worker_retirement::RetirementReturn {
+                report: acp::TerminationReport::Unverified,
+                retained: Some(agent),
+                crash_recovery: true,
+                reap_departure: Some(departure),
+            }),
+            Err(anyhow::anyhow!("crashed worker stop unconfirmed")),
+        );
+    }
+
+    fn deliver(
+        mut self,
+        retirement: Option<worker_retirement::RetirementReturn>,
+        result: Result<(AcpClient, u32, String)>,
+    ) {
+        // The channel capacity equals the slot count. A respawn or refill holds
+        // respawn_in_flight, so it is the only result outstanding for its
+        // slot. The stop of a crashed worker under an open circuit does not
+        // hold it and sends a result only when the stop is unconfirmed; a
+        // refill after the circuit closes may overlap that stop, so a slot can
+        // then briefly have two results outstanding. try_send can therefore
+        // fail only if that overlap meets a full channel, or if the sizing or
+        // the respawn_in_flight guard has drifted. A failed send drops the
+        // retained worker; Drop then tries to report a failure for the slot.
+        // The overlap needs the stop to outlast the circuit cooldown, which
+        // the bounded wait after SIGKILL rules out in practice; if it did
+        // happen, reaping the retained worker would clear respawn_in_flight
+        // while the refill is still in flight.
         match self.tx.try_send(RespawnResult {
             index: self.index,
-            retirement: None,
+            retirement,
             result,
         }) {
             Ok(()) => self.sent = true,
@@ -3379,6 +3412,8 @@ async fn run_harness(
     // JoinSet for respawn tasks so shutdown can abort them.
     let mut respawn_tasks: tokio::task::JoinSet<()> = tokio::task::JoinSet::new();
     let mut parked_retirements = HashMap::new();
+    // Parked crashed workers whose stop is unconfirmed, until they are reaped.
+    let mut awaiting_reap = HashMap::new();
     let (control_tx, mut control_rx) =
         mpsc::unbounded_channel::<pool::compaction::ControlTaskResult>();
     let mut result_publications = tokio::task::JoinSet::new();
@@ -3449,7 +3484,7 @@ async fn run_harness(
         Status(Box<pool::restart_status::StatusTaskResult>),
         Panic(tokio::task::JoinError),
         SteerAck(SteerAckEvent),
-        Wake(u32, Result<AgentPool, String>),
+        Wake(u32, Box<Result<AgentPool, String>>),
         HoldDeadline,
         Recovery(recovery_wake::RecoveryWake),
         BackgroundPoll(Result<background_poll::BackgroundPollResult, tokio::task::JoinError>),
@@ -3542,6 +3577,12 @@ async fn run_harness(
         if pool_ready && last_maintenance.elapsed() >= maintenance_interval {
             last_maintenance = std::time::Instant::now();
             queue.compact_expired_state();
+            worker_retirement::reap_unreaped(
+                &mut parked_retirements,
+                &mut awaiting_reap,
+                &ctx.session_controls,
+                &mut crash_history,
+            );
 
             // Slot refill: spawn background tasks for empty slots whose
             // circuit breaker allows it. spawn_and_init runs off the main
@@ -3665,7 +3706,7 @@ async fn run_harness(
                     Some(PoolEvent::SteerAck(ack_event))
                 }
                 Some((attempt, result)) = wake_rx.recv(), if config.lazy_pool && !pool_ready => {
-                    Some(PoolEvent::Wake(attempt, result))
+                    Some(PoolEvent::Wake(attempt, Box::new(result)))
                 }
                 // Gated on pending work: with an empty queue there is nothing
                 // for the retry to dispatch, and a past `retry_at` would
@@ -4150,7 +4191,7 @@ async fn run_harness(
                             idle_pool_sleep_seconds = config.idle_pool_sleep_secs,
                             "idle pool sleep bound reached — tearing pool back to lazy state"
                         );
-                        pool.depart_idle_sessions(session_store::Departure::IdleSleep);
+                        pool.shut_down_idle_workers(session_store::Departure::IdleSleep).await;
                         shutdown_agent_pool(&mut pool).await;
                         // Return to the exact pre-wake lazy state: empty slots,
                         // Listening lifecycle. The top-of-loop wake path re-wakes
@@ -4247,12 +4288,16 @@ async fn run_harness(
             Some(PoolEvent::Recovery(wake)) => {
                 match wake {
                     recovery_wake::RecoveryWake::Respawn(mut rr) => {
+                        worker_retirement::note_unreaped(&mut awaiting_reap, &rr);
                         if worker_retirement::finish(
                             &mut pool,
                             &ctx.session_controls,
                             &mut parked_retirements,
                             &mut rr,
                         ) {
+                            // A retained original keeps its slot from being
+                            // refilled, including after an open circuit.
+                            crash_history[rr.index].respawn_in_flight = true;
                             continue;
                         }
                         crash_history[rr.index].respawn_in_flight = false;
@@ -4265,9 +4310,6 @@ async fn run_harness(
                                     state: SessionState::with_store(session_store.clone()),
                                     model_capabilities: None,
                                     desired_model: config.model.clone(),
-                                    model_overridden: false,
-                                    desired_model_request_id: None,
-                                    desired_model_pending_ack: false,
                                     startup_effort: config.effort_level.clone(),
                                     agent_name,
                                     goose_system_prompt_supported: None,
@@ -4366,6 +4408,9 @@ async fn run_harness(
                         tracing::warn!(%error, "background process snapshot failed; retaining holds")
                     }
                 }
+                // Unknown process state is exactly what leaves a hold reasonless,
+                // so expiry must not depend on a successful snapshot.
+                pool.reap_stale_holds(tokio::time::Instant::now());
                 for (scope, tags) in dispatch_pending(
                     &mut pool,
                     &mut queue,
@@ -4624,9 +4669,12 @@ async fn run_harness(
                 }
             }
             Some(PoolEvent::Wake(attempt, result)) => {
-                let completion = result.as_ref().map(|_| ()).map_err(|error| error.clone());
+                let completion = (*result)
+                    .as_ref()
+                    .map(|_| ())
+                    .map_err(|error| error.clone());
                 if let Err(error) =
-                    pool_lifecycle.complete_wake(attempt, result, tokio::time::Instant::now())
+                    pool_lifecycle.complete_wake(attempt, *result, tokio::time::Instant::now())
                 {
                     tracing::warn!(attempt, error, "discarding stale pool wake result");
                     continue;
@@ -4973,8 +5021,8 @@ fn handle_owner_cancel_for_scope(
 }
 
 /// Revoke background collection independently of the task's one-shot sender.
-/// Clearing its recoverable token also suppresses a late cancellation result;
-/// an idle scope with no background work retains its existing session.
+/// Clearing its recoverable token also suppresses a late cancellation result.
+/// Stop ends only the collection: the provider session stays with its owner.
 fn cancel_background_collection_for_scope(
     pool: &mut AgentPool,
     queue: &mut EventQueue,
@@ -4984,7 +5032,7 @@ fn cancel_background_collection_for_scope(
         return false;
     }
     queue.remove_continuation(scope);
-    pool.invalidate_scope_session(scope);
+    pool.revoke_background_collection(scope);
     for meta in pool
         .task_map_mut()
         .values_mut()
@@ -5612,6 +5660,16 @@ fn dispatch_pending(
                 held.push(batch);
                 continue;
             }
+            pool::HoldDecision::AwaitDeparture { waited } => {
+                tracing::info!(
+                    channel = %channel_id,
+                    scope = %scope.telemetry_label(),
+                    waited_secs = waited.as_secs_f64(),
+                    "session holder is being stopped; awaiting its departure"
+                );
+                held.push(batch);
+                continue;
+            }
             pool::HoldDecision::ForkAfterHold {
                 held_for,
                 owner_index,
@@ -5959,7 +6017,7 @@ fn handle_prompt_result(
         .as_ref()
         .is_some_and(|dispatch| !dispatch.current())
     {
-        result.agent.state.invalidate(&result.source);
+        // Retire the output, keep the session (see `send_prompt_result`).
         result.agent.background_context = None;
         result.batch = None;
         result.outcome = result.outcome.discard_retired_output();
@@ -5973,7 +6031,8 @@ fn handle_prompt_result(
         .and_then(|batch| batch.work.as_ref())
         .is_some_and(queue::LogicalWork::cancelled)
     {
-        result.agent.state.invalidate(&result.source);
+        // Stop keeps the session. A restart has tombstoned the record and
+        // retires this worker; a channel removal strips the channel's sessions.
         result.agent.finish_background_collection();
         result.batch = None;
         result.outcome = result.outcome.discard_retired_output();
@@ -6251,7 +6310,7 @@ fn handle_prompt_result(
                 spawn_failure_notice(rest_client, &batch, reason.into());
             } else if matches!(
                 &result.outcome,
-                PromptOutcome::Error(acp::AcpError::AgentError { code: -32002, message })
+                PromptOutcome::Error(acp::AcpError::AgentError { code: -32002, message, .. })
                     if message.contains("model not found")
             ) {
                 // Retrying the same missing model cannot repair its configuration.
@@ -6450,6 +6509,7 @@ fn handle_prompt_result(
                 respawn_tx,
                 respawn_tasks,
                 observer.clone(),
+                session_store::Departure::WorkerCrash,
             ) {
                 // Circuit open — slot stays empty until maintenance refill.
                 if pool.live_count() == 0 && !any_respawn_in_flight(crash_history) {
@@ -6491,6 +6551,7 @@ fn handle_prompt_result(
                 respawn_tx,
                 respawn_tasks,
                 observer.clone(),
+                session_store::Departure::WorkerCrash,
             ) {
                 // Circuit open — slot stays empty until maintenance refill.
                 if pool.live_count() == 0 && !any_respawn_in_flight(crash_history) {
@@ -6583,6 +6644,7 @@ fn handle_prompt_result(
                     respawn_tx,
                     respawn_tasks,
                     observer,
+                    session_store::Departure::WorkerCrash,
                 ) && pool.live_count() == 0
                     && !any_respawn_in_flight(crash_history)
                 {
@@ -6962,16 +7024,25 @@ fn default_heartbeat_prompt() -> String {
 /// the actual shutdown + backoff + spawn_and_init work into a background task.
 /// The result comes back through `respawn_tx` so the main loop stays responsive.
 ///
+/// The old worker's sessions are released from memory at once and marked
+/// `departure` only after its process was confirmed reaped, so no other
+/// worker resumes a provider session the old adapter may still hold. When
+/// the stop cannot be confirmed, the old worker is handed back to be retained
+/// with its leases and its slot is not refilled until the maintenance tick
+/// sees its process reaped.
+///
 /// Returns `true` if a respawn task was spawned, `false` if the circuit is open.
 fn spawn_respawn_task(
-    old_agent: OwnedAgent,
+    mut old_agent: OwnedAgent,
     config: &Config,
     slot: &mut SlotCircuit,
     respawn_tx: &mpsc::Sender<RespawnResult>,
     respawn_tasks: &mut tokio::task::JoinSet<()>,
     observer: Option<observer::ObserverHandle>,
+    departure: session_store::Departure,
 ) -> bool {
     let index = old_agent.index;
+    old_agent.state.release_all();
 
     if old_agent.acp.requires_checked_retirement() {
         let delay = match slot.record_crash() {
@@ -6987,6 +7058,7 @@ fn spawn_respawn_task(
             respawn_tx,
             respawn_tasks,
             observer,
+            departure,
         );
         return true;
     }
@@ -6995,6 +7067,12 @@ fn spawn_respawn_task(
     let delay = match slot.record_crash() {
         CrashVerdict::CircuitOpen => {
             tracing::error!(agent = index, "circuit open — not respawning");
+            let tx = respawn_tx.clone();
+            respawn_tasks.spawn(async move {
+                if let Some(retained) = old_agent.shut_down_and_depart(departure).await {
+                    RespawnGuard::new(index, tx).retain(retained, departure);
+                }
+            });
             return false;
         }
         CrashVerdict::HalfOpenProbe => {
@@ -7016,10 +7094,13 @@ fn spawn_respawn_task(
     let has_codex = config.has_generated_codex_config;
     let guard = RespawnGuard::new(index, respawn_tx.clone());
     respawn_tasks.spawn(async move {
-        // Shutdown old agent (reap child, prevent zombie).
-        let mut agent = old_agent;
-        agent.acp.shutdown().await;
-        drop(agent);
+        // Shutdown old agent (reap child, prevent zombie); only then may its
+        // sessions be resumed elsewhere. A process that may still run keeps
+        // its slot: no replacement starts there.
+        if let Some(retained) = old_agent.shut_down_and_depart(departure).await {
+            guard.retain(retained, departure);
+            return;
+        }
 
         if !delay.is_zero() {
             tokio::time::sleep(delay).await;
@@ -7124,9 +7205,6 @@ async fn initialize_agent_pool(
                             state: SessionState::default(),
                             model_capabilities: None,
                             desired_model: startup.model.clone(),
-                            model_overridden: false,
-                            desired_model_request_id: None,
-                            desired_model_pending_ack: false,
                             startup_effort: startup.effort_level.clone(),
                             agent_name,
                             goose_system_prompt_supported: None,
@@ -11321,9 +11399,6 @@ mod edit_native_steer_tests {
             state: pool::SessionState::default(),
             model_capabilities: None,
             desired_model: None,
-            model_overridden: false,
-            desired_model_request_id: None,
-            desired_model_pending_ack: false,
             startup_effort: None,
             agent_name: "dispatched-steer-test-agent".into(),
             background_context: None,
@@ -11741,9 +11816,6 @@ mod error_outcome_emission_tests {
             state: Default::default(),
             model_capabilities: None,
             desired_model: None,
-            model_overridden: false,
-            desired_model_request_id: None,
-            desired_model_pending_ack: false,
             startup_effort: None,
             agent_name: "unknown".into(),
             goose_system_prompt_supported: None,
@@ -13327,6 +13399,7 @@ mod error_outcome_emission_tests {
             code: -32000,
             message: "API Error: OAuth access token has expired. Re-authenticate to continue."
                 .to_string(),
+            provider_side: false,
         };
         assert!(
             is_auth_error(&e),
@@ -13339,6 +13412,7 @@ mod error_outcome_emission_tests {
         let e = acp::AcpError::AgentError {
             code: -32000,
             message: "Internal error: API Error: 401 OAuth access token has expired.".to_string(),
+            provider_side: false,
         };
         assert!(
             is_auth_error(&e),
@@ -13351,6 +13425,7 @@ mod error_outcome_emission_tests {
         let e = acp::AcpError::AgentError {
             code: -32601,
             message: "Usage credits required for 1M context — turn on usage credits".to_string(),
+            provider_side: false,
         };
         assert!(
             !is_auth_error(&e),
@@ -13403,6 +13478,7 @@ mod error_outcome_emission_tests {
             code: -32000,
             message: "API Error: 401 OAuth access token has expired. Re-authenticate to continue."
                 .to_string(),
+            provider_side: false,
         };
 
         let agent = dummy_agent(0).await;
@@ -13589,7 +13665,8 @@ mod error_outcome_emission_tests {
             &mut circuit,
             &tx,
             &mut tasks,
-            None
+            None,
+            session_store::Departure::WorkerCrash,
         ));
         let mut result = tokio::time::timeout(Duration::from_secs(10), rx.recv())
             .await
@@ -13657,6 +13734,7 @@ mod error_outcome_emission_tests {
         let model_error = AcpError::AgentError {
             code: -32002,
             message: raw_error.to_string(),
+            provider_side: false,
         };
         let expected_error = model_error.to_string();
         let observer = ObserverHandle::in_process();
@@ -13903,6 +13981,7 @@ mod error_outcome_emission_tests {
         assert_application_error_is_requeued(acp::AcpError::AgentError {
             code: -32000,
             message: "Usage credits required for 1M context".to_string(),
+            provider_side: false,
         })
         .await;
     }
@@ -13912,6 +13991,7 @@ mod error_outcome_emission_tests {
         assert_application_error_is_requeued(acp::AcpError::AgentError {
             code: -32002,
             message: "Resource not found: session no longer exists".to_string(),
+            provider_side: false,
         })
         .await;
     }

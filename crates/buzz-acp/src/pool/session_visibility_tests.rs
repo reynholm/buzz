@@ -8,7 +8,9 @@ use super::super::{
 use super::*;
 use crate::acp::{AcpClient, StopReason};
 use crate::queue::ContextMessage;
-use crate::session_store::{Departure, Expect, LiveSession, LoadOutcome, SessionStore};
+use crate::session_store::{
+    Departure, DiscardCause, Expect, LiveSession, LoadOutcome, SessionStore,
+};
 use buzz_core::session_status::{
     canonical_identity, generation_lock_path, parse_snapshot, scope_file_name,
     SessionState as StatusState, StatusEnvelope, StatusReason, StatusScope,
@@ -190,9 +192,6 @@ impl Harness {
             state: SessionState::with_store(Some(self.store.clone())),
             model_capabilities: None,
             desired_model: None,
-            model_overridden: false,
-            desired_model_request_id: None,
-            desired_model_pending_ack: false,
             startup_effort: None,
             agent_name: "fake-acp".into(),
             goose_system_prompt_supported: None,
@@ -232,6 +231,8 @@ impl Harness {
             standing_context_sent: false,
             delivered_event_ids: Vec::new(),
             hydrated_thread_roots: Vec::new(),
+            model_overridden: false,
+            initial_message_pending: false,
         };
         let lease = self.store.claim(scope, &Expect::Missing, live).unwrap();
         self.store
@@ -384,7 +385,9 @@ async fn new_session_status_precedes_the_prompt_and_spans_ordinary_turns() {
     assert_eq!(current.status.transition_id, first.status.transition_id);
 
     // The next acquisition changes the transition and never borrows 33%.
-    agent.state.invalidate_scope(&scope);
+    agent
+        .state
+        .invalidate_scope(&scope, DiscardCause::UserRestart);
     assert!(
         h.snapshot(&scope).is_none(),
         "invalidation retires the snapshot"
@@ -639,11 +642,9 @@ async fn pool_sleep_retires_status_and_wake_starts_a_new_transition() {
     let (agent, scope, _) = first_turn(&h, &ctx, agent, "first").await;
     let before = h.snapshot(&scope).unwrap();
     let mut pool = AgentPool::from_slots(vec![Some(agent)]);
-    pool.depart_idle_sessions(Departure::IdleSleep);
+    pool.shut_down_idle_workers(Departure::IdleSleep).await;
     assert!(h.snapshot(&scope).is_none());
     assert!(!lock_is_held(&h.generation_lock(&before)));
-    let mut slept = pool.agents_mut()[0].take().unwrap();
-    slept.acp.shutdown().await;
 
     h.control(json!({"snapshot": h.snapshot_path(&scope)}));
     let woken = h.agent(0, &[("RESUME_CAP", "1")]).await;
@@ -661,10 +662,12 @@ async fn worker_crash_retires_status_before_the_replacement_prompt() {
     let h = Harness::new();
     let ctx = Arc::new(h.ctx());
     let agent = h.agent(0, &[("RESUME_CAP", "1")]).await;
-    let (mut agent, scope, _) = first_turn(&h, &ctx, agent, "first").await;
+    let (agent, scope, _) = first_turn(&h, &ctx, agent, "first").await;
     let before = h.snapshot(&scope).unwrap();
-    agent.state.invalidate_all();
-    agent.acp.shutdown().await;
+    assert!(agent
+        .shut_down_and_depart(Departure::WorkerCrash)
+        .await
+        .is_none());
     assert!(h.snapshot(&scope).is_none());
     assert!(!lock_is_held(&h.generation_lock(&before)));
 
@@ -706,7 +709,9 @@ async fn successor_acquisition_revokes_the_old_generation_before_its_prompt() {
 
     // Late callbacks and the stale owner's invalidation leave the successor alone.
     first.state.status[&scope].record_occupancy(99, 100);
-    first.state.invalidate_scope(&scope);
+    first
+        .state
+        .invalidate_scope(&scope, DiscardCause::UserRestart);
     first.acp.shutdown().await;
     assert_eq!(
         std::fs::read(h.snapshot_path(&scope)).unwrap(),

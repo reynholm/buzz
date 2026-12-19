@@ -145,7 +145,13 @@ pub enum AcpError {
     Protocol(String),
 
     #[error("Agent reported error (code {code}): {message}")]
-    AgentError { code: i64, message: String },
+    AgentError {
+        code: i64,
+        message: String,
+        /// The adapter classified the failure as the provider's own (signed
+        /// out, overloaded, rate limited): it says nothing about the session.
+        provider_side: bool,
+    },
 
     #[error("{0}")]
     CodexHostUnavailable(String),
@@ -196,7 +202,11 @@ fn agent_error_from_json(error: &serde_json::Value) -> AcpError {
         Some(m) => m.to_string(),
         None => error.to_string(),
     };
-    AcpError::AgentError { code, message }
+    AcpError::AgentError {
+        code,
+        message,
+        provider_side: false,
+    }
 }
 
 #[cfg(all(test, unix))]
@@ -241,6 +251,10 @@ pub struct AcpClient {
     #[cfg(test)]
     pub(crate) process_tree_snapshots:
         std::collections::VecDeque<Option<crate::process_tree::ProcessTree>>,
+    /// Test seam: [`AcpClient::shutdown`] leaves the child running and
+    /// reports it unreaped, like a child that outlived the bounded wait.
+    #[cfg(test)]
+    pub(crate) unreapable: bool,
     compactions: compaction::CompactionTracker,
     /// The agent child process (kept alive to prevent zombie).
     child: Child,
@@ -566,7 +580,15 @@ impl AcpClient {
     /// `Drop` cannot await guaranteed reaping.
     /// Call this when you need guaranteed cleanup — e.g., in `run_models`
     /// before process exit.
-    pub async fn shutdown(&mut self) {
+    ///
+    /// Returns whether the child was reaped. `false` means the bounded wait
+    /// gave up or failed, so the process may still run and may still hold
+    /// its provider sessions.
+    pub async fn shutdown(&mut self) -> bool {
+        #[cfg(test)]
+        if self.unreapable {
+            return false;
+        }
         #[cfg(target_os = "linux")]
         if let Some(scope) = &self.resource_scope {
             if let Err(error) = scope.kill() {
@@ -593,9 +615,15 @@ impl AcpClient {
         // give up and let Drop/OS handle it. An unbounded wait here would
         // wedge the harness during respawn or shutdown if a child is stuck.
         match tokio::time::timeout(std::time::Duration::from_secs(5), self.child.wait()).await {
-            Ok(Ok(_)) => {}
-            Ok(Err(e)) => tracing::debug!("child wait error after kill: {e}"),
-            Err(_) => tracing::warn!("child did not exit within 5s after SIGKILL — abandoning"),
+            Ok(Ok(_)) => true,
+            Ok(Err(e)) => {
+                tracing::warn!("child wait error after kill: {e}");
+                false
+            }
+            Err(_) => {
+                tracing::warn!("child did not exit within 5s after SIGKILL — abandoning");
+                false
+            }
         }
     }
 
@@ -814,6 +842,8 @@ impl AcpClient {
             background_child_snapshots: std::collections::VecDeque::new(),
             #[cfg(test)]
             process_tree_snapshots: std::collections::VecDeque::new(),
+            #[cfg(test)]
+            unreapable: false,
             child,
             #[cfg(target_os = "linux")]
             resource_scope,
@@ -863,6 +893,11 @@ impl AcpClient {
             return true;
         }
         self.is_kimi()
+    }
+
+    /// Whether the child process has exited and was reaped, without waiting.
+    pub(crate) fn try_reaped(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(Some(_)))
     }
 
     /// OS pid of the worker, while it is still running.
@@ -5912,7 +5947,7 @@ sleep 1"#,
         // not be silently truncated to "unknown error" — the full JSON is preserved.
         let error = serde_json::json!({"code": -32000, "data": "quota exceeded"});
         match super::agent_error_from_json(&error) {
-            AcpError::AgentError { code, message } => {
+            AcpError::AgentError { code, message, .. } => {
                 assert_eq!(code, -32000);
                 assert!(
                     message.contains("quota exceeded"),
@@ -5927,7 +5962,7 @@ sleep 1"#,
     fn agent_error_from_json_uses_message_field_when_present() {
         let error = serde_json::json!({"code": -32001, "message": "auth denied"});
         match super::agent_error_from_json(&error) {
-            AcpError::AgentError { code, message } => {
+            AcpError::AgentError { code, message, .. } => {
                 assert_eq!(code, -32001);
                 assert_eq!(message, "auth denied");
             }

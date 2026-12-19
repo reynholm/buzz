@@ -9,7 +9,7 @@ use crate::{
     managed_agents::{
         apply_persona_behavior, effective_agent_command, load_personas, managed_agent_avatar_url,
         save_personas, try_regenerate_nest, validate_agent_definition_text, AgentDefinition,
-        ManagedAgentRecord, UpdatePersonaRequest,
+        ManagedAgentRecord, UpdatePersonaRequest, DEFAULT_AGENT_PARALLELISM,
     },
     util::now_iso,
 };
@@ -20,6 +20,8 @@ use super::{normalize_description, pending, trim_optional, trim_required};
 mod device_edit_tests;
 #[cfg(test)]
 mod name_propagation_tests;
+#[cfg(test)]
+mod parallelism_propagation_tests;
 
 /// Return value of the `update_persona` command. Uses flatten so all
 /// `AgentDefinition` fields appear at the top level of the JSON response —
@@ -54,6 +56,44 @@ fn propagate_persona_name_rename(
         renamed.push(record.pubkey.clone());
     }
     renamed
+}
+
+/// Propagate a persona definition's `parallelism` edit to linked agent instances.
+/// Runtime reads `record.parallelism` of the instance, never the definition, so
+/// without this the persona card changes a value nothing spawns with. Mirrors
+/// the rename rule: only instances whose current value equals the previous
+/// definition value (a missing value means the default) are updated;
+/// instances the user customised keep their own value. A cleared definition
+/// value propagates the default. An updated instance's own copy of the
+/// definition value (minted by import or team snapshot, read first by export)
+/// follows when it still holds the replaced value.
+/// Returns the pubkeys of the records that were updated.
+fn propagate_persona_parallelism(
+    records: &mut [ManagedAgentRecord],
+    persona_id: &str,
+    old_parallelism: Option<u32>,
+    new_parallelism: Option<u32>,
+) -> Vec<String> {
+    let old_value = old_parallelism.unwrap_or(DEFAULT_AGENT_PARALLELISM);
+    let new_value = new_parallelism.unwrap_or(DEFAULT_AGENT_PARALLELISM);
+    let mut updated = Vec::new();
+    if old_value == new_value {
+        return updated;
+    }
+    for record in records.iter_mut() {
+        if record.persona_id.as_deref() != Some(persona_id) {
+            continue;
+        }
+        if record.parallelism != old_value {
+            continue; // customised instance — keep its own value
+        }
+        record.parallelism = new_value;
+        if record.definition_parallelism == Some(old_value) {
+            record.definition_parallelism = Some(new_value);
+        }
+        updated.push(record.pubkey.clone());
+    }
+    updated
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -519,6 +559,7 @@ fn update_persona_locked_with<R: tauri::Runtime, T>(
         crate::managed_agents::effective_agent_description(persona.description.as_deref());
     let new_about = crate::managed_agents::effective_agent_description(description.as_deref());
     let about_changed = old_about != new_about;
+    let old_parallelism = persona.parallelism;
 
     persona.display_name = display_name;
     persona.avatar_url = avatar_url;
@@ -539,19 +580,27 @@ fn update_persona_locked_with<R: tauri::Runtime, T>(
         persona.env_vars = env_vars;
     }
     apply_persona_behavior(persona, input.behavior)?;
+    let parallelism_changed = persona.parallelism != old_parallelism;
     persona.updated_at = now_iso();
 
     let result = persona.clone();
-    save_personas(app, &personas)?;
-
-    let retained = retain(app, state, &result)?;
-    refresh();
 
     // If the avatar, display_name, or effective description changed,
     // propagate to linked agent records and collect relay profile sync
     // params for the async phase. An about-only change touches no
     // record bytes but still republishes each linked kind:0 profile.
-    let sync_params: ProfileSyncParams = if avatar_changed || name_changed || about_changed {
+    //
+    // The propagated instances are computed before anything is written so
+    // the definition and the instances reach disk as one snapshot: a failed
+    // save leaves both untouched (a retry still sees the old definition value
+    // and propagates again), and a later failure cannot strand the instances
+    // on the old value behind an already-saved definition.
+    let propagation: Option<(
+        Vec<ManagedAgentRecord>,
+        ProfileSyncParams,
+        bool,
+        Vec<String>,
+    )> = if avatar_changed || name_changed || about_changed || parallelism_changed {
         let mut records = crate::managed_agents::persona_device_view::read_policy_records(
             &crate::managed_agents::managed_agents_store_path(app)?,
         )?;
@@ -562,100 +611,132 @@ fn update_persona_locked_with<R: tauri::Runtime, T>(
             context(app, state).ok().filter(|c| c.scope == fence.scope)
         };
         if crate::managed_agents::device_runtime::assert_runtime_fence(state, &fence).is_err() {
-            return Ok((result, retained, Vec::new()));
-        }
-        let authorized: std::collections::HashSet<_> = records
-            .iter()
-            .filter(|record| {
-                record.persona_id.as_deref() == Some(result.id.as_str())
-                    && (result.share_across_devices == Some(true)
-                        || c.as_ref().is_some_and(|context| {
-                            crate::managed_agents::device_authority::authorize_instance_authority(
-                                record,
-                                Some(&result),
-                                context,
-                                crate::managed_agents::device_authority::InstanceAuthorityAction::Update,
-                            ).is_ok()
-                        }))
-            })
-            .map(|record| record.pubkey.clone())
-            .collect();
-        records.retain(|r| authorized.contains(&r.pubkey));
-        let mut params: ProfileSyncParams = Vec::new();
-        let mut agents_modified = false;
-        let workspace_relay = fence.scope.relay_url.clone();
-
-        // Propagate the display_name rename to instances that still
-        // carry the old definition display_name (pool-named instances
-        // keep their individualised name) in one pass; the loop below
-        // only decides which records need a relay profile sync.
-        let renamed: Vec<String> = if name_changed {
-            propagate_persona_name_rename(
-                &mut records,
-                &result.id,
-                &old_display_name,
-                &result.display_name,
-            )
+            // The runtime moved: save the definition alone, as before.
+            None
         } else {
-            Vec::new()
-        };
+            use crate::managed_agents::device_authority::{
+                authorize_instance_authority, InstanceAuthorityAction,
+            };
+            let authorized: std::collections::HashSet<_> = records
+                .iter()
+                .filter(|record| {
+                    record.persona_id.as_deref() == Some(result.id.as_str())
+                        && (result.share_across_devices == Some(true)
+                            || c.as_ref().is_some_and(|context| {
+                                authorize_instance_authority(
+                                    record,
+                                    Some(&result),
+                                    context,
+                                    InstanceAuthorityAction::Update,
+                                )
+                                .is_ok()
+                            }))
+                })
+                .map(|record| record.pubkey.clone())
+                .collect();
+            records.retain(|r| authorized.contains(&r.pubkey));
+            let mut params: ProfileSyncParams = Vec::new();
+            let mut agents_modified = false;
+            let workspace_relay = fence.scope.relay_url.clone();
 
-        for record in records.iter_mut() {
-            if record.persona_id.as_deref() != Some(&result.id) {
-                continue;
+            // Propagate the display_name rename to instances that still
+            // carry the old definition display_name (pool-named instances
+            // keep their individualised name) in one pass; the loop below
+            // only decides which records need a relay profile sync.
+            let renamed: Vec<String> = if name_changed {
+                propagate_persona_name_rename(
+                    &mut records,
+                    &result.id,
+                    &old_display_name,
+                    &result.display_name,
+                )
+            } else {
+                Vec::new()
+            };
+
+            // Propagate a changed parallelism to instances that still track the
+            // definition value. The restart badge is derived by comparing the
+            // record with the spawn snapshot, so saving the record is enough;
+            // running agents adopt the value on their next restart.
+            if parallelism_changed {
+                let updated = propagate_persona_parallelism(
+                    &mut records,
+                    &result.id,
+                    old_parallelism,
+                    result.parallelism,
+                );
+                agents_modified = agents_modified || !updated.is_empty();
+                tracing::info!(
+                    persona_id = %result.id,
+                    updated = updated.len(),
+                    "persona parallelism changed; propagated to linked agents"
+                );
             }
-            let was_renamed = renamed.contains(&record.pubkey);
-            let update = prepare_linked_profile_update(
-                record,
-                &result,
-                was_renamed,
-                avatar_changed,
-                about_changed,
-            );
 
-            agents_modified = agents_modified || update.record_changed;
-            if update.profile_sync_required {
-                if let Ok(Some(agent_keys)) = resolve_keys(record) {
-                    let relay_url = crate::relay::effective_agent_relay_url(
-                        &record.relay_url,
-                        &workspace_relay,
-                    );
-                    params.push((
-                        agent_keys,
-                        relay_url,
-                        record.name.clone(),
-                        update.profile_avatar,
-                        new_about.clone(),
-                        record.auth_tag.clone(),
-                        record.pubkey.clone(),
-                        fence.clone(),
-                    ));
+            for record in records.iter_mut() {
+                if record.persona_id.as_deref() != Some(&result.id) {
+                    continue;
+                }
+                let was_renamed = renamed.contains(&record.pubkey);
+                let update = prepare_linked_profile_update(
+                    record,
+                    &result,
+                    was_renamed,
+                    avatar_changed,
+                    about_changed,
+                );
+
+                agents_modified = agents_modified || update.record_changed;
+                if update.profile_sync_required {
+                    if let Ok(Some(agent_keys)) = resolve_keys(record) {
+                        let relay_url = crate::relay::effective_agent_relay_url(
+                            &record.relay_url,
+                            &workspace_relay,
+                        );
+                        params.push((
+                            agent_keys,
+                            relay_url,
+                            record.name.clone(),
+                            update.profile_avatar,
+                            new_about.clone(),
+                            record.auth_tag.clone(),
+                            record.pubkey.clone(),
+                            fence.clone(),
+                        ));
+                    }
                 }
             }
-        }
 
-        if agents_modified {
-            crate::managed_agents::storage::save_restore_records_with(
-                app,
-                &records,
-                &std::collections::HashSet::new(),
-                |_| {},
-            )?;
-            // Keep retained kind:30177 identity records in lockstep with
-            // the rename (#2423): `record.name` is part of the published
-            // identity projection, so skipping this strands the relay on
-            // the stale name→pubkey binding until the next boot reconcile.
-            // Avatar-only edits are excluded — the avatar is not in the
-            // projection, so retaining would be a guaranteed no-op.
-            for record in records.iter().filter(|r| renamed.contains(&r.pubkey)) {
-                retain_instance(app, state, record);
-            }
+            Some((records, params, agents_modified, renamed))
         }
-
-        params
     } else {
-        Vec::new()
+        None
     };
+
+    match propagation.as_ref().filter(|(_, _, modified, _)| *modified) {
+        Some((records, ..)) => {
+            crate::managed_agents::save_personas_with_instances(app, &personas, records)?
+        }
+        None => save_personas(app, &personas)?,
+    }
+
+    let retained = retain(app, state, &result)?;
+    refresh();
+
+    let Some((records, sync_params, agents_modified, renamed)) = propagation else {
+        return Ok((result, retained, Vec::new()));
+    };
+    if agents_modified {
+        // Keep retained kind:30177 identity records in lockstep with
+        // the rename (#2423): `record.name` is part of the published
+        // identity projection, so skipping this strands the relay on
+        // the stale name→pubkey binding until the next boot reconcile.
+        // Avatar-only edits are excluded — the avatar is not in the
+        // projection, so retaining would be a guaranteed no-op.
+        for record in records.iter().filter(|r| renamed.contains(&r.pubkey)) {
+            retain_instance(app, state, record);
+        }
+    }
 
     Ok((result, retained, sync_params))
 }

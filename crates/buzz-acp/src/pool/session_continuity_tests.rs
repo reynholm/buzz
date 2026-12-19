@@ -1,4 +1,7 @@
-use super::super::{run_prompt_task, ChannelInfoResolver, FlushBatch, PromptOutcome, RestClient};
+use super::super::{
+    apply_completed_before_control_signal, run_prompt_task, AgentModelCapabilities,
+    ChannelInfoResolver, ControlSignal, FlushBatch, PromptOutcome, PromptSource, RestClient,
+};
 use super::*;
 use crate::acp::{AcpClient, StopReason};
 use crate::session_store::SessionRecord;
@@ -8,11 +11,26 @@ use std::time::Duration;
 
 /// Fake ACP adapter. Logs every method to `$LOG`; `RESUME_CAP=1` advertises
 /// resume, `RESUME_ERROR=1` answers resume with -32002, `DELAY=<secs>` delays
-/// every session/new and session/resume answer.
+/// every session/new and session/resume answer. `MODELS=config|available`
+/// advertises models `model-a` and `model-b` in session/new (as a model
+/// configOption or as availableModels), `RESUME_MODELS=1` in session/resume
+/// too; `SWITCHES=<path>` logs the params of every model switch request,
+/// `REJECT_SWITCH=1` refuses them, `REJECT_MODEL=<id>` only those to `<id>`.
+/// `STOPS=<reason>,<reason>,...` names the
+/// stop reason of each prompt in turn (the last one repeats).
+/// `UNKNOWN_SESSION=<id>` answers a prompt of session `<id>` as the buzz agent
+/// answers one of a session it does not know.
 const ADAPTER: &str = r#"
 import json, os, subprocess, sys, time
 log = open(os.environ['LOG'], 'a', buffering=1)
 delay = float(os.environ.get('DELAY', '0'))
+def catalog():
+    kind = os.environ.get('MODELS')
+    if kind == 'config':
+        return {'configOptions': [{'configId': 'model', 'category': 'model', 'currentValue': 'model-a', 'options': [{'value': 'model-a'}, {'value': 'model-b'}]}]}
+    if kind == 'available':
+        return {'models': {'currentModelId': 'model-a', 'availableModels': [{'modelId': 'model-a'}, {'modelId': 'model-b'}]}}
+    return {}
 created = 0
 prompt_count = 0
 for line in sys.stdin:
@@ -43,7 +61,7 @@ for line in sys.stdin:
         created += 1
         if os.environ.get('NEW_ADVERTISE') == '1':
             print(json.dumps({'jsonrpc':'2.0','method':'session/update','params':{'sessionId':f'new-{created}','update':{'sessionUpdate':'available_commands_update','availableCommands':[{'name':'compact','description':'Compact'}]}}}),flush=True)
-        reply['result'] = {'sessionId': f'new-{created}'}
+        reply['result'] = {'sessionId': f'new-{created}', **catalog()}
     elif method == 'session/resume':
         if os.environ.get('COMPACT_STATUS'):
             print(json.dumps({'jsonrpc':'2.0','method':'session/update','params':{'sessionId':req['params']['sessionId'],'update':{'sessionUpdate':'available_commands_update','availableCommands':[{'name':'compact','description':'Compact'}]}}}),flush=True)
@@ -54,8 +72,16 @@ for line in sys.stdin:
         if os.environ.get('RESUME_ERROR') == '1':
             reply['error'] = {'code': -32002, 'message': 'Resource not found'}
         else:
-            reply['result'] = {}
+            reply['result'] = catalog() if os.environ.get('RESUME_MODELS') == '1' else {}
     elif method == 'session/prompt':
+        if os.environ.get('CLOSE_STDOUT'):
+            os.close(1)
+            time.sleep(12)
+            break
+        if req['params']['sessionId'] == os.environ.get('UNKNOWN_SESSION'):
+            reply['error'] = {'code': -32602, 'message': 'session/prompt: unknown session'}
+            print(json.dumps(reply), flush=True)
+            continue
         time.sleep(float(os.environ.get('PROMPT_DELAY', '0')))
         if os.environ.get('CHECK_STARTED_ROOT'):
             import pathlib
@@ -104,9 +130,18 @@ for line in sys.stdin:
             reply['error'] = {'code': int(os.environ.get('FAIL_PROMPT_CODE','-32000')), 'message': 'deliberate prompt failure'}
             if os.environ.get('KIMI_ERROR'): reply['error'] = json.loads(os.environ['KIMI_ERROR'])
         else:
-            reply['result'] = {'stopReason': os.environ.get('STATUS_STOP','end_turn')}
+            stops = os.environ.get('STOPS', '').split(',')
+            stop = stops[min(prompt_count, len(stops)) - 1] if os.environ.get('STOPS') else os.environ.get('STATUS_STOP','end_turn')
+            reply['result'] = {'stopReason': stop}
     else:
-        reply['result'] = {}
+        if method in ('session/set_config_option', 'session/set_model') and os.environ.get('SWITCHES'):
+            with open(os.environ['SWITCHES'], 'a') as out:
+                out.write(json.dumps({'method': method, **req['params']}) + '\n')
+        picked = req['params'].get('value', req['params'].get('modelId'))
+        if method in ('session/set_config_option', 'session/set_model') and (os.environ.get('REJECT_SWITCH') == '1' or picked == os.environ.get('REJECT_MODEL')):
+            reply['error'] = {'code': -32602, 'message': 'model not accepted'}
+        else:
+            reply['result'] = {}
     print(json.dumps(reply), flush=True)
 "#;
 
@@ -154,9 +189,6 @@ impl Fixture {
             state: SessionState::with_store(Some(self.store.clone())),
             model_capabilities: None,
             desired_model: None,
-            model_overridden: false,
-            desired_model_request_id: None,
-            desired_model_pending_ack: false,
             startup_effort: None,
             agent_name: "fake-acp".into(),
             goose_system_prompt_supported: None,
@@ -219,6 +251,8 @@ fn live_session(store: &SessionStore, ctx: &PromptContext, sid: &str) -> LiveSes
         standing_context_sent: false,
         delivered_event_ids: Vec::new(),
         hydrated_thread_roots: Vec::new(),
+        model_overridden: false,
+        initial_message_pending: false,
     }
 }
 
@@ -241,6 +275,7 @@ fn me(store_instance: Uuid) -> ResumeContext {
         model: None,
         instance: store_instance,
         worker_index: 0,
+        lease: None,
         resume_supported: true,
         poisoned: false,
     }
@@ -260,6 +295,8 @@ fn stored(live: impl FnOnce(&mut LiveSession)) -> LoadOutcome {
         standing_context_sent: false,
         delivered_event_ids: Vec::new(),
         hydrated_thread_roots: Vec::new(),
+        model_overridden: false,
+        initial_message_pending: false,
     };
     live(&mut session);
     LoadOutcome::Found(Box::new(SessionRecord {
@@ -271,6 +308,7 @@ fn stored(live: impl FnOnce(&mut LiveSession)) -> LoadOutcome {
         restart_status: None,
         live: Some(session),
         reason: None,
+        discarded_by: None,
     }))
 }
 
@@ -331,6 +369,7 @@ fn decision_tombstone_is_discarded() {
         restart_status: None,
         live: None,
         reason: Some(SessionReason::Discarded),
+        discarded_by: Some(DiscardCause::UserRestart),
     }));
     assert_eq!(
         new_reason(decide(tombstone, me(ME), false)),
@@ -347,15 +386,49 @@ fn decision_unfinished_claim_is_first_in_thread() {
 }
 
 #[test]
-fn decision_model_change_is_config_changed() {
-    assert_eq!(
-        new_reason(decide(
-            stored(|l| l.model = Some("other".into())),
-            me(ME),
-            false
-        )),
-        SessionReason::ConfigChanged
-    );
+fn decision_model_change_resumes_the_session() {
+    // The record's model is the desired model of the scope: a different one
+    // is applied to the resumed session instead of replacing the session.
+    for (stored_model, my_model) in [
+        (Some("model-a"), Some("model-b")),
+        (None, Some("model-b")),
+        (Some("model-a"), None),
+    ] {
+        let lease = Uuid::from_u128(7);
+        let mut ctx = me(ME);
+        ctx.model = my_model.map(str::to_owned);
+        ctx.lease = Some(lease);
+        assert_eq!(
+            resume_reason(decide(
+                stored(|l| {
+                    l.lease = lease;
+                    l.model = stored_model.map(str::to_owned);
+                }),
+                ctx,
+                false
+            )),
+            SessionReason::WorkerCrash,
+            "stored {stored_model:?}, mine {my_model:?}"
+        );
+    }
+}
+
+#[test]
+fn decision_adapter_or_cwd_change_is_config_changed() {
+    let changes: [fn(&mut LiveSession); 3] = [
+        |l| l.adapter = "other-acp".into(),
+        |l| l.cwd = "/other".into(),
+        |l| {
+            l.cwd = "/other".into();
+            l.model = Some("model-b".into());
+        },
+    ];
+    for change in changes {
+        assert_eq!(
+            new_reason(decide(stored(change), me(ME), false)),
+            SessionReason::ConfigChanged
+        );
+    }
 }
 
 #[test]
@@ -420,10 +493,23 @@ fn decision_departed_resumes_with_departure_reason() {
 }
 
 #[test]
-fn decision_same_slot_unmarked_resumes_as_worker_crash() {
+fn decision_same_slot_resumes_only_with_the_workers_own_lease() {
+    let lease = Uuid::from_u128(7);
+    let mut ctx = me(ME);
+    ctx.lease = Some(lease);
     assert_eq!(
-        resume_reason(decide(stored(|_| {}), me(ME), false)),
+        resume_reason(decide(stored(|l| l.lease = lease), ctx, false)),
         SessionReason::WorkerCrash
+    );
+}
+
+#[test]
+fn decision_same_slot_record_of_a_previous_process_is_live_elsewhere() {
+    // A replacement process of the slot does not hold the lease: the
+    // previous process's stop was never confirmed.
+    assert_eq!(
+        new_reason(decide(stored(|_| {}), me(ME), false)),
+        SessionReason::LiveElsewhere
     );
 }
 
@@ -467,10 +553,135 @@ fn invalidate_scope_writes_tombstone() {
     let fixture = Fixture::new();
     let scope = scope();
     let (mut state, _) = owned_state(&fixture, &scope, "s-1");
-    assert!(state.invalidate_scope(&scope));
+    assert!(state.invalidate_scope(&scope, DiscardCause::UserRestart));
     let record = fixture.record(&scope);
     assert_eq!(record.live, None);
     assert_eq!(record.reason, Some(SessionReason::Discarded));
+    assert_eq!(record.discarded_by, Some(DiscardCause::UserRestart));
+}
+
+#[test]
+fn channel_removal_invalidation_records_channel_removed() {
+    let fixture = Fixture::new();
+    let scope = scope();
+    let (mut state, _) = owned_state(&fixture, &scope, "s-1");
+    assert_eq!(state.invalidate_channel(&scope.channel_id()), 1);
+    let record = fixture.record(&scope);
+    assert_eq!(record.live, None);
+    assert_eq!(record.reason, Some(SessionReason::Discarded));
+    assert_eq!(record.discarded_by, Some(DiscardCause::ChannelRemoved));
+}
+
+#[test]
+fn rotate_after_natural_completion_records_user_restart() {
+    let fixture = Fixture::new();
+    let scope = scope();
+    let (mut state, _) = owned_state(&fixture, &scope, "s-1");
+    apply_completed_before_control_signal(
+        &mut state,
+        None,
+        &PromptSource::Channel(scope.clone()),
+        &ControlSignal::Rotate,
+    );
+    let record = fixture.record(&scope);
+    assert_eq!(record.live, None);
+    assert_eq!(record.discarded_by, Some(DiscardCause::UserRestart));
+}
+
+/// A cached catalog offering `model-a` and `model-b`, either as a model
+/// configOption or as availableModels.
+fn model_catalog(kind: &str) -> AgentModelCapabilities {
+    let (config_options_raw, available_models_raw) = match kind {
+        "config" => (
+            vec![serde_json::json!({
+                "configId": "model",
+                "category": "model",
+                "currentValue": "model-a",
+                "options": [{"value": "model-a"}, {"value": "model-b"}],
+            })],
+            None,
+        ),
+        "available" => (
+            Vec::new(),
+            Some(serde_json::json!({
+                "currentModelId": "model-a",
+                "availableModels": [{"modelId": "model-a"}, {"modelId": "model-b"}],
+            })),
+        ),
+        _ => (Vec::new(), None),
+    };
+    AgentModelCapabilities {
+        config_options_raw,
+        available_models_raw,
+        thought_level_config_id: None,
+    }
+}
+
+fn switch_to(model: &str) -> ControlSignal {
+    ControlSignal::SwitchModel {
+        model_id: model.into(),
+        request_id: Some("pick-1".into()),
+    }
+}
+
+#[test]
+fn switch_model_after_natural_completion_keeps_the_session() {
+    for kind in ["config", "available"] {
+        let fixture = Fixture::new();
+        let scope = scope();
+        let (mut state, lease) = owned_state(&fixture, &scope, "s-1");
+        apply_completed_before_control_signal(
+            &mut state,
+            Some(&model_catalog(kind)),
+            &PromptSource::Channel(scope.clone()),
+            &switch_to("model-b"),
+        );
+        assert_eq!(
+            state.sessions.get(&scope).map(String::as_str),
+            Some("s-1"),
+            "{kind}"
+        );
+        let live = fixture.record(&scope).live.expect("the session is kept");
+        assert_eq!(live.session_id, "s-1");
+        assert_eq!(live.lease, lease);
+        assert_eq!(live.model.as_deref(), Some("model-b"), "{kind}");
+        assert!(live.model_overridden, "{kind}");
+        let pending = &state.pending_model_switches[&scope];
+        assert_eq!(pending.desired.model_id, "model-b");
+        assert_eq!(pending.desired.request_id.as_deref(), Some("pick-1"));
+        assert!(pending.desired.ack, "a busy pick reports its outcome");
+        assert_eq!(
+            pending.revert,
+            Some(RecordedModel {
+                model: None,
+                overridden: false
+            }),
+            "{kind}: the record's previous model"
+        );
+    }
+}
+
+#[test]
+fn switch_model_without_a_model_catalog_discards_as_model_unsupported() {
+    for caps in [None, Some(model_catalog("none"))] {
+        let fixture = Fixture::new();
+        let scope = scope();
+        let (mut state, _) = owned_state(&fixture, &scope, "s-1");
+        apply_completed_before_control_signal(
+            &mut state,
+            caps.as_ref(),
+            &PromptSource::Channel(scope.clone()),
+            &switch_to("model-b"),
+        );
+        assert!(!state.sessions.contains_key(&scope));
+        assert_eq!(
+            state.pending_model_switches[&scope].desired.model_id, "model-b",
+            "the scope's next session applies the pick"
+        );
+        let record = fixture.record(&scope);
+        assert_eq!(record.live, None);
+        assert_eq!(record.discarded_by, Some(DiscardCause::ModelUnsupported));
+    }
 }
 
 #[test]
@@ -483,21 +694,34 @@ fn stale_owner_invalidation_keeps_newer_record() {
         .store
         .claim(&scope, &expect, live_session(&fixture.store, &ctx(), "s-b"))
         .unwrap();
-    stale.invalidate_scope(&scope);
+    stale.invalidate_scope(&scope, DiscardCause::UserRestart);
     let live = fixture.record(&scope).live.unwrap();
     assert_eq!(live.session_id, "s-b");
     assert_eq!(live.lease, newer);
 }
 
-#[test]
-fn invalidate_all_marks_worker_crash_without_tombstone() {
+#[tokio::test]
+async fn release_all_keeps_the_record_live_until_the_stop_settles() {
     let fixture = Fixture::new();
     let scope = scope();
-    let (mut state, _) = owned_state(&fixture, &scope, "s-1");
-    state.invalidate_all();
+    let (mut state, lease) = owned_state(&fixture, &scope, "s-1");
+    state.release_all();
     assert!(state.sessions.is_empty());
+    assert_eq!(state.leases.get(&scope), Some(&lease));
+    assert_eq!(fixture.record(&scope).live.unwrap().departed, None);
+    let bound = crate::pool::HOLD_DEPARTING_HOLDER_TIMEOUT;
+    let now = tokio::time::Instant::now();
+    assert!(
+        fixture
+            .store
+            .departure_pending(&scope, now, bound)
+            .is_some(),
+        "the store knows the record is departing"
+    );
+    state.depart_durable_all(Departure::WorkerCrash);
     let live = fixture.record(&scope).live.unwrap();
     assert_eq!(live.departed, Some(Departure::WorkerCrash));
+    assert_eq!(fixture.store.departure_pending(&scope, now, bound), None);
 }
 
 #[test]
@@ -654,7 +878,9 @@ fn rotate_during_calls(
                 .filter(|line| *line == method)
                 .count();
             if calls > rotated {
-                store.discard_scope(&scope).unwrap();
+                store
+                    .discard_scope(&scope, DiscardCause::UserRestart)
+                    .unwrap();
                 rotated += 1;
             }
             std::thread::sleep(Duration::from_millis(10));
@@ -732,6 +958,15 @@ async fn ownership_lost_three_times_runs_unpersisted() {
 }
 
 // ---- run_prompt_task: the production seams ----
+
+/// The model switch requests the adapter received, in order.
+fn switches(path: &std::path::Path) -> Vec<serde_json::Value> {
+    std::fs::read_to_string(path)
+        .unwrap_or_default()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
 
 fn mention(keys: &Keys, channel_id: Uuid, root: Option<&str>, text: &str) -> nostr::Event {
     let mut tags = vec![Tag::parse(["h", channel_id.to_string().as_str()]).unwrap()];
@@ -813,7 +1048,9 @@ async fn max_turns_survives_resume() {
         !agent.state.sessions.contains_key(&scope),
         "the second successful turn reaches max_turns and rotates"
     );
-    assert_eq!(fixture.record(&scope).live, None);
+    let record = fixture.record(&scope);
+    assert_eq!(record.live, None);
+    assert_eq!(record.discarded_by, Some(DiscardCause::TurnLimit));
 }
 
 #[tokio::test]
@@ -856,8 +1093,17 @@ async fn idle_worker_transport_death_keeps_session_resumable() {
         .live
         .expect("transport death must not tombstone the provider session");
     assert_eq!(live.session_id, sid);
-    assert_eq!(live.departed, Some(Departure::WorkerCrash));
-    drop(result.agent);
+    // The result handler respawns the worker; its sessions depart once the
+    // old process has stopped.
+    assert!(result
+        .agent
+        .shut_down_and_depart(Departure::WorkerCrash)
+        .await
+        .is_none());
+    assert_eq!(
+        fixture.record(&scope).live.unwrap().departed,
+        Some(Departure::WorkerCrash)
+    );
     let replacement = fixture.agent(&[("RESUME_CAP", "1")]).await;
     let mut replacement = run_turn(replacement, &ctx, batch(&scope, follow)).await;
     assert_eq!(replacement.state.sessions[&scope], sid);
@@ -934,9 +1180,6 @@ async fn idle_worker(
         state,
         model_capabilities: None,
         desired_model: None,
-        model_overridden: false,
-        desired_model_request_id: None,
-        desired_model_pending_ack: false,
         startup_effort: None,
         agent_name: "fake-acp".into(),
         goose_system_prompt_supported: None,
@@ -959,6 +1202,7 @@ fn decision_now(fixture: &Fixture, scope: &SessionScope) -> ResumeDecision {
         model: None,
         instance: fixture.store.instance(),
         worker_index: 0,
+        lease: None,
         resume_supported: true,
         poisoned: fixture.store.is_poisoned(scope),
     };
@@ -974,7 +1218,7 @@ async fn pool_sleep_marks_every_idle_session() {
         Some(idle_worker(&fixture, 1, &b, "s-b").await),
     ]);
     pool.set_session_store(Some(fixture.store.clone()));
-    pool.depart_idle_sessions(Departure::IdleSleep);
+    pool.shut_down_idle_workers(Departure::IdleSleep).await;
     for scope in [&a, &b] {
         assert_eq!(
             fixture.record(scope).live.unwrap().departed,
@@ -1413,3 +1657,12 @@ mod compaction_tests;
 
 #[path = "restart_status_runtime_tests.rs"]
 mod restart_status_tests;
+
+#[path = "session_keep_tests.rs"]
+mod keep_tests;
+
+#[path = "session_error_tests.rs"]
+mod error_tests;
+
+#[path = "session_turn_limit_tests.rs"]
+mod turn_limit_tests;

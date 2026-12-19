@@ -16,9 +16,6 @@ async fn original() -> OwnedAgent {
         state: SessionState::default(),
         model_capabilities: None,
         desired_model: None,
-        model_overridden: false,
-        desired_model_request_id: None,
-        desired_model_pending_ack: false,
         startup_effort: None,
         agent_name: "probe".into(),
         goose_system_prompt_supported: None,
@@ -58,6 +55,7 @@ async fn retirement_shutdown_retries_original_parked_after_snapshot_failure() {
             crash_recovery: false,
             report: TerminationReport::Unverified,
             retained: Some(agent),
+            reap_departure: None,
         }),
     };
     assert!(finish(&mut pool, &controls, &mut parked, &mut result));

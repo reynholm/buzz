@@ -144,7 +144,7 @@ impl SessionStore {
                 if orphans.is_empty() {
                     continue;
                 }
-                let result = self.update_with_quarantine(
+                let result = self.update_with_failure(
                     &path,
                     |current| {
                         let mut record = current.cloned().ok_or(StoreError::Conflict)?;
@@ -168,7 +168,7 @@ impl SessionStore {
                         }
                         Ok(record)
                     },
-                    false,
+                    WriteFailure::KeepPrevious,
                 );
                 match result {
                     Ok(()) => progress
