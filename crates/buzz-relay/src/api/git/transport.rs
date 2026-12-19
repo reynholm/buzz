@@ -4382,10 +4382,24 @@ mod track_c_tests {
             fail_ref_state_insert: false,
         };
         let finalize_state = Arc::clone(&state);
-        let finalize =
+        let mut finalize =
             tokio::spawn(async move { finalize_push_inner(&finalize_state, ctx, &hooks).await });
 
-        gate.reached.notified().await;
+        tokio::select! {
+            () = gate.reached.notified() => {}
+            completed = &mut finalize => {
+                let response = completed.expect("finalize task");
+                let status = response.status();
+                let body = axum::body::to_bytes(response.into_body(), 4096)
+                    .await
+                    .expect("push response body");
+                panic!("push completed before the publication gate: {status} {}", String::from_utf8_lossy(&body));
+            }
+            () = tokio::time::sleep(std::time::Duration::from_secs(15)) => {
+                finalize.abort();
+                panic!("push did not reach the publication gate");
+            }
+        }
         // The land has committed, and its notice with it.
         let notices =
             crate::api::git::manifest_event::notice_hooks::ref_states(&state, community, &repo)
