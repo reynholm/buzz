@@ -2297,7 +2297,7 @@ mod external_infra {
     #[tokio::test]
     #[ignore = "requires isolated Postgres, Redis and MinIO"]
     async fn default_branch_route_permissions_and_protocol() {
-        let f = Fixture::new().await;
+        let f = Fixture::governed().await;
         let before = f.snapshot().await;
         assert_eq!(
             f.call(&f.member, None, None).await.1["head"],
@@ -2781,7 +2781,7 @@ mod external_infra {
     #[tokio::test]
     #[ignore = "requires isolated Postgres, Redis and MinIO"]
     async fn default_branch_push_races_and_fresh_clone() {
-        let f = Fixture::new().await;
+        let f = Fixture::governed().await;
         let a = f.snapshot().await;
         let b = f.snapshot().await;
         let old_digest = a.digest.clone();
@@ -4961,8 +4961,8 @@ mod external_infra {
                 endpoint: std::env::var("BUZZ_TEST_S3_ENDPOINT").unwrap(),
             },
             s3::creds::Credentials::new(
-                Some("buzz_dev"),
-                Some("buzz_dev_secret"),
+                Some(&f.state.config.media.s3_access_key),
+                Some(&f.state.config.media.s3_secret_key),
                 None,
                 None,
                 None,
@@ -7200,8 +7200,8 @@ mod external_infra {
                 endpoint: std::env::var("BUZZ_TEST_S3_ENDPOINT").unwrap(),
             },
             s3::creds::Credentials::new(
-                Some("buzz_dev"),
-                Some("buzz_dev_secret"),
+                Some(&f.state.config.media.s3_access_key),
+                Some(&f.state.config.media.s3_secret_key),
                 None,
                 None,
                 None,
