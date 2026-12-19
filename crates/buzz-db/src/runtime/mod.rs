@@ -2644,7 +2644,8 @@ mod pool_role_tests {
                 "audit",
                 "search",
                 "host_policy",
-                "search_indexer"
+                "search_indexer",
+                "search_primary",
             ]
         );
     }

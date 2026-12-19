@@ -64,9 +64,8 @@ async fn fixture_with_channel_on(
     uuid::Uuid,
 ) {
     use_empty_git_store(&mut state).await;
-    std::sync::Arc::make_mut(&mut state)
-        .config
-        .git_governance_enabled = true;
+    let settings = &mut std::sync::Arc::make_mut(&mut state).config;
+    std::sync::Arc::make_mut(settings).git_governance_enabled = true;
     let tenant = community(&state, "git-evidence").await;
     let keys = Keys::generate();
     let channel = create_channel(&state, &tenant, &keys, &[]).await;

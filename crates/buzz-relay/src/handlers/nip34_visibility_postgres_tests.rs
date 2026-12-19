@@ -518,9 +518,11 @@ async fn nip34_credential_scope_is_per_session() {
 
 async fn state_with_ingest_limits() -> Arc<AppState> {
     let mut app = (*state().await).clone();
-    app.config.git_governance_enabled = true;
-    app.search = buzz_search::SearchService::new(app.db.pool().clone())
-        .with_git_primary_pool(app.db.pool().clone());
+    Arc::make_mut(&mut app.config).git_governance_enabled = true;
+    app.search = Arc::new(
+        buzz_search::SearchService::new(app.db.pool().clone())
+            .with_git_primary_pool(app.db.pool().clone()),
+    );
     let redis_url = std::env::var("REDIS_URL").unwrap_or_else(|_| "redis://127.0.0.1:6379".into());
     let redis = buzz_pubsub::redis_connection(&redis_url).expect("Redis pool");
     app.admission_rate_limiter = Arc::new(buzz_pubsub::rate_limiter::RedisRateLimiter::new(redis));

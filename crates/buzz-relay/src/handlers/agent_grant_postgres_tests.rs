@@ -132,6 +132,7 @@ impl Grants {
 
     async fn publish(&self, event: Event) -> Result<IngestResult, IngestError> {
         let auth = IngestAuth::Http {
+            issuer: None,
             pubkey: event.pubkey,
             scopes: vec![buzz_auth::Scope::UsersWrite],
             auth_method: HttpAuthMethod::Nip98,

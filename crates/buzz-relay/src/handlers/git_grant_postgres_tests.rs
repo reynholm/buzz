@@ -84,7 +84,7 @@ impl F {
     /// An owner who owns a repository's channel and has recorded an agent.
     async fn new() -> Self {
         let mut state = state().await;
-        Arc::make_mut(&mut state).config.git_governance_enabled = true;
+        Arc::make_mut(&mut Arc::make_mut(&mut state).config).git_governance_enabled = true;
         let tenant = community(&state, "git-grants").await;
         let owner = Keys::generate();
         let channel = create_channel(&state, &tenant, &owner, &[]).await;
