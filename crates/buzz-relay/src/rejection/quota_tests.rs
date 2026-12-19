@@ -261,7 +261,7 @@ async fn an_agent_rate_tier_sets_its_message_limit_and_humans_ignore_it() {
     use crate::admission::agent_tier::{self, AgentTier};
 
     let mut state = state_with_limits(2, 3, 100).await;
-    state.config.agent_rate_tiers_enabled = true;
+    Arc::make_mut(&mut state.config).agent_rate_tiers_enabled = true;
     let mut auth = state.auth.config().clone();
     auth.rate_limits.agent_elevated_messages_per_min = 4;
     auth.rate_limits.agent_platform_messages_per_min = 5;

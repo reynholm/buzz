@@ -28,7 +28,7 @@ use crate::{
     state::{tests::build_test_state, AppState},
 };
 
-const ADMIN_HOST: &str = "admin.example.org";
+pub(super) const ADMIN_HOST: &str = "admin.example.org";
 const LIMIT_PATH: &str = "/api/admin/v1/migration-write-limit";
 const TEST_LIMIT_KEY: &str = "buzz:ratelimit:migration_writes";
 
