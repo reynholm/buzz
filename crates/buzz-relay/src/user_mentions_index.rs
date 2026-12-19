@@ -227,7 +227,7 @@ mod tests {
                 .execute(db.pool())
                 .await
                 .expect("community");
-            let scope = buzz_db::Scope::Home(buzz_core::CommunityId::from_uuid(community));
+            let community_id = buzz_core::CommunityId::from_uuid(community);
             let (author, who, other) = (
                 nostr::Keys::generate(),
                 nostr::Keys::generate(),
@@ -274,12 +274,17 @@ mod tests {
             // Serving goes on: writes are admitted, queue nothing, and the marker
             // and the worker are still inactive.
             tokio::time::timeout(Duration::from_secs(10), async {
-                db.replace_addressable_event(scope.clone(), &mention_list(&author, &who, now - 20))
-                    .await
-                    .expect("first list");
                 db.replace_addressable_event(
-                    scope.clone(),
+                    community_id,
+                    &mention_list(&author, &who, now - 20),
+                    None,
+                )
+                .await
+                .expect("first list");
+                db.replace_addressable_event(
+                    community_id,
                     &mention_list(&author, &other, now - 10),
+                    None,
                 )
                 .await
                 .expect("second list");
@@ -304,13 +309,17 @@ mod tests {
 
             // Queued work drains: a list that mentions `who` is indexed, and its
             // replacement removes the row.
-            db.replace_addressable_event(scope.clone(), &mention_list(&author, &who, now))
+            db.replace_addressable_event(community_id, &mention_list(&author, &who, now), None)
                 .await
                 .expect("third list");
             assert!(until(&db, community, 1).await, "the worker indexes the row");
-            db.replace_addressable_event(scope, &mention_list(&author, &other, now + 10))
-                .await
-                .expect("fourth list");
+            db.replace_addressable_event(
+                community_id,
+                &mention_list(&author, &other, now + 10),
+                None,
+            )
+            .await
+            .expect("fourth list");
             assert!(
                 until_only(&db, community, &other).await,
                 "and takes it back"
@@ -389,7 +398,7 @@ mod tests {
                 .execute(db.pool())
                 .await
                 .expect("community");
-            let scope = buzz_db::Scope::Home(buzz_core::CommunityId::from_uuid(community));
+            let community_id = buzz_core::CommunityId::from_uuid(community);
 
             let outage = Arc::new(AtomicUsize::new(0));
             let mut settings = policy();
@@ -414,15 +423,19 @@ mod tests {
                 nostr::Keys::generate(),
             );
             let now = nostr::Timestamp::now().as_secs();
-            db.replace_addressable_event(scope.clone(), &mention_list(&author, &who, now - 10))
-                .await
-                .expect("first list");
+            db.replace_addressable_event(
+                community_id,
+                &mention_list(&author, &who, now - 10),
+                None,
+            )
+            .await
+            .expect("first list");
             assert!(until(&db, community, 1).await, "the row is indexed");
 
             // The database becomes unreachable for the handler, and the list is
             // replaced: the old row is stale and only the queued item knows.
             outage.store(30, Ordering::SeqCst);
-            db.replace_addressable_event(scope, &mention_list(&author, &other, now))
+            db.replace_addressable_event(community_id, &mention_list(&author, &other, now), None)
                 .await
                 .expect("second list");
             assert!(
