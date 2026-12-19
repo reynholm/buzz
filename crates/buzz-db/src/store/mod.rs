@@ -10,6 +10,8 @@ pub mod allowlist;
 pub mod api_token;
 /// Relay-scoped archived identity persistence (NIP-IA).
 pub mod archived_identities;
+/// Per-community audit log storage.
+pub mod audit_log;
 /// Durable data backfills: lifecycle, claims, fenced batches and validation.
 pub mod backfill;
 /// Channel lifecycle and metadata persistence.

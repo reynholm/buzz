@@ -148,6 +148,14 @@ pub enum DbError {
 }
 
 impl DbError {
+    /// Whether PostgreSQL reported an unavailable lock (SQLSTATE 55P03).
+    pub fn is_lock_not_available(&self) -> bool {
+        matches!(
+            self,
+            Self::Sqlx(sqlx::Error::Database(db)) if db.code().as_deref() == Some("55P03")
+        )
+    }
+
     /// Whether Postgres cancelled the statement (SQLSTATE 57014:
     /// `statement_timeout` or an explicit cancel).
     ///

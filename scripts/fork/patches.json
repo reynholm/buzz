@@ -28134,6 +28134,16 @@
       "verification_commands": [
         "cargo test --locked -p buzz-relay"
       ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/audit_log.rs",
+      "responsibility": "Keeps audit log SQL, tenant admission and chain appends behind the database store.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

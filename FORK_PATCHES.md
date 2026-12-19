@@ -20393,3 +20393,11 @@ Keeps invitation recovery assertions on the same home directory scope as live au
 New module: `false`.
 
 - Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-db/src/store/audit_log.rs`
+
+Keeps audit log SQL, tenant admission and chain appends behind the database store.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
