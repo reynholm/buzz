@@ -10605,6 +10605,7 @@ DROP FUNCTION protect_community_deletion_manifest_keys();
                 write_alias: "fixture-v4-g1-write".into(),
             },
             4,
+            true,
         )
         .await
         .expect("register the active search generation")
