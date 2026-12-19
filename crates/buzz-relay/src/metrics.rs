@@ -558,13 +558,15 @@ pub struct DbPoolMetricsInput {
     /// Optional search indexer pool utilization (configured with OpenSearch;
     /// empty unless this relay holds the indexer lease).
     pub search_indexer: Option<buzz_db::DbPoolStats>,
+    /// Optional dedicated primary search pool utilization.
+    pub search_primary: Option<buzz_db::DbPoolStats>,
 }
 
 /// Record fixed-cardinality utilization for every physical Postgres pool role.
 ///
 /// Optional roles emit zero-valued utilization when absent so the unified
-/// scrape always contains six roles by two states, six maximum-capacity
-/// series, and six configured series. The original writer and reader gauges
+/// scrape always contains a fixed set of roles, each with two utilization states,
+/// one maximum-capacity series, and one configured series. The original writer and reader gauges
 /// are also emitted unchanged for dashboard compatibility.
 pub fn record_db_pool_metrics(input: DbPoolMetricsInput) {
     let DbPoolMetricsInput {
@@ -574,6 +576,7 @@ pub fn record_db_pool_metrics(input: DbPoolMetricsInput) {
         search,
         host_policy,
         search_indexer,
+        search_primary,
     } = input;
     let pools = [
         Some(writer),
@@ -582,6 +585,7 @@ pub fn record_db_pool_metrics(input: DbPoolMetricsInput) {
         Some(search),
         Some(host_policy),
         search_indexer,
+        search_primary,
     ];
     for (role, stats) in buzz_db::DbPoolRole::ALL.into_iter().zip(pools) {
         let role = role.as_str();
@@ -1360,6 +1364,7 @@ mod contract_tests {
                     max: 10,
                 },
                 search_indexer: None,
+                search_primary: None,
             });
         });
 
@@ -1376,13 +1381,13 @@ mod contract_tests {
             .lines()
             .filter(|line| line.starts_with("buzz_db_pool_configured{"))
             .collect::<Vec<_>>();
-        assert_eq!(connections.len(), 12, "unexpected scrape:\n{scrape}");
-        assert_eq!(max_connections.len(), 6, "unexpected scrape:\n{scrape}");
-        assert_eq!(configured.len(), 6, "unexpected scrape:\n{scrape}");
+        assert_eq!(connections.len(), 14, "unexpected scrape:\n{scrape}");
+        assert_eq!(max_connections.len(), 7, "unexpected scrape:\n{scrape}");
+        assert_eq!(configured.len(), 7, "unexpected scrape:\n{scrape}");
         assert_eq!(
             connections.len() + max_connections.len() + configured.len(),
-            24,
-            "physical pool contract must stay fixed at 24 raw series:\n{scrape}"
+            28,
+            "physical pool contract must stay fixed at 28 raw series:\n{scrape}"
         );
 
         let roles = connections
@@ -1395,6 +1400,7 @@ mod contract_tests {
                     "search",
                     "host_policy",
                     "search_indexer",
+                    "search_primary",
                 ]
                 .into_iter()
                 .find(|role| line.contains(&format!(r#"pool_role="{role}""#)))
@@ -1408,7 +1414,8 @@ mod contract_tests {
                 "audit",
                 "search",
                 "host_policy",
-                "search_indexer"
+                "search_indexer",
+                "search_primary",
             ])
         );
         assert!(connections
@@ -1500,6 +1507,7 @@ mod contract_tests {
                     max: 10,
                 },
                 search_indexer: None,
+                search_primary: None,
             });
         });
 
@@ -1550,6 +1558,11 @@ mod contract_tests {
                     idle: 0,
                     max: 6,
                 }),
+                search_primary: Some(buzz_db::DbPoolStats {
+                    size: 0,
+                    idle: 0,
+                    max: 2,
+                }),
             });
         });
 
@@ -1585,6 +1598,14 @@ mod contract_tests {
                 &[("pool_role", "search_indexer")]
             ),
             "1"
+        );
+        assert_eq!(
+            sample_value(
+                &scrape,
+                "buzz_db_pool_max_connections{",
+                &[("pool_role", "search_primary")]
+            ),
+            "2"
         );
     }
 

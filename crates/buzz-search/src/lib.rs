@@ -89,6 +89,7 @@ pub fn pool_options() -> PgPoolOptions {
 #[derive(Debug, Clone)]
 pub struct SearchService {
     pool: PgPool,
+    git_primary_pool: Option<PgPool>,
     opensearch: Option<backend::OpenSearchBackend>,
 }
 
@@ -98,8 +99,15 @@ impl SearchService {
     pub fn new(pool: PgPool) -> Self {
         Self {
             pool,
+            git_primary_pool: None,
             opensearch: None,
         }
+    }
+
+    /// Use a separate primary pool for queries that require current Git visibility.
+    pub fn with_git_primary_pool(mut self, pool: PgPool) -> Self {
+        self.git_primary_pool = Some(pool);
+        self
     }
 
     /// Build a search service that answers word-mode message searches from
@@ -131,6 +139,7 @@ impl SearchService {
     ) -> Self {
         Self {
             pool,
+            git_primary_pool: None,
             opensearch: Some(backend::OpenSearchBackend::new(index, selection)),
         }
     }
@@ -190,6 +199,68 @@ impl SearchService {
 
     /// Execute a community-scoped message search.
     pub async fn search(&self, query: &SearchQuery) -> Result<SearchResult, SearchError> {
+        self.search_inner(query, None).await
+    }
+
+    /// Apply current repository visibility before Postgres ranks or pages
+    /// results. OpenSearch keeps its existing set of indexed kinds.
+    pub async fn search_with_git_reader(
+        &self,
+        query: &SearchQuery,
+        reader: Option<buzz_db::git_visibility::Reader>,
+    ) -> Result<SearchResult, SearchError> {
+        self.search_inner(query, reader).await
+    }
+
+    /// Hydrate event hits on their serving path, with a fresh Git visibility
+    /// check on the dedicated primary search pool when applicable.
+    pub async fn hydrate_hits(
+        &self,
+        db: &buzz_db::Db,
+        community: CommunityId,
+        path: &'static str,
+        hits: &[([u8; 32], i64)],
+        reader: Option<buzz_db::git_visibility::Reader>,
+        search_result: &SearchResult,
+    ) -> buzz_db::Result<Vec<buzz_core::StoredEvent>> {
+        let is_git_metadata = |event: &buzz_core::StoredEvent| {
+            buzz_db::git_visibility::KINDS.contains(&i32::from(event.event.kind.as_u16()))
+        };
+        let Some(reader) = reader else {
+            let mut events = db
+                .get_events_by_ids_at_routed(path, community, hits)
+                .await?;
+            if self.git_primary_pool.is_some() {
+                events.retain(|event| !is_git_metadata(event));
+            }
+            return Ok(events);
+        };
+        let pool = self
+            .git_primary_pool
+            .as_ref()
+            .ok_or(buzz_db::DbError::InvalidData(
+                "Git visibility requires a primary search pool".into(),
+            ))?;
+        if search_result.includes_git_metadata() {
+            return buzz_db::git_visibility::hydrate_search_results(pool, community, hits, reader)
+                .await;
+        }
+        let events = db
+            .get_events_by_ids_at_routed(path, community, hits)
+            .await?;
+        // A canonical row can carry Git metadata even when the search hit did not.
+        if events.iter().any(is_git_metadata) {
+            return buzz_db::git_visibility::hydrate_search_results(pool, community, hits, reader)
+                .await;
+        }
+        Ok(events)
+    }
+
+    async fn search_inner(
+        &self,
+        query: &SearchQuery,
+        git_reader: Option<buzz_db::git_visibility::Reader>,
+    ) -> Result<SearchResult, SearchError> {
         use backend::{primary, Engine, Route};
         let route = match &self.opensearch {
             None if !query.has.is_empty() => {
@@ -198,7 +269,20 @@ impl SearchService {
             None => Route::Postgres,
             Some(opensearch) => opensearch.route(query)?,
         };
-        let postgres = || primary(Engine::Postgres, query, query::search(&self.pool, query));
+        let postgres = || {
+            let pool = if git_reader.is_some() {
+                self.git_primary_pool
+                    .as_ref()
+                    .ok_or(SearchError::Unsupported(
+                        "Git visibility requires a primary search pool",
+                    ))
+            } else {
+                Ok(&self.pool)
+            };
+            primary(Engine::Postgres, query, async {
+                query::search_authorized(pool?, query, git_reader.as_ref()).await
+            })
+        };
         match route {
             Route::Postgres => postgres().await,
             Route::OpenSearch(target) => {

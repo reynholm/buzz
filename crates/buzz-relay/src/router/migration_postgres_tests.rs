@@ -64,6 +64,7 @@ async fn create_channel(
         .sign_with_keys(keys)
         .unwrap();
     let auth = IngestAuth::Http {
+        issuer: None,
         pubkey: keys.public_key(),
         scopes: vec![
             buzz_auth::Scope::ChannelsWrite,

@@ -133,6 +133,8 @@ pub struct EventQuery {
     /// - [`AUTHOR_ONLY_KINDS`], and NIP-09 deletions whose `k` tag names one:
     ///   only rows this reader wrote. `None` hides them all.
     pub reader: Option<Vec<u8>>,
+    /// Check current repository visibility before paging or counting.
+    pub git_reader: Option<crate::git_visibility::Reader>,
     /// The channel types whose membership notices (44100/44101) the query may
     /// return: the filter's `#t` values
     /// ([`buzz_core::filter::notice_channel_types`]). `None` means the legacy
@@ -178,6 +180,7 @@ impl EventQuery {
             channel_ids_include_global: true,
             max_limit: None,
             reader: None,
+            git_reader: None,
             notice_channel_types: None,
             exact_match: false,
         }
@@ -782,6 +785,10 @@ fn build_query_events_sql(
     // Use unqualified column names when no join, qualified when joined.
     let col_prefix = if q.p_tag_hex.is_some() { "e." } else { "" };
     push_event_filters(&mut qb, col_prefix, q);
+    if let Some(reader) = q.git_reader.as_ref() {
+        let table = col_prefix.strip_suffix('.').unwrap_or("events");
+        crate::git_visibility::push_filter(&mut qb, table, reader);
+    }
     // A per-channel read scopes each lateral to one channel of the set.
     if per_channel.is_some() {
         qb.push(" AND channel_id = c.ch");
@@ -1638,24 +1645,35 @@ pub(crate) async fn count_events_on(
     q: &EventQuery,
     deadline: ReadDeadline,
 ) -> Result<i64> {
+    Ok(count_events_with_probe(conn, q, deadline, false).await?.0)
+}
+
+// For kindless replica COUNT, detect Git candidates in the same statement and
+// snapshot as the count. The caller discards the count if any candidate exists.
+async fn count_events_with_probe(
+    conn: &mut sqlx::PgConnection,
+    q: &EventQuery,
+    deadline: ReadDeadline,
+    probe_git: bool,
+) -> Result<(i64, bool)> {
     // Empty list means "match nothing" — return 0 immediately.
     if q.kinds.as_deref().is_some_and(|k| k.is_empty()) {
-        return Ok(0);
+        return Ok((0, false));
     }
     if q.authors.as_deref().is_some_and(|a| a.is_empty()) {
-        return Ok(0);
+        return Ok((0, false));
     }
     if q.ids.as_deref().is_some_and(|i| i.is_empty()) {
-        return Ok(0);
+        return Ok((0, false));
     }
     if q.e_tags.as_deref().is_some_and(|e| e.is_empty()) {
-        return Ok(0);
+        return Ok((0, false));
     }
     if q.a_tags.as_deref().is_some_and(|a| a.is_empty()) {
-        return Ok(0);
+        return Ok((0, false));
     }
 
-    let mut qb = count_events_sql(q);
+    let mut qb = count_events_sql(q, probe_git);
     // Same transaction-local deadline as `query_events_on`, so a COUNT cannot
     // stall indefinitely either.
     let row = fetch_with_read_deadline(
@@ -1669,24 +1687,32 @@ pub(crate) async fn count_events_on(
     .ok_or_else(|| DbError::InvalidData("COUNT returned no rows".to_string()))?;
     let cnt: i64 = row.try_get("cnt")?;
 
-    Ok(cnt)
+    let has_git = probe_git && row.try_get::<bool, _>("has_git")?;
+    Ok((cnt, has_git))
 }
 
 /// SQL for [`count_events_on`], after its match-nothing early returns.
-fn count_events_sql(q: &EventQuery) -> QueryBuilder<sqlx::Postgres> {
-    let mut qb: QueryBuilder<sqlx::Postgres> = if let Some(ref p_hex) = q.p_tag_hex {
-        let mut b = QueryBuilder::new(
-            "SELECT COUNT(*) as cnt FROM events e \
-             INNER JOIN event_mentions m ON ",
-        );
-        push_mention_join(&mut b, q, p_hex);
-        b
+fn count_events_sql(q: &EventQuery, probe_git: bool) -> QueryBuilder<sqlx::Postgres> {
+    // scope-lint: manual: both FROM branches bind events.community_id; mention join binds it too
+    let mut qb = QueryBuilder::new("SELECT COUNT(*) as cnt");
+    if probe_git {
+        let kind = if q.p_tag_hex.is_some() {
+            "e.kind"
+        } else {
+            "kind"
+        };
+        qb.push(format!(", COALESCE(bool_or({kind} = ANY("))
+            .push_bind(crate::git_visibility::KINDS.to_vec())
+            .push(")), FALSE) AS has_git");
+    }
+    if let Some(ref p_hex) = q.p_tag_hex {
+        qb.push(" FROM events e INNER JOIN event_mentions m ON ");
+        push_mention_join(&mut qb, q, p_hex);
     } else {
-        let mut b = QueryBuilder::new("SELECT COUNT(*) as cnt FROM events WHERE community_id = ");
-        b.push_bind(q.community_id.as_uuid());
-        b.push(" AND deleted_at IS NULL");
-        b
-    };
+        qb.push(" FROM events WHERE community_id = ")
+            .push_bind(q.community_id.as_uuid())
+            .push(" AND deleted_at IS NULL");
+    }
 
     let col_prefix = if q.p_tag_hex.is_some() { "e." } else { "" };
     // Generic reads return only current artifact revisions, including delete
@@ -1802,6 +1828,10 @@ fn count_events_sql(q: &EventQuery) -> QueryBuilder<sqlx::Postgres> {
 
     push_d_tag_filter(&mut qb, col_prefix, q);
     push_author_only_visibility(&mut qb, col_prefix, q);
+    if let Some(reader) = q.git_reader.as_ref() {
+        let table = col_prefix.strip_suffix('.').unwrap_or("events");
+        crate::git_visibility::push_filter(&mut qb, table, reader);
+    }
 
     qb
 }
@@ -2467,6 +2497,41 @@ pub async fn insert_event_with_thread_metadata_in_transaction(
     Ok(result)
 }
 
+/// The body of [`Db::insert_event_with_serving_write_guard`] on a caller-owned
+/// transaction, for a serving write that commits the event with related
+/// changes (a Git land and its kind:30618). The caller owns commit or rollback.
+///
+/// Mentions are indexed in the event's own transaction so a concurrent
+/// deletion cannot strand an orphan row. A savepoint keeps the best-effort
+/// contract: an indexing failure never rejects an otherwise valid event.
+pub async fn insert_event_in_serving_transaction(
+    tx: &mut AdmittedTx,
+    event: &Event,
+    channel_id: Option<Uuid>,
+) -> Result<(StoredEvent, bool)> {
+    acquire_canvas_event_write_lock_if_needed(tx, event, channel_id).await?;
+    let result = insert_event_with_thread_metadata_tx(tx, event, channel_id, None).await?;
+    if result.1 {
+        sqlx::query("SAVEPOINT serving_write_mentions")
+            .execute(tx.conn())
+            .await?;
+        match crate::insert_mentions_in_transaction(tx, event, channel_id).await {
+            Ok(()) => {
+                sqlx::query("RELEASE SAVEPOINT serving_write_mentions")
+                    .execute(tx.conn())
+                    .await?;
+            }
+            Err(e) => {
+                sqlx::query("ROLLBACK TO SAVEPOINT serving_write_mentions")
+                    .execute(tx.conn())
+                    .await?;
+                tracing::warn!(event_id = %event.id, error_kind = %e.kind(), "Failed to insert mentions");
+            }
+        }
+    }
+    Ok(result)
+}
+
 /// Outcome of a channel-head conditional canvas write.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ChannelHeadWriteStatus {
@@ -2633,6 +2698,15 @@ pub(crate) fn requires_writer_for_schedule_kinds(q: &EventQuery) -> bool {
     })
 }
 
+/// The replica may identify whether authorization is needed. It never
+/// decides Git visibility: discard any affected page or COUNT entirely.
+fn git_replica_probe(query: &EventQuery) -> Option<EventQuery> {
+    query.git_reader.as_ref()?;
+    let mut probe = query.clone();
+    probe.git_reader = None;
+    Some(probe)
+}
+
 impl Db {
     /// Inserts an event. Returns `(StoredEvent, was_inserted)` — `false` on duplicate.
     #[datastore_span(name = "insert_event", system = "postgresql")]
@@ -2767,6 +2841,16 @@ impl Db {
         .await
     }
 
+    // An explicit Git filter always uses current visibility on the primary.
+    // A kindless page with no offset can use the replica if no Git row makes
+    // its candidate page. An offset could hide Git candidates in earlier pages.
+    fn git_read_needs_primary(&self, query: &EventQuery) -> bool {
+        query.git_reader.is_some()
+            && (query.kinds.is_some() || query.offset.is_some_and(|offset| offset > 0))
+            && self.read_pool.is_some()
+            && self.replica_read_max_age.is_some()
+    }
+
     /// [`Db::query_events`] with replica routing — the opt-in fast path for
     /// display reads.
     ///
@@ -2825,6 +2909,10 @@ impl Db {
         if let Some(answer) = crate::event::answer_without_db(q) {
             return answer;
         }
+        if q.git_reader.is_some() {
+            Self::record_route(path, "writer", "git_visibility");
+            return self.query_events(q).await;
+        }
         match self.route_live_history(path, live_since).await? {
             crate::LiveHistoryRoute::Writer => {
                 crate::event::query_events_with_operation(
@@ -2856,6 +2944,25 @@ impl Db {
         }
     }
 
+    /// [`Db::query_events_routed`] restricted to the BOUNDED arm — for
+    /// reads whose result feeds a COUNT rather than a displayed page.
+    ///
+    /// The covered arm bounds insert-completeness only; stale deletions can
+    /// briefly inflate the result set (see [`crate::RoutePredicate::Covered`]). A
+    /// display page absorbs that per-row; a number derived from the rows
+    /// does not. Same classification-table requirement as
+    /// [`Db::query_events_routed`].
+    #[datastore_span(name = "query_events_routed_bounded", system = "postgresql")]
+    pub async fn query_events_routed_bounded(
+        &self,
+        scope: Scope,
+        path: &'static str,
+        q: &EventQuery,
+    ) -> Result<Vec<StoredEvent>> {
+        self.query_events_with_route(scope, path, q, crate::RoutePredicate::Bounded)
+            .await
+    }
+
     async fn query_events_with_route(
         &self,
         scope: Scope,
@@ -2875,6 +2982,10 @@ impl Db {
             )
             .await;
         }
+        if self.git_read_needs_primary(q) {
+            Self::record_route(path, "writer", "git_visibility");
+            return self.query_events(q).await;
+        }
         match self
             .route_read(
                 path,
@@ -2884,9 +2995,28 @@ impl Db {
             .await?
         {
             crate::RouteDecision::Replica(mut tx, _entry, reason) => {
-                match crate::event::query_events_on(&mut tx, q, crate::event::ReadDeadline::Session)
-                    .await
+                let probe = git_replica_probe(q);
+                match crate::event::query_events_on(
+                    &mut tx,
+                    probe.as_ref().unwrap_or(q),
+                    crate::event::ReadDeadline::Session,
+                )
+                .await
                 {
+                    Ok(events)
+                        if probe.is_some()
+                            && events.iter().any(|event| {
+                                crate::git_visibility::KINDS
+                                    .contains(&i32::from(event.event.kind.as_u16()))
+                            }) =>
+                    {
+                        // None of the replica's Git candidates can cross the
+                        // authorization boundary. Re-run the full page so
+                        // visibility is applied before the limit on primary.
+                        drop(tx);
+                        Self::record_route(path, "writer", "git_visibility");
+                        self.query_events(q).await
+                    }
                     Ok(events) => {
                         Self::record_route(path, "replica", reason);
                         Ok(events)
@@ -2925,25 +3055,6 @@ impl Db {
         }
     }
 
-    /// [`Db::query_events_routed`] restricted to the BOUNDED arm — for
-    /// reads whose result feeds a COUNT rather than a displayed page.
-    ///
-    /// The covered arm bounds insert-completeness only; stale deletions can
-    /// briefly inflate the result set (see [`crate::RoutePredicate::Covered`]). A
-    /// display page absorbs that per-row; a number derived from the rows
-    /// does not. Same classification-table requirement as
-    /// [`Db::query_events_routed`].
-    #[datastore_span(name = "query_events_routed_bounded", system = "postgresql")]
-    pub async fn query_events_routed_bounded(
-        &self,
-        scope: Scope,
-        path: &'static str,
-        q: &EventQuery,
-    ) -> Result<Vec<StoredEvent>> {
-        self.query_events_with_route(scope, path, q, crate::RoutePredicate::Bounded)
-            .await
-    }
-
     /// Count events matching the given query (NIP-45 COUNT support).
     ///
     /// Always reads from the WRITER pool — see [`Db::query_events`] for the
@@ -2974,6 +3085,10 @@ impl Db {
         if crate::event::requires_writer_for_schedule_kinds(q) {
             return crate::event::count_events(&self.pool, q).await;
         }
+        if self.git_read_needs_primary(q) {
+            Self::record_route(path, "writer", "git_visibility");
+            return self.count_events(q).await;
+        }
         match self
             .route_read(
                 path,
@@ -2983,10 +3098,21 @@ impl Db {
             .await?
         {
             crate::RouteDecision::Replica(mut tx, _entry, reason) => {
-                match crate::event::count_events_on(&mut tx, q, crate::event::ReadDeadline::Session)
-                    .await
+                let probe = git_replica_probe(q);
+                match count_events_with_probe(
+                    &mut tx,
+                    probe.as_ref().unwrap_or(q),
+                    crate::event::ReadDeadline::Session,
+                    probe.is_some(),
+                )
+                .await
                 {
-                    Ok(count) => {
+                    Ok((_, true)) => {
+                        drop(tx);
+                        Self::record_route(path, "writer", "git_visibility");
+                        self.count_events(q).await
+                    }
+                    Ok((count, false)) => {
                         Self::record_route(path, "replica", reason);
                         Ok(count)
                     }
@@ -3532,7 +3658,10 @@ mod e_tag_filter_shape_tests {
         assert_eq!(sql.matches("tags @> ANY(").count(), 1);
         let fence_end = sql.find(") SELECT * FROM m ").expect("fence closes");
         assert!(!sql[..fence_end].contains("LIMIT"));
-        assert!(count_events_sql(&q).sql().as_str().contains("tags @> ANY("));
+        assert!(count_events_sql(&q, false)
+            .sql()
+            .as_str()
+            .contains("tags @> ANY("));
     }
 
     #[test]
@@ -3630,7 +3759,7 @@ mod e_tag_filter_shape_tests {
         ] {
             q.p_tag_hex = p_tag.then(|| "ab".repeat(32));
             q.since = Some(now - chrono::Duration::minutes(5));
-            let count = count_events_sql(&q).sql().as_str().to_owned();
+            let count = count_events_sql(&q, false).sql().as_str().to_owned();
             for column in &columns {
                 for bound in [
                     format!(" AND {column} >= {floor}"),
@@ -3645,7 +3774,7 @@ mod e_tag_filter_shape_tests {
             }
             for since in [None, Some(now - chrono::Duration::days(400))] {
                 q.since = since;
-                let count = count_events_sql(&q).sql().as_str().to_owned();
+                let count = count_events_sql(&q, false).sql().as_str().to_owned();
                 assert!(!count.contains("::timestamptz"), "{since:?}: {count}");
             }
         }
@@ -3720,7 +3849,7 @@ mod e_tag_filter_shape_tests {
             .sql()
             .as_str()
             .to_owned();
-        let count = count_events_sql(&q).sql().as_str().to_owned();
+        let count = count_events_sql(&q, false).sql().as_str().to_owned();
         for (label, sql) in [("select", &select), ("count", &count)] {
             assert!(
                 sql.contains("AND e.created_at = m.event_created_at"),
@@ -3776,7 +3905,7 @@ mod e_tag_filter_shape_tests {
                     .sql()
                     .as_str()
                     .to_owned(),
-                count_events_sql(&q).sql().as_str().to_owned(),
+                count_events_sql(&q, false).sql().as_str().to_owned(),
             )
         };
         let two = sql(2);
@@ -3806,7 +3935,7 @@ mod e_tag_filter_shape_tests {
                     .sql()
                     .as_str()
                     .to_owned(),
-                count_events_sql(&q).sql().as_str().to_owned(),
+                count_events_sql(&q, false).sql().as_str().to_owned(),
             )
         };
         for p_tag in [true, false] {
@@ -4459,7 +4588,7 @@ mod postgres_tests {
         // The COUNT of the same read counts every matching row and, as a
         // cached generic plan, locks only the same partitions.
         let mut tx = sqlx::Connection::begin(&mut *conn).await.expect("begin");
-        let count: i64 = count_events_sql(&q)
+        let count: i64 = count_events_sql(&q, false)
             .build()
             .persistent(true)
             .fetch_one(&mut *tx)

@@ -105,6 +105,7 @@ async fn deployment_manual_webhook_and_approval_runs_finish_after_legacy_timeout
         .await
         .unwrap();
     let auth = IngestAuth::Nip42 {
+        issuer: None,
         pubkey: owner.public_key(),
         scopes: vec![],
         channel_ids: None,

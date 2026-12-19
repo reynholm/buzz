@@ -397,6 +397,9 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
         replica_fence_probe_interval_ms: config.replica_fence_probe_interval_ms,
         max_connections: config.db_pool_size,
         read_max_connections: config.db_read_pool_size,
+        primary_search_max_connections: config
+            .db_primary_search_pool_size
+            .unwrap_or(db_defaults.primary_search_max_connections),
         read_min_connections: config.db_read_pool_min,
         max_lifetime_secs: config
             .db_max_lifetime_secs
@@ -758,7 +761,7 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
         }
         None => None,
     };
-    let search = match &search_index {
+    let mut search = match &search_index {
         Some(index) => SearchService::with_opensearch_switch(
             search_pool,
             index.clone(),
@@ -769,6 +772,15 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
         .with_index_registry(db.search_index_store()),
         None => SearchService::new(search_pool),
     };
+    let mut search_primary_metrics_pool = None;
+    if config.git_governance_enabled {
+        let mut primary_config = db_config.clone();
+        primary_config.read_database_url = None;
+        let primary_search_pool =
+            connect_search_pool(&primary_config, db_config.primary_search_max_connections)?;
+        search_primary_metrics_pool = Some(primary_search_pool.clone());
+        search = search.with_git_primary_pool(primary_search_pool);
+    }
     info!(
         replica = config.read_database_url.is_some(),
         opensearch = search_index.is_some(),
@@ -1565,6 +1577,9 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
                                 .as_ref()
                                 .map(buzz_db::DbPoolStats::from_pool),
                             search: buzz_db::DbPoolStats::from_pool(&search_metrics_pool),
+                            search_primary: search_primary_metrics_pool
+                                .as_ref()
+                                .map(buzz_db::DbPoolStats::from_pool),
                             host_policy: pool_state.db.host_policy_pool_stats(),
                             search_indexer: search_indexer_metrics_pool
                                 .as_ref()

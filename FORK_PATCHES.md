@@ -21067,3 +21067,587 @@ Resolve verified profile names for CLI mentions while keeping explicit recipient
 New module: `false`.
 
 - Verify: `cargo nextest run --locked -p buzz-cli`
+
+## `bin/.verus-0.2026.10.04.426d8b0.pkg`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `bin/cargo-verus`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `bin/hermit.hcl`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `false`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `bin/packages/verus.hcl`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `bin/verus`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-audit/src/action.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `false`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-cli/src/commands/governance.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-cli/src/commands/repo_grant.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-cli/src/commands/repos.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `false`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-cli/src/credentials.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `false`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-cli/tests/repo_bind.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-cli/tests/repo_grant.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-conformance/src/git_land.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-conformance/src/git_land/tests.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-conformance/src/lib.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `false`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-conformance/tests/fixtures/git_land_bad_expiry_at_read.jsonl`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-conformance/tests/fixtures/git_land_bad_land_without_receipt.jsonl`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-conformance/tests/fixtures/git_land_bad_pointer_out_of_band.jsonl`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-conformance/tests/fixtures/git_land_bad_unlocked_read.jsonl`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-conformance/tests/fixtures/git_land_row.jsonl`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-conformance/tests/git_land_fixtures.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-db/src/store/audit.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-db/src/store/git_evidence.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-db/src/store/git_grants.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-db/src/store/git_land.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-db/src/store/git_land/postgres_tests.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-db/src/store/git_receipts.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-db/src/store/git_repo.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `false`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-db/src/store/git_visibility.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-db/src/store/governance.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-db/src/store/governance/authority_lock_tests.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-db/src/store/governance/document_bytes_tests.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-db/src/store/governance/postgres_tests.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-git-gate/Cargo.toml`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-git-gate/src/lib.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-git-gate/src/tests.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-relay/src/api/bridge/git_effective.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-relay/src/api/bridge/git_grants.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-relay/src/api/bridge/git_receipts.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-relay/src/api/bridge/governance.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-relay/src/api/git/authority.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-relay/src/api/git/binding.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `false`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-relay/src/api/git/gate.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-relay/src/api/git/gate_tests.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-relay/src/api/git/hydrate.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `false`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-relay/src/api/git/introducers.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-relay/src/api/git/land.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-relay/src/api/git/manifest.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `false`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-relay/src/api/git/manifest_event.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `false`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-relay/src/api/git/reads.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-relay/src/api/git/scan.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-relay/src/handlers/git_grant_postgres_tests.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-relay/src/handlers/governance.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-relay/src/handlers/governance_postgres_tests.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-relay/src/handlers/nip34_visibility_postgres_tests.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-test-client/tests/e2e_git.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `false`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-test-client/tests/e2e_git/membership_or_grant.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-test-client/tests/e2e_git/owner_boundaries.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/git-credential-nostr/README.md`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `false`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `docs/git-governance.md`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `docs/git-grants-rollback.md`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `docs/git-on-object-storage.md`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `false`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `docs/spec/GitCache.qnt`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `docs/spec/GitGovernance.tla`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `docs/spec/GitGovernanceLand.cfg`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `docs/spec/GitGovernanceLand.tla`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `docs/spec/GitPushPath.qnt`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `docs/spec/MCGitGovernance.cfg`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `docs/spec/MCGitGovernance.tla`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `docs/spec/MCGitGovernanceLand.cfg`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `docs/spec/MCGitGovernanceLand.tla`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `docs/spec/check.sh`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `scripts/verify-git-gate.sh`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
