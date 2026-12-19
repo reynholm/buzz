@@ -868,6 +868,8 @@ mod postgres_tests {
             "community_auth_upgrades",
             "media_backfill_requests",
             "search_index_generations",
+            "backfills",
+            "backfill_audit",
         ] {
             if normalized[insert_pos..].contains(&format!("'{value}'")) {
                 globals.insert(value.to_owned());

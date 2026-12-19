@@ -402,6 +402,17 @@ async fn community(pool: &PgPool, state: &str, deleted: bool) -> CommunityId {
 }
 
 async fn set_community(pool: &PgPool, community: CommunityId, state: &str, deleted: bool) {
+    let mut tx = pool.begin().await.expect("begin lifecycle fixture");
+    sqlx::query(
+        "SELECT set_config('buzz.deletion_executor_community', $1, true), \
+                set_config('buzz.deletion_fence_generation', deletion_fence_generation::text, true) \
+         FROM communities WHERE id = $2",
+    )
+    .bind(community.to_string())
+    .bind(community.as_uuid())
+    .execute(&mut *tx)
+    .await
+    .expect("authorize lifecycle fixture");
     sqlx::query(
         "UPDATE communities SET deletion_state = $2, \
              deleted_at = CASE WHEN $3 THEN now() END WHERE id = $1",
@@ -409,9 +420,10 @@ async fn set_community(pool: &PgPool, community: CommunityId, state: &str, delet
     .bind(community.as_uuid())
     .bind(state)
     .bind(deleted)
-    .execute(pool)
+    .execute(&mut *tx)
     .await
     .expect("update community");
+    tx.commit().await.expect("commit lifecycle fixture");
 }
 
 /// Hold the row lock on `id` without changing the row, until the returned
