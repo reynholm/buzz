@@ -154,9 +154,12 @@ pub const EXPECTED_SCOPED_TABLES: &[&str] = &[
 /// [`EXPECTED_SCOPED_TABLES`] and [`PURGE_SCOPED_TABLES`]. These tables have
 /// no foreign keys, so purge order does not matter.
 pub const PENDING_SCOPED_TABLES: &[&str] = &[
+    "git_grants",
     "identity_retirement_actions",
     "identity_retirement_holds",
     "identity_retirement_workflows",
+    "nip_fi_virtual_grants",
+    "nip_fi_virtual_replays",
     "search_backfill",
     "search_outbox",
     "thread_agent_reply_counts",
@@ -175,9 +178,12 @@ pub const PENDING_SCOPED_TABLES: &[&str] = &[
 pub const APPROVAL_FORWARD_TABLES: &[&str] = &[
     "agent_grant_admissions",
     "channel_heads",
+    "git_grants",
     "identity_retirement_actions",
     "identity_retirement_holds",
     "identity_retirement_workflows",
+    "nip_fi_virtual_grants",
+    "nip_fi_virtual_replays",
     "outbox",
     "scheduled_sends",
     "search_backfill",
