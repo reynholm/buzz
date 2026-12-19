@@ -21,6 +21,18 @@ pub use scope::{AccountCommunityScope, AccountScope};
 #[cfg(test)]
 mod postgres_tests;
 
+/// Every table community account cleanup changes, for the table registry.
+#[cfg(test)]
+pub(super) fn cleaned_tables() -> Vec<&'static str> {
+    OPERATIONS.iter().map(|op| op.table).collect()
+}
+
+/// Every table the global account command changes, from [`GLOBAL_OPERATIONS`].
+#[cfg(test)]
+pub(super) fn global_cleaned_tables() -> Vec<&'static str> {
+    GLOBAL_OPERATIONS.iter().map(|op| op.table).collect()
+}
+
 /// Scope and output bounds for the offline account command.
 pub struct AccountBatchOptions {
     /// Exactly one externally selected surviving community.

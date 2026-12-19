@@ -27994,6 +27994,16 @@
       "verification_commands": [
         "cargo test --locked -p buzz-db"
       ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/table_registry.rs",
+      "responsibility": "Record deletion coverage and preserve fork retention and audit policies.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

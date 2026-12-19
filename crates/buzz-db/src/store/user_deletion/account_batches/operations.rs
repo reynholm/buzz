@@ -8,6 +8,9 @@ pub(super) struct Operation {
     pub identity: &'static str,
     // Complete literal UPDATE prefixes keep the table and SET list auditable.
     pub update: Option<&'static str>,
+    /// Whether profile cleanup waits until no row matches. False only for rows
+    /// other people can keep creating after account cleanup has run.
+    pub recheck: bool,
 }
 
 impl Operation {
@@ -38,6 +41,10 @@ const BYTE_KEY: &str = "jsonb_build_object('pubkey',encode(pubkey,'hex'))";
 const BYTE_MATCH: &str = "pubkey=decode($3->>'pubkey','hex')";
 const TEXT_KEY: &str = "jsonb_build_object('pubkey',pubkey)";
 const TEXT_MATCH: &str = "pubkey=$3->>'pubkey'";
+const MENTION_KEY: &str =
+    "jsonb_build_object('pubkey_hex',pubkey_hex,'event_id',encode(event_id,'hex'))";
+const MENTION_MATCH: &str =
+    "pubkey_hex=$3->>'pubkey_hex' AND event_id=decode($3->>'event_id','hex')";
 const MEMBER_KEY: &str =
     "jsonb_build_object('channel_id',channel_id,'pubkey',encode(pubkey,'hex'))";
 const MEMBER_MATCH: &str =
@@ -56,6 +63,20 @@ const fn delete(
         key,
         identity,
         update: None,
+        recheck: true,
+    }
+}
+
+/// A delete that profile cleanup does not wait on. See [`Operation::recheck`].
+const fn delete_unchecked(
+    table: &'static str,
+    selector: &'static str,
+    key: &'static str,
+    identity: &'static str,
+) -> Operation {
+    Operation {
+        recheck: false,
+        ..delete(table, selector, key, identity)
     }
 }
 
@@ -74,6 +95,7 @@ const fn clear(
         key,
         identity,
         update: Some(update),
+        recheck: true,
     }
 }
 
@@ -118,10 +140,12 @@ pub(super) const OPERATIONS: &[Operation] = &[
         "UPDATE relay_members SET added_by=NULL,updated_at=clock_timestamp()"),
     clear("pubkey_allowlist", "clear_added_by", "added_by=decode($2,'hex') AND pubkey<>decode($2,'hex')", BYTE_KEY, BYTE_MATCH, "UPDATE pubkey_allowlist SET added_by=NULL"),
     clear("archived_identities", "clear_replaced_by", "replaced_by=$2", TEXT_KEY, TEXT_MATCH, "UPDATE archived_identities SET replaced_by=NULL"),
+    // The user's mention inbox: mentions of them in anyone's events, with their
+    // read state. Others can still mention a deleted key, so profile cleanup
+    // must not wait for this to stay empty.
+    delete_unchecked("event_mentions", "pubkey_hex=$2", MENTION_KEY, MENTION_MATCH),
     // Copies before their source, so interruption never loses attribution.
-    delete("event_mentions", personal_event_copy!(),
-        "jsonb_build_object('pubkey_hex',pubkey_hex,'event_id',encode(event_id,'hex'))",
-        "pubkey_hex=$3->>'pubkey_hex' AND event_id=decode($3->>'event_id','hex')"),
+    delete("event_mentions", personal_event_copy!(), MENTION_KEY, MENTION_MATCH),
     delete("push_match_queue", personal_event_copy!(),
         "jsonb_build_object('event_id',encode(event_id,'hex'))", "event_id=decode($3->>'event_id','hex')"),
     delete("push_wake_outbox", personal_event_copy!(), ID_KEY, ID_MATCH),
@@ -136,7 +160,7 @@ pub(super) const OPERATIONS: &[Operation] = &[
 
 /// Whether any community row account cleanup changes remains for any of
 /// `targets` (hex keys). Profile cleanup runs this before removing a user.
-/// It reuses every [`OPERATIONS`] selector, binding all keys in one query
+/// It reuses every rechecked [`OPERATIONS`] selector, binding all keys in one query
 /// instead of one query per key and operation.
 pub(in crate::store::user_deletion) async fn remains(
     conn: &mut sqlx::PgConnection,
@@ -156,6 +180,7 @@ pub(in crate::store::user_deletion) async fn remains(
 fn remaining_sql() -> String {
     let checks: Vec<String> = OPERATIONS
         .iter()
+        .filter(|op| op.recheck)
         .map(|op| {
             format!(
                 "EXISTS(SELECT 1 FROM {} CROSS JOIN unnest($2::text[]) AS deletion_targets(target_key) \
@@ -189,7 +214,7 @@ mod tests {
         }
         assert_eq!(
             sql.matches("EXISTS(SELECT 1 FROM ").count(),
-            super::OPERATIONS.len()
+            super::OPERATIONS.iter().filter(|op| op.recheck).count()
         );
     }
 }

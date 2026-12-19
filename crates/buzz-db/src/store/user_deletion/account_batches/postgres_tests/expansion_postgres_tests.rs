@@ -167,6 +167,8 @@ async fn personal_events_revisions_copies_and_community_feedback_are_removed() {
         CROSS JOIN unnest(ARRAY[3,10000,10001,10002,10003,10030,30000,30003,30315,30078,0,9,30030,30180,39002,55555]) kind CROSS JOIN generate_series(1,2) rev")
         .bind(f.options.community).bind(f.other).bind(TARGET).bind(OTHER_KEY).execute(&f.pool).await.unwrap();
     sqlx::query("INSERT INTO event_mentions(community_id,pubkey_hex,event_id,event_created_at,event_kind) SELECT community_id,$1,id,created_at,kind FROM events").bind(ACTOR).execute(&f.pool).await.unwrap();
+    // The target's own mention inbox, on everyone's events in both communities.
+    sqlx::query("INSERT INTO event_mentions(community_id,pubkey_hex,event_id,event_created_at,event_kind,read_at) SELECT community_id,$1,id,created_at,kind,now() FROM events").bind(TARGET).execute(&f.pool).await.unwrap();
     sqlx::query(
         "INSERT INTO push_match_queue(community_id,event_id) SELECT community_id,id FROM events",
     )
@@ -221,6 +223,8 @@ async fn personal_events_revisions_copies_and_community_feedback_are_removed() {
                     !(in_community && r["submitter_pubkey"] == format!("\\x{TARGET}"))
                 } else if table == "parameterized_event_watermarks" {
                     true
+                } else if table == "event_mentions" && r["pubkey_hex"] == TARGET {
+                    !in_community
                 } else {
                     !(in_community
                         && r[if table == "events" { "id" } else { "event_id" }]

@@ -20281,3 +20281,11 @@ Give the deployment-wide operator roster its own database interface.
 New module: `true`.
 
 - Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/user_deletion/table_registry.rs`
+
+Record deletion coverage and preserve fork retention and audit policies.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
