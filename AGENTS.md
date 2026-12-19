@@ -159,6 +159,9 @@ See [RELEASING.md](RELEASING.md) for the desktop release flow and
 [CONTRIBUTING.md § Ecosystem](CONTRIBUTING.md#ecosystem) for contributor
 access information.
 
+Protocol specifications live in `docs/nips/` and their formal models in
+`docs/formal/nip-<name>/`. Client implementations follow those specifications.
+
 ---
 
 ## Repo Structure

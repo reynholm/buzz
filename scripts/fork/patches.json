@@ -27624,6 +27624,46 @@
       "verification_commands": [
         "just ci"
       ]
+    },
+    {
+      "path": "docs/nips/NIP-PS.md",
+      "responsibility": "Keep upstream protocol specifications and existing formal models with the fork protocol documentation.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "docs/nips/NIP-TT.md",
+      "responsibility": "Keep upstream protocol specifications and existing formal models with the fork protocol documentation.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "docs/spec/MultiTenantAuth.spthy",
+      "responsibility": "Keep upstream protocol specifications and existing formal models with the fork protocol documentation.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "docs/formal/nip-ab/NIP-AB.spthy",
+      "responsibility": "Keep the existing device pairing model with its protocol specification.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

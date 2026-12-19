@@ -19985,3 +19985,35 @@ Reuse pinned Hermit setup without changing release job tooling
 New module: `true`.
 
 - Verify: `just ci`
+
+## `docs/nips/NIP-PS.md`
+
+Keep upstream protocol specifications and existing formal models with the fork protocol documentation.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `docs/nips/NIP-TT.md`
+
+Keep upstream protocol specifications and existing formal models with the fork protocol documentation.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `docs/spec/MultiTenantAuth.spthy`
+
+Keep upstream protocol specifications and existing formal models with the fork protocol documentation.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `docs/formal/nip-ab/NIP-AB.spthy`
+
+Keep the existing device pairing model with its protocol specification.
+
+New module: `true`.
+
+- Verify: `just ci`
