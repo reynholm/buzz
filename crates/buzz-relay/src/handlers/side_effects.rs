@@ -4344,9 +4344,7 @@ pub(crate) async fn seed_repo_announcement(
                 );
             }
         }
-        return Err(anyhow::anyhow!(
-            "failed to ensure manifest pointer: {pointer_err}"
-        ));
+        return Err(pointer_err.context("failed to ensure manifest pointer"));
     }
 
     info!(
@@ -4656,7 +4654,7 @@ async fn seed_manifest_pointer(
         .git_store
         .put_pointer(&pkey, digest.as_bytes(), Precond::IfNoneMatchStar)
         .await
-        .map_err(|e| anyhow::anyhow!("put_pointer: {e}"))?;
+        .map_err(|error| anyhow::Error::new(error).context("put_pointer"))?;
     match outcome {
         CasOutcome::Won(_) => Ok(()),
         CasOutcome::LostRace => {
