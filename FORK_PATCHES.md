@@ -6544,7 +6544,7 @@ New module: `true`.
 
 ## `crates/buzz-acp/src/pool/session_continuity.rs`
 
-Resume or create provider sessions through bounded claim/RPC/commit rounds and preserve delivery state. Retire status generations on the existing discard and depart paths. Keep acquisition fallback exhaustive for the store control error vocabulary. Kimi recovery: preserve original logical work and delivery identity across bounded retries, permission and checked child retirement. Invalidate sessions on terminal resource failures. Automatic transitions keep the provider session: recoverable turn errors, max-token and turn-limit stops count towards a bounded discard that names its cause; a failed turn's adapter error is classified: a session the adapter no longer knows is discarded at once (SessionNotFound), a provider-side failure neither counts nor resets the count, and any other adapter error counts; a model switch applies to the live session and discards only when the adapter cannot switch. A live record of the deciding worker's own slot is resumed only by the process that holds its lease: a later process of the slot does not resume a session whose previous holder was never confirmed stopped. Before an idle sleep a worker's sessions depart only after its process was reaped. A record held by another live holder (LiveElsewhere) is never claimed: the turn runs an unpersisted session and the holder's record stays intact.
+Resume or create provider sessions through bounded claim/RPC/commit rounds and preserve delivery state. Retire status generations on the existing discard and depart paths. Keep acquisition fallback exhaustive for the store control error vocabulary. Kimi recovery: preserve original logical work and delivery identity across bounded retries, permission and checked child retirement. Invalidate sessions on terminal resource failures. Automatic transitions keep the provider session: recoverable turn errors, max-token and turn-limit stops count towards a bounded discard that names its cause; a failed turn's adapter error is classified: a session the adapter no longer knows is discarded at once (SessionNotFound), a provider-side failure neither counts nor resets the count, and any other adapter error counts; a model switch applies to the live session and discards only when the adapter cannot switch; a refused switch restores the last confirmed model, also when it replaced a pending one. A live record of the deciding worker's own slot is resumed only by the process that holds its lease: a later process of the slot does not resume a session whose previous holder was never confirmed stopped. Before an idle sleep a worker's sessions depart only after its process was reaped. A record held by another live holder (LiveElsewhere) is never claimed: the turn runs an unpersisted session and the holder's record stays intact.
 
 New module: `true`.
 
@@ -15119,7 +15119,7 @@ New module: `false`.
 
 ## `crates/buzz-acp/src/pool/session_keep_tests.rs`
 
-Prove that stop, steer, stale dispatch, ownership change and model switch keep the provider session live and discard only for a named cause.
+Prove that stop, steer, stale dispatch, ownership change and model switch keep the provider session live and discard only for a named cause; a refused model pick restores the last confirmed model, also when it replaced a pending pick, and a later resume applies that model.
 
 New module: `true`.
 
@@ -15129,12 +15129,16 @@ New module: `true`.
 - Required symbol: `async fn ownership_change_releases_memory_but_keeps_the_live_record(`
 - Required symbol: `async fn stop_of_idle_background_collection_keeps_the_provider_session(`
 - Required symbol: `async fn resume_applies_the_recorded_pick_over_the_worker_model(`
+- Required symbol: `async fn refused_pick_that_replaced_a_pending_one_restores_the_confirmed_model(`
+- Required symbol: `async fn refused_pick_after_an_accepted_one_restores_it_for_the_resume(`
 - Verify: `cargo test --locked -p buzz-acp --lib stop_steer_and_interrupt_continue_the_same_provider_session -- --test-threads=1`
 - Verify: `cargo test --locked -p buzz-acp --lib confirmed_rotate_still_discards_as_user_restart -- --test-threads=1`
 - Verify: `cargo test --locked -p buzz-acp --lib model_switch_on_an_adapter_without_models_discards_as_model_unsupported -- --test-threads=1`
 - Verify: `cargo test --locked -p buzz-acp --lib ownership_change_releases_memory_but_keeps_the_live_record -- --test-threads=1`
 - Verify: `cargo test --locked -p buzz-acp --lib stop_of_idle_background_collection_keeps_the_provider_session -- --test-threads=1`
 - Verify: `cargo test --locked -p buzz-acp --lib resume_applies_the_recorded_pick_over_the_worker_model -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib refused_pick_that_replaced_a_pending_one_restores_the_confirmed_model -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib refused_pick_after_an_accepted_one_restores_it_for_the_resume -- --test-threads=1`
 
 ## `crates/buzz-acp/src/pool/session_error_tests.rs`
 

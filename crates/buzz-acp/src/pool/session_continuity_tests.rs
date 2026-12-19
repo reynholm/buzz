@@ -15,7 +15,8 @@ use std::time::Duration;
 /// advertises models `model-a` and `model-b` in session/new (as a model
 /// configOption or as availableModels), `RESUME_MODELS=1` in session/resume
 /// too; `SWITCHES=<path>` logs the params of every model switch request,
-/// `REJECT_SWITCH=1` refuses them. `STOPS=<reason>,<reason>,...` names the
+/// `REJECT_SWITCH=1` refuses them, `REJECT_MODEL=<id>` only those to `<id>`.
+/// `STOPS=<reason>,<reason>,...` names the
 /// stop reason of each prompt in turn (the last one repeats).
 /// `UNKNOWN_SESSION=<id>` answers a prompt of session `<id>` as the buzz agent
 /// answers one of a session it does not know.
@@ -136,7 +137,8 @@ for line in sys.stdin:
         if method in ('session/set_config_option', 'session/set_model') and os.environ.get('SWITCHES'):
             with open(os.environ['SWITCHES'], 'a') as out:
                 out.write(json.dumps({'method': method, **req['params']}) + '\n')
-        if method in ('session/set_config_option', 'session/set_model') and os.environ.get('REJECT_SWITCH') == '1':
+        picked = req['params'].get('value', req['params'].get('modelId'))
+        if method in ('session/set_config_option', 'session/set_model') and (os.environ.get('REJECT_SWITCH') == '1' or picked == os.environ.get('REJECT_MODEL')):
             reply['error'] = {'code': -32602, 'message': 'model not accepted'}
         else:
             reply['result'] = {}

@@ -995,3 +995,102 @@ async fn dropped_during_acquisition(channel: u128, persisted: bool) {
     );
     result.agent.acp.shutdown().await;
 }
+/// Hand the idle `agent` to a pool, pick each of `models` in turn while it is
+/// idle, and take the agent back.
+fn idle_picks(
+    fixture: &Fixture,
+    mut agent: OwnedAgent,
+    scope: &SessionScope,
+    models: &[&str],
+) -> OwnedAgent {
+    let mut pool = AgentPool::from_slots(vec![None]);
+    let generation = pool.record_scope_owner(scope.clone(), 0);
+    agent
+        .state
+        .set_scope_owner_generation(scope.clone(), generation);
+    pool.return_agent(agent);
+    pool.set_session_store(Some(fixture.store.clone()));
+    for model in models {
+        assert_eq!(
+            pool.switch_idle_agent_model(scope.channel_id(), model, Some((*model).into())),
+            crate::pool::IdleSwitchResult::Switched
+        );
+    }
+    pool.agents[0].take().unwrap()
+}
+
+#[tokio::test]
+async fn refused_pick_that_replaced_a_pending_one_restores_the_confirmed_model() {
+    let fixture = Fixture::new();
+    let human = Keys::generate();
+    let (root, scope) = opened_thread(&human, 102);
+    let (ctx, _relay) = quiet_ctx(&scope).await;
+    let log = fixture.dir.path().join("picks.ndjson");
+    let agent = fixture
+        .agent(&[
+            ("MODELS", "config"),
+            ("REJECT_SWITCH", "1"),
+            ("SWITCHES", log.to_str().unwrap()),
+        ])
+        .await;
+    let agent = run_turn(agent, &ctx, batch(&scope, root)).await;
+    let confirmed = recorded_model(&fixture, &scope);
+    // Two picks before the next turn: only the last reaches the adapter.
+    let agent = idle_picks(&fixture, agent, &scope, &["model-b", "model-a"]);
+    let mut agent = run_turn(agent, &ctx, follow_up(&human, &scope, "next")).await;
+    agent.acp.shutdown().await;
+    let requests = switches(&log);
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0]["value"], "model-a");
+    assert_eq!(
+        recorded_model(&fixture, &scope),
+        confirmed,
+        "the refused pick must not restore an unapplied pick"
+    );
+}
+
+#[tokio::test]
+async fn refused_pick_after_an_accepted_one_restores_it_for_the_resume() {
+    let fixture = Fixture::new();
+    let human = Keys::generate();
+    let (root, scope) = opened_thread(&human, 103);
+    let (ctx, _relay) = quiet_ctx(&scope).await;
+    let log = fixture.dir.path().join("picks.ndjson");
+    let env = [
+        ("RESUME_CAP", "1"),
+        ("RESUME_MODELS", "1"),
+        ("MODELS", "config"),
+        ("REJECT_MODEL", "model-a"),
+        ("SWITCHES", log.to_str().unwrap()),
+    ];
+    let agent = fixture.agent(&env).await;
+    let agent = run_turn(agent, &ctx, batch(&scope, root)).await;
+    let sid = agent.state.sessions[&scope].clone();
+    let agent = idle_picks(&fixture, agent, &scope, &["model-b"]);
+    let agent = run_turn(agent, &ctx, follow_up(&human, &scope, "accepted")).await;
+    let accepted = (Some("model-b".to_string()), true);
+    assert_eq!(recorded_model(&fixture, &scope), accepted);
+    let agent = idle_picks(&fixture, agent, &scope, &["model-a"]);
+    let mut agent = run_turn(agent, &ctx, follow_up(&human, &scope, "refused")).await;
+    assert_eq!(
+        recorded_model(&fixture, &scope),
+        accepted,
+        "a refused pick restores the accepted one"
+    );
+
+    // The pool sleeps; the woken worker resumes the session on the restored
+    // pick, not on its own configured model.
+    agent.state.depart_all(Departure::IdleSleep);
+    agent.acp.shutdown().await;
+    let mut woken = fixture.agent(&env).await;
+    woken.desired_model = Some("model-a".into());
+    let mut woken = run_turn(woken, &ctx, follow_up(&human, &scope, "after")).await;
+    woken.acp.shutdown().await;
+    assert_eq!(woken.state.sessions[&scope], sid);
+    let values: Vec<_> = switches(&log)
+        .iter()
+        .map(|request| request["value"].clone())
+        .collect();
+    assert_eq!(values, ["model-b", "model-a", "model-b"]);
+    assert_eq!(recorded_model(&fixture, &scope), accepted);
+}

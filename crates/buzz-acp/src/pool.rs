@@ -203,7 +203,8 @@ pub(crate) struct PendingModelSwitch {
     pub desired: DesiredModel,
     /// The record's model before the switch was written through to it,
     /// restored when the adapter refuses the switch. `None` when the switch
-    /// was not written to the record.
+    /// was not written to the record. A switch that replaces a pending one
+    /// keeps that one's value: the last model the session confirmed.
     pub revert: Option<RecordedModel>,
 }
 

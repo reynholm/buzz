@@ -585,7 +585,8 @@ impl SessionState {
     /// applied to it before its next prompt; the pick is written through to
     /// the record as the scope's desired model only when the catalog offers
     /// that model, so a pick the adapter does not know never outlives the
-    /// session. Otherwise the session is discarded as
+    /// session. A pick that replaces a pending one restores, if the adapter
+    /// refuses it, the model the record held before the first of them. Otherwise the session is discarded as
     /// [`DiscardCause::ModelUnsupported`], and the scope's next session on
     /// this worker applies the pick. Returns whether the session was kept.
     pub(super) fn switch_model(
@@ -613,8 +614,16 @@ impl SessionState {
             );
             return false;
         }
-        let revert = self.record_offered_pick(scope, &pick, cached);
+        let written = self.record_offered_pick(scope, &pick, cached);
         if self.sessions.contains_key(scope) {
+            // A pick that replaces one not yet applied keeps that pick's
+            // revert: the record's model before either pick was written is
+            // the one the session last confirmed.
+            let revert = self
+                .pending_model_switches
+                .remove(scope)
+                .and_then(|replaced| replaced.revert)
+                .or(written);
             self.pending_model_switches.insert(
                 scope.clone(),
                 PendingModelSwitch {
