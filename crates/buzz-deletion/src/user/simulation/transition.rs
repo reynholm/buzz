@@ -66,5 +66,6 @@ fn saved_stage(
         stage: step.name.to_owned(),
         community: step.community,
         inputs: inventory.inputs(&request.target, step.community)?,
+        warning: None,
     })
 }
