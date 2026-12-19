@@ -608,3 +608,42 @@ async fn aux_scan_is_not_cached_as_a_prepared_statement() {
             .unwrap();
     assert_eq!(prepared, 0, "the auxiliary scan must plan with its values");
 }
+
+/// Channel-less deletions reach the auxiliary scan when they store the home
+/// id, and decode as channel-less.
+#[tokio::test]
+#[ignore = "requires Postgres"]
+async fn aux_scan_reads_home_deletions() {
+    let (db, community, channel, keys, root) = fixture().await;
+    let deletion = EventBuilder::new(Kind::Custom(5), "")
+        .tags([Tag::parse(["e", &root.id.to_hex()]).unwrap()])
+        .sign_with_keys(&keys)
+        .unwrap();
+    crate::event::insert_event(db.pool(), community, &deletion, None)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE events SET channel_id = $3 WHERE community_id = $1 AND id = $2")
+        .bind(community.as_uuid())
+        .bind(deletion.id.as_bytes().as_slice())
+        .bind(crate::HOME_CHANNEL_ID)
+        .execute(db.pool())
+        .await
+        .unwrap();
+    let targets = [root.id.to_hex()];
+    let query = AuxQuery {
+        community,
+        targets: &targets,
+        kinds: &[5],
+        accessible: &[channel],
+        cursor: None,
+        since: None,
+    };
+    let page = writer_aux(db.pool(), &query, &mut ScanBudget::default())
+        .await
+        .unwrap();
+    assert_eq!(
+        page.events.iter().map(|e| e.event.id).collect::<Vec<_>>(),
+        [deletion.id]
+    );
+    assert_eq!(page.events[0].channel_id, None);
+}

@@ -1319,13 +1319,6 @@ async fn channel_less_only_excludes_per_channel_events() {
     // community channels rather than restricting to channel-less events.
     // `ChannelScope::ChannelLessOnly` is the variant that the old type
     // could not express.
-    //
-    // Adversarial check: mutate this test's expectation to `>= 2` and the
-    // assertion goes red against the new SQL `AND channel_id IS NULL`,
-    // proving the predicate bites. Mutate `query.rs` `ChannelLessOnly` arm
-    // to a no-op (the `Any` semantic the old code emitted) and this test
-    // also goes red — three hits instead of one — proving the fix is the
-    // emitted predicate, not the variant name.
     let (pool, schema) = setup().await;
 
     let c = mk_community(&pool, "a.example").await;
@@ -1377,6 +1370,19 @@ async fn channel_less_only_excludes_per_channel_events() {
     )
     .await;
 
+    let home = rand_bytes32();
+    insert_event(
+        &pool,
+        c,
+        home,
+        pk,
+        9,
+        "fence-token home sentinel",
+        Some(buzz_db::HOME_CHANNEL_ID),
+        1_700_000_003,
+    )
+    .await;
+
     let svc = SearchService::new(pool.clone());
 
     let r = svc
@@ -1397,12 +1403,9 @@ async fn channel_less_only_excludes_per_channel_events() {
         })
         .await
         .unwrap();
-    assert_eq!(
-        r.hits.len(),
-        1,
-        "ChannelLessOnly must return only the channel_id IS NULL row"
-    );
-    assert_eq!(r.hits[0].channel_id, None);
+    assert_eq!(r.hits.len(), 2, "both channel-less forms must match");
+    assert!(r.hits.iter().all(|hit| hit.channel_id.is_none()));
+    assert!(r.hits.iter().any(|hit| hit.event_id == home));
 
     teardown(pool, &schema).await;
 }
@@ -2011,6 +2014,13 @@ async fn profile_names_match_name_words_only() {
         1_700_000_000,
     )
     .await;
+    sqlx::query("UPDATE events SET channel_id = $3 WHERE community_id = $1 AND id = $2")
+        .bind(c.as_uuid())
+        .bind(&exact[..])
+        .bind(buzz_db::HOME_CHANNEL_ID)
+        .execute(&pool)
+        .await
+        .expect("store profile as home");
     let westie_old = put_profile(&pool, c, r#"{"name":"Westie"}"#, 1_700_000_010).await;
     let westie_new = put_profile(&pool, c, r#"{"display_name":"Westie"}"#, 1_700_000_020).await;
     let word = put_profile(

@@ -415,7 +415,7 @@ macro_rules! replacement_scope {
     };
     (global) => {
         "WHERE community_id = $1 AND kind = $2 AND pubkey = $3 \
-         AND channel_id IS NULL AND deleted_at IS NULL"
+         AND (channel_id IS NULL OR channel_id = '00000000-0000-0000-0000-000000000000'::uuid) AND deleted_at IS NULL"
     };
 }
 

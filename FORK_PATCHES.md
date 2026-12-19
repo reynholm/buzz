@@ -20289,3 +20289,19 @@ Record deletion coverage and preserve fork retention and audit policies.
 New module: `true`.
 
 - Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/home_channel_postgres_tests.rs`
+
+Read both stored channel-less forms before any writer changes.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/reminder.rs`
+
+Read both stored channel-less forms before any writer changes.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-db`

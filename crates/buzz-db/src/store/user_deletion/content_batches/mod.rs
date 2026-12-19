@@ -303,10 +303,10 @@ async fn plan(
         for event in page {
             let id = hex::encode(&event.id);
             let scrub = needed.contains(&id);
-            output
-                .repairs
-                .push(json!({"event_id": id, "channel_id": event.channel_id,
-                "metadata": metadata.get(&id), "action": "preserve ancestry and update counts"}));
+            output.repairs.push(
+                json!({"event_id": id, "channel_id": crate::channel_from_db(event.channel_id),
+                "metadata": metadata.get(&id), "action": "preserve ancestry and update counts"}),
+            );
             output.add(
                 "events",
                 json!({"id": id, "created_at": event.created_at}),

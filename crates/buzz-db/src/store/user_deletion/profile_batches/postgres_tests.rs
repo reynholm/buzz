@@ -1827,3 +1827,24 @@ async fn absent_agent_group_over_the_maximum_needs_operator_review() {
         .is_err());
     assert_eq!(export(&f.pool).await, before);
 }
+
+/// A profile row that stores the home id is channel-less, so profile
+/// cleanup runs instead of asking for content cleanup first.
+#[tokio::test]
+#[ignore = "requires Postgres"]
+async fn home_id_profiles_are_channel_less() {
+    let f = Fixture::new().await;
+    f.profiles().await;
+    sqlx::query("UPDATE events SET channel_id = $2 WHERE community_id = $1 AND channel_id IS NULL")
+        .bind(f.community)
+        .bind(crate::HOME_CHANNEL_ID)
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    let summary = f
+        .store
+        .run_profile_batches(&f.options(2), false, None, &mut Vec::new())
+        .await
+        .expect("home-id profiles are channel-less");
+    assert!(summary.items > 2);
+}
