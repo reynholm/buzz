@@ -18881,3 +18881,11 @@ Keep default-channel admission fast using the fork channel visibility predicate.
 New module: `true`.
 
 - Verify: `just migration-lint`
+
+## `crates/buzz-db/src/store/user_deletion/event_kinds.rs`
+
+Coordinate membership and event ownership changes with the fork user deletion workflow.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`

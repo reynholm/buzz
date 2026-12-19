@@ -551,9 +551,11 @@ async fn lock_owner_mutation_admission(
     mode: OwnerMutationMode,
 ) -> Result<OwnerMutationAdmission> {
     crate::deletion::lock_community_deletion_shared(tx, community).await?;
-    // `FOR NO KEY UPDATE` still serializes with archive (`FOR NO KEY UPDATE`),
-    // unarchive and deletion admission (`FOR UPDATE`), but not with the
-    // `FOR KEY SHARE` that every foreign-key child insert takes. A membership
+    crate::relay_invite::lock_admission(tx, community).await?;
+    // `FOR NO KEY UPDATE` still serializes with archive and user-deletion
+    // owner removal (`FOR NO KEY UPDATE`), unarchive and deletion admission
+    // (`FOR UPDATE`). It is compatible with the `FOR KEY SHARE` that reference
+    // checks and foreign-key child inserts take. A membership
     // writer holding a member row or the list lock inserts its kind:13534
     // list into `events` last, so `FOR UPDATE` here would deadlock with it.
     let target = sqlx::query(
@@ -1127,14 +1129,11 @@ async fn lock_membership_snapshot(
     relay_key: &nostr::PublicKey,
 ) -> Result<()> {
     let kind = buzz_core::kind::KIND_NIP43_MEMBERSHIP_LIST as i32;
-    let lock_key =
-        replaceable::event_replacement_lock_key(tx.community(), kind, relay_key.as_bytes(), None);
+    let community = tx.community();
     observability::observe_event_lock(
         observability::LockType::Membership,
         kind,
-        sqlx::query("SELECT pg_advisory_xact_lock($1)")
-            .bind(lock_key)
-            .execute(tx.conn()),
+        lock_membership_list(tx.conn(), community, relay_key.as_bytes()),
     )
     .await?;
     Ok(())
@@ -1165,17 +1164,50 @@ async fn prepare_removal_roster(
     Ok(())
 }
 
+/// Serialize roster snapshots across signing keys and keep the lock used by
+/// older writers with the same signing key.
+pub(crate) async fn lock_membership_list(
+    conn: &mut sqlx::PgConnection,
+    community: CommunityId,
+    signer_pubkey: &[u8],
+) -> sqlx::Result<()> {
+    let per_key = replaceable::event_replacement_lock_key(
+        community,
+        buzz_core::kind::KIND_NIP43_MEMBERSHIP_LIST as i32,
+        signer_pubkey,
+        None,
+    );
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('nip43-roster:' || $1::text, 0))")
+        .bind(community.as_uuid())
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(per_key)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
 /// Write the relay-signed NIP-43 membership list (kind:13534) for the
 /// transaction's community, replacing the live one.
 ///
 /// Call it as the last statement before commit of any transaction that
 /// changes `relay_members`, so the list commits or rolls back with the change.
-/// The per-community list lock is the last explicit lock: every other lock a
-/// membership transaction takes comes first, so the final writer reads every
-/// committed change. While `events.community_id`'s foreign key exists, the
-/// list insert also takes `FOR KEY SHARE` on the community row; owner
-/// mutations lock that row `FOR NO KEY UPDATE`, which doesn't conflict, so no
-/// lock cycle forms. `created_at` is at least one second
+/// The list locks are the last explicit locks: every other lock a membership
+/// transaction takes comes first, so the final writer reads every committed
+/// change. There are two. The community-wide lock comes first and does not
+/// depend on the signing key, so a writer holding a different key (an operator
+/// tool with a stale configured key, say) still waits for the serving relay's
+/// writer and then sees its committed list. The per-key lock follows. Older
+/// relays take only that one, so an older and a newer writer with the same key
+/// still exclude each other during a rolling deploy. Older relays do not take
+/// the community-wide lock, so the different-key protection holds only once
+/// every roster writer runs this version: until then, a writer with a stale
+/// key can still race an older relay's first list for a community. During a
+/// rollout or rollback, run user deletion cleanup only with the serving
+/// relay's key. The insert takes `FOR KEY SHARE` on the community foreign key,
+/// compatible with the owner mutation's `FOR NO KEY UPDATE`.
+/// `created_at` is at least one second
 /// past every earlier list's, so the id is new and a client replacing by
 /// timestamp never keeps an older list from the same second. A burst of
 /// changes runs the timestamp ahead of the clock by up to one second per
@@ -3319,18 +3351,21 @@ mod postgres_tests {
 
         // Hold the community's list lock, so the join blocks on its final
         // statement, then cancel that statement to fail the list write.
-        let lock_key = replaceable::event_replacement_lock_key(
-            community,
-            buzz_core::kind::KIND_NIP43_MEMBERSHIP_LIST as i32,
-            keys.public_key().to_bytes().as_slice(),
-            None,
-        );
         let mut holder = pool.begin().await.expect("begin lock holder");
-        sqlx::query("SELECT pg_advisory_xact_lock($1)")
-            .bind(lock_key)
-            .execute(&mut *holder)
-            .await
-            .expect("hold list lock");
+        lock_membership_list(
+            &mut holder,
+            community,
+            keys.public_key().to_bytes().as_slice(),
+        )
+        .await
+        .expect("hold list lock");
+        // The join waits on the community-wide lock, the first of the two.
+        let lock_key: i64 =
+            sqlx::query_scalar("SELECT hashtextextended('nip43-roster:' || $1::text, 0)")
+                .bind(community.as_uuid())
+                .fetch_one(&pool)
+                .await
+                .expect("list lock key");
 
         let join = tokio::spawn({
             let pool = pool.clone();
@@ -3471,17 +3506,13 @@ mod postgres_tests {
             .fetch_one(repair.conn())
             .await
             .expect("repair pid");
-        let lock_key = replaceable::event_replacement_lock_key(
+        lock_membership_list(
+            repair.conn(),
             community,
-            buzz_core::kind::KIND_NIP43_MEMBERSHIP_LIST as i32,
             keys.public_key().to_bytes().as_slice(),
-            None,
-        );
-        sqlx::query("SELECT pg_advisory_xact_lock($1)")
-            .bind(lock_key)
-            .execute(repair.conn())
-            .await
-            .expect("hold list lock");
+        )
+        .await
+        .expect("hold list lock");
 
         // The transfer locks the community row, then waits on the list lock.
         let transfer = spawn_transfer(&pool, community, &new_owner, &owner, &keys);

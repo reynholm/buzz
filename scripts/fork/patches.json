@@ -26244,6 +26244,16 @@
       "verification_commands": [
         "just migration-lint"
       ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/event_kinds.rs",
+      "responsibility": "Coordinate membership and event ownership changes with the fork user deletion workflow.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

@@ -279,6 +279,23 @@ pub(super) async fn verify_remaining(
         })
         .collect::<Result<_>>()?;
     let relay = start["trusted_relay_pubkey"].as_str();
+    if remains(conn, options.community, &targets, relay).await? {
+        return Err(invalid(
+            "supported rows remain after execution; deletion incomplete; rerun",
+        ));
+    }
+    Ok(())
+}
+
+/// Whether any row content cleanup deletes for `targets` remains. Content runs
+/// this after execution, and profile cleanup runs it before removing a user.
+pub(in crate::store::user_deletion) async fn remains(
+    conn: &mut PgConnection,
+    community: Uuid,
+    targets: &[Vec<u8>],
+    relay: Option<&str>,
+) -> Result<bool> {
+    // scope-lint: manual: authored.sql has e.community_id=$1; every EXISTS has community_id=$1
     let query = format!("WITH authored AS ({}) SELECT EXISTS(SELECT 1 FROM authored WHERE kind=ANY($4))
         OR EXISTS(SELECT 1 FROM reactions WHERE community_id=$1 AND pubkey=ANY($2))
         OR EXISTS(SELECT 1 FROM subscriptions WHERE community_id=$1 AND owner_pubkey=ANY($2))
@@ -286,16 +303,11 @@ pub(super) async fn verify_remaining(
         OR EXISTS(SELECT 1 FROM push_wake_outbox WHERE community_id=$1 AND author=ANY($2))
         OR EXISTS(SELECT 1 FROM operator_listener_outbox WHERE community_id=$1 AND (target_pubkey=ANY($2) OR listener_pubkey=ANY($2)))",include_str!("authored.sql"));
     let remains: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
-        .bind(options.community)
-        .bind(&targets)
+        .bind(community)
+        .bind(targets)
         .bind(relay)
         .bind(KINDS)
         .fetch_one(&mut *conn)
         .await?;
-    if remains || workflows::remaining(conn, options.community, &targets).await? {
-        return Err(invalid(
-            "supported rows remain after execution; deletion incomplete; rerun",
-        ));
-    }
-    Ok(())
+    Ok(remains || workflows::remaining(conn, community, targets).await?)
 }
