@@ -4650,11 +4650,19 @@ async fn seed_manifest_pointer(
         .ok_or_else(|| anyhow::anyhow!("put_manifest returned non-standard key: {manifest_key}"))?;
 
     let pkey = pointer_key(tenant.community(), owner_hex, repo_id);
-    let outcome = state
-        .git_store
-        .put_pointer(&pkey, digest.as_bytes(), Precond::IfNoneMatchStar)
-        .await
-        .map_err(|error| anyhow::Error::new(error).context("put_pointer"))?;
+    let put = || {
+        state
+            .git_store
+            .put_pointer(&pkey, digest.as_bytes(), Precond::IfNoneMatchStar)
+    };
+    let outcome = match put().await {
+        // A lost response can mean the create already committed. This retry
+        // uses the same create-only condition. A lost race still checks the
+        // stored digest below before reporting success.
+        Err(error) if error.write_outcome_unknown() => put().await,
+        outcome => outcome,
+    }
+    .map_err(|error| anyhow::Error::new(error).context("put_pointer"))?;
     match outcome {
         CasOutcome::Won(_) => Ok(()),
         CasOutcome::LostRace => {

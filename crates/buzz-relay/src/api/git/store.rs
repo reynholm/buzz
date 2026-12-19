@@ -99,22 +99,19 @@ pub enum StoreError {
     Probe(ProbeFailure),
 }
 
-/// Whether a probe racer's outcome is unknown rather than evidence about A3:
-/// it never got a classified response (`Reqwest`/`Http`/`Io` — socket or send
-/// failure), or the backend answered 5xx, which S3 documents as a retryable
-/// server fault that classifies neither a win nor a precondition loss. The
-/// race phases drop these from the observer set; a backend that fails every
-/// racer this way still fails closed on the two-observer floor.
-fn racer_outcome_unknown(err: &StoreError) -> bool {
-    matches!(
-        err,
-        StoreError::Backend(
-            S3Error::Reqwest(_)
-                | S3Error::Http(_)
-                | S3Error::Io(_)
-                | S3Error::HttpFailWithBody(500..=599, _)
+impl StoreError {
+    /// The backend did not establish whether a conditional write committed.
+    pub(crate) fn write_outcome_unknown(&self) -> bool {
+        matches!(
+            self,
+            Self::Backend(
+                S3Error::Reqwest(_)
+                    | S3Error::Http(_)
+                    | S3Error::Io(_)
+                    | S3Error::HttpFailWithBody(500..=599, _)
+            )
         )
-    )
+    }
 }
 
 /// Configuration for `GitStore::run_conformance_probe`.
@@ -600,7 +597,7 @@ impl GitStore {
     /// 2. **`if_match_race`** — `race_width` parallel `put_pointer` calls
     ///    predicated on the same ETag. Exactly one must `Won`; the rest must
     ///    `LostRace`, apart from racers whose outcome is unknown (dropped, see
-    ///    `racer_outcome_unknown`). After each round the pointer must read back
+    ///    `StoreError::write_outcome_unknown`). After each round the pointer must read back
     ///    as the winner's body and ETag, so a dropped racer's write that
     ///    landed anyway cannot pass. Tests A3.
     /// 3. **`if_none_match_race`** — `race_width` parallel create-only writes
@@ -691,7 +688,7 @@ impl GitStore {
             // means the racer never got a classified response from the
             // backend (couldn't open a socket, send flaked, etc.), and a 5xx
             // is the backend declining to classify it; its outcome is
-            // *unknown*, not negative (`racer_outcome_unknown`). A3 is a claim about
+            // *unknown*, not negative (`StoreError::write_outcome_unknown`). A3 is a claim about
             // **observers**: dropping unknowns from the observer set
             // sharpens the assertion ("exactly one winner among observers")
             // and avoids smuggling a network-stack test into the
@@ -713,7 +710,7 @@ impl GitStore {
                     Ok(CasOutcome::LostRace) => {
                         classified += 1;
                     }
-                    Err(e) if racer_outcome_unknown(&e) => {
+                    Err(e) if e.write_outcome_unknown() => {
                         transport_drops += 1;
                         tracing::warn!(
                             phase = "if_match_race",
@@ -852,7 +849,7 @@ impl GitStore {
                         }
                         .into())
                     }
-                    Err(e) if racer_outcome_unknown(&e) => {
+                    Err(e) if e.write_outcome_unknown() => {
                         transport_drops += 1;
                         tracing::warn!(
                             phase = "if_none_match_race",
@@ -1055,13 +1052,13 @@ mod tests {
     fn probe_drops_5xx_racers_but_keeps_4xx_as_evidence() {
         let http = |code: u16| StoreError::Backend(S3Error::HttpFailWithBody(code, String::new()));
         for code in [500, 503, 599] {
-            assert!(racer_outcome_unknown(&http(code)), "{code} is unknown");
+            assert!(http(code).write_outcome_unknown(), "{code} is unknown");
         }
         for code in [400, 403, 412, 499] {
-            assert!(!racer_outcome_unknown(&http(code)), "{code} is evidence");
+            assert!(!http(code).write_outcome_unknown(), "{code} is evidence");
         }
         let io = StoreError::Backend(S3Error::Io(std::io::Error::other("reset")));
-        assert!(racer_outcome_unknown(&io));
+        assert!(io.write_outcome_unknown());
     }
 
     #[test]
