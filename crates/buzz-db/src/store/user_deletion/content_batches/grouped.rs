@@ -304,6 +304,16 @@ async fn erase_events(tx: &mut AdmittedTx, number: i64) -> Result<()> {
     .bind(number)
     .execute(tx.conn())
     .await?;
+    sqlx::query(
+        "DELETE FROM events e USING content_batch_work w
+        WHERE w.table_name='events' AND w.batch=$2 AND w.action='would_delete'
+          AND e.community_id=$1 AND e.id=decode(w.row_key->>'id','hex')
+          AND e.created_at=(w.row_key->>'created_at')::timestamptz",
+    )
+    .bind(community)
+    .bind(number)
+    .execute(tx.conn())
+    .await?;
     Ok(())
 }
 

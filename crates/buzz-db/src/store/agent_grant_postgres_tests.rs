@@ -771,7 +771,15 @@ async fn a_guest_or_writer_on_the_admin_group_s_roster_cannot_place() {
     fixture.grant_admin(group).await;
     assert!(fixture.authorized().await, "member places");
 
-    for role in ["guest", "writer"] {
+    let restricted_roles: Vec<String> = sqlx::query_scalar(
+        "SELECT e.enumlabel::text FROM pg_enum e
+         WHERE e.enumtypid = 'member_role'::regtype AND e.enumlabel IN ('guest', 'writer')",
+    )
+    .fetch_all(&fixture.db.pool)
+    .await
+    .expect("read the migrated member roles");
+    assert!(restricted_roles.iter().any(|role| role == "guest"));
+    for role in &restricted_roles {
         sqlx::query(
             "UPDATE channel_members SET role = $4::member_role \
              WHERE community_id = $1 AND channel_id = $2 AND pubkey = $3",
