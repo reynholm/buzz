@@ -28254,6 +28254,46 @@
       "verification_commands": [
         "just ci"
       ]
+    },
+    {
+      "path": "crates/buzz-core/src/community.rs",
+      "responsibility": "Port signed community maintainer grants against the preserved roster writers and advertise admission after the fleet rollout.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-core"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/handlers/community_grants_postgres_tests.rs",
+      "responsibility": "Port signed community maintainer grants against the preserved roster writers and advertise admission after the fleet rollout.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
+    },
+    {
+      "path": "migrations/20261219062436_community_grants.sql",
+      "responsibility": "Port signed community maintainer grants against the preserved roster writers and advertise admission after the fleet rollout.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
+    },
+    {
+      "path": "schema/tables/public/relay_members.sql",
+      "responsibility": "Port signed community maintainer grants against the preserved roster writers and advertise admission after the fleet rollout.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

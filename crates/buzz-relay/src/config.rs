@@ -444,6 +444,9 @@ pub struct Config {
     /// group's `mentionable` on.
     pub mentionable_groups: bool,
 
+    /// Accept signed community grant commands after all roster writers are upgraded.
+    pub community_maintainers_enabled: bool,
+
     /// Which workflow runs may direct agents. With `owner` (owner-only agent
     /// mentions), a workflow message carries `buzz:workflow-mention` tags only
     /// if its run was started by the workflow's owner or by a timer and every
@@ -1849,6 +1852,7 @@ impl Config {
             groups_enabled,
             agent_rate_tiers_enabled,
             mentionable_groups,
+            community_maintainers_enabled: parse_bool("BUZZ_COMMUNITY_MAINTAINERS_ENABLED", false)?,
             workflow_agent_mentions,
             workflow_allow_http_webhooks: parse_bool("BUZZ_WORKFLOW_ALLOW_HTTP_WEBHOOKS", true)?,
             ephemeral_ttl_override,

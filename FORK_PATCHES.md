@@ -20489,3 +20489,35 @@ Adopt the upstream NIP-MA reader and draft while keeping the signed-list writer 
 New module: `true`.
 
 - Verify: `just ci`
+
+## `crates/buzz-core/src/community.rs`
+
+Port signed community maintainer grants against the preserved roster writers and advertise admission after the fleet rollout.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-core`
+
+## `crates/buzz-relay/src/handlers/community_grants_postgres_tests.rs`
+
+Port signed community maintainer grants against the preserved roster writers and advertise admission after the fleet rollout.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `migrations/20261219062436_community_grants.sql`
+
+Port signed community maintainer grants against the preserved roster writers and advertise admission after the fleet rollout.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `schema/tables/public/relay_members.sql`
+
+Port signed community maintainer grants against the preserved roster writers and advertise admission after the fleet rollout.
+
+New module: `false`.
+
+- Verify: `just migration-lint`

@@ -538,6 +538,11 @@ pub(crate) async fn nip11_document(
             .get_or_insert_default()
             .push("buzz-mentionable-groups".to_string());
     }
+    if state.config.community_maintainers_enabled {
+        info.supported_extensions
+            .get_or_insert_default()
+            .push("buzz-community-maintainers".to_string());
+    }
     info.webhook_gateway_api = state.config.webhook_gateway_api.clone();
     info.requires_nip_fi = policy.required;
     info.workflow_agent_mentions = state.config.workflow_agent_mentions;
