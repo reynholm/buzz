@@ -87,12 +87,13 @@ pub struct ActiveReactionRecord {
 // -- Write operations ---------------------------------------------------------
 
 const ADD_REACTION_SQL: &str = r#"
-        INSERT INTO reactions (community_id, event_created_at, event_id, pubkey, emoji, reaction_event_id)
-        VALUES ($1, $2, $3, $4, $5, $6)
+        INSERT INTO reactions (community_id, event_created_at, event_id, pubkey, emoji, reaction_event_id, channel_id)
+        VALUES ($1, $2, $3, $4, $5, $6, $7)
         ON CONFLICT (community_id, event_created_at, event_id, pubkey, emoji) DO UPDATE SET
             created_at = NOW(),
             removed_at = NULL,
-            reaction_event_id = COALESCE(EXCLUDED.reaction_event_id, reactions.reaction_event_id)
+            reaction_event_id = COALESCE(EXCLUDED.reaction_event_id, reactions.reaction_event_id),
+            channel_id = COALESCE(EXCLUDED.channel_id, reactions.channel_id)
         WHERE reactions.removed_at IS NOT NULL
         "#;
 
@@ -125,6 +126,7 @@ pub async fn add_reaction(
         .bind(pubkey)
         .bind(emoji)
         .bind(reaction_event_id)
+        .bind(Option::<Uuid>::None)
         .execute(tx.conn())
         .await?;
 
@@ -146,6 +148,7 @@ pub async fn add_reaction(
 /// semantics while letting callers atomically couple the reaction row to other writes.
 pub(crate) async fn add_reaction_tx(
     tx: &mut AdmittedTx,
+    target_channel: Uuid,
     event_id: &[u8],
     event_created_at: DateTime<Utc>,
     pubkey: &[u8],
@@ -160,6 +163,7 @@ pub(crate) async fn add_reaction_tx(
         .bind(pubkey)
         .bind(emoji)
         .bind(reaction_event_id)
+        .bind(target_channel)
         .execute(tx.conn())
         .await?;
 
@@ -169,7 +173,7 @@ pub(crate) async fn add_reaction_tx(
 /// Atomically insert a kind:7 reaction event and its reaction row.
 ///
 /// Ordering is load-bearing: resolve target, upsert/reactivate the reaction row,
-/// check `rows_affected`, then insert the kind:7 event. Active duplicates return
+/// lock the target, then insert the kind:7 event. Active duplicates return
 /// before event insertion so duplicate reactions never store a duplicate kind:7.
 #[allow(clippy::too_many_arguments)]
 pub async fn insert_reaction_event_with_thread_metadata(
@@ -188,9 +192,40 @@ pub async fn insert_reaction_event_with_thread_metadata(
         crate::observability::WriterOperation::EventWrite,
     )
     .await?;
+    let outcome = insert_reaction_event_in_transaction(
+        &mut tx,
+        reaction_event,
+        channel_id,
+        thread_meta,
+        target_event_id,
+        actor_pubkey,
+        emoji,
+    )
+    .await?;
+    match outcome {
+        ReactionEventInsertOutcome::Inserted { .. } => tx.commit().await?,
+        ReactionEventInsertOutcome::TargetMissing | ReactionEventInsertOutcome::Duplicate => {
+            tx.rollback().await?
+        }
+    }
+    Ok(outcome)
+}
 
+/// Persist the reaction row before locking its parent. A content-deletion
+/// batch locks reaction rows before event rows in the same order.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn insert_reaction_event_in_transaction(
+    tx: &mut AdmittedTx,
+    reaction_event: &Event,
+    channel_id: Option<Uuid>,
+    thread_meta: Option<ThreadMetadataParams<'_>>,
+    target_event_id: &[u8],
+    actor_pubkey: &[u8],
+    emoji: &str,
+) -> Result<ReactionEventInsertOutcome> {
+    let community_id = tx.community();
     let target_row = sqlx::query(
-        "SELECT created_at FROM events \
+        "SELECT created_at, channel_id FROM events \
          WHERE community_id = $1 AND id = $2 AND deleted_at IS NULL \
          ORDER BY created_at DESC LIMIT 1",
     )
@@ -200,14 +235,17 @@ pub async fn insert_reaction_event_with_thread_metadata(
     .await?;
 
     let Some(target_row) = target_row else {
-        tx.rollback().await?;
         return Ok(ReactionEventInsertOutcome::TargetMissing);
     };
     let target_created_at: DateTime<Utc> = target_row.get("created_at");
+    let target_channel = target_row
+        .try_get::<Option<Uuid>, _>("channel_id")?
+        .unwrap_or_else(Uuid::nil);
 
     // Preserve add_reaction's exact new / re-activate / active-duplicate semantics.
     let reaction_inserted = add_reaction_tx(
-        &mut tx,
+        tx,
+        target_channel,
         target_event_id,
         target_created_at,
         actor_pubkey,
@@ -217,21 +255,28 @@ pub async fn insert_reaction_event_with_thread_metadata(
     .await?;
 
     if !reaction_inserted {
-        tx.rollback().await?;
         return Ok(ReactionEventInsertOutcome::Duplicate);
     }
 
-    crate::event::acquire_canvas_event_write_lock_if_needed(&mut tx, reaction_event, channel_id)
-        .await?;
-    let (stored_event, was_inserted) =
-        insert_event_with_thread_metadata_tx(&mut tx, reaction_event, channel_id, thread_meta)
-            .await?;
-
-    if was_inserted {
-        crate::insert_mentions_in_transaction(&mut tx, reaction_event, channel_id).await?;
+    if !crate::store::reference_check::lock_event(
+        tx.conn(),
+        community_id,
+        target_event_id,
+        target_created_at,
+        true,
+    )
+    .await?
+    {
+        return Ok(ReactionEventInsertOutcome::TargetMissing);
     }
 
-    tx.commit().await?;
+    crate::event::acquire_canvas_event_write_lock_if_needed(tx, reaction_event, channel_id).await?;
+    let (stored_event, was_inserted) =
+        insert_event_with_thread_metadata_tx(tx, reaction_event, channel_id, thread_meta).await?;
+
+    if was_inserted {
+        crate::insert_mentions_in_transaction(tx, reaction_event, channel_id).await?;
+    }
 
     Ok(ReactionEventInsertOutcome::Inserted {
         stored_event: Box::new(stored_event),
@@ -863,6 +908,15 @@ mod postgres_tests {
             }
         ));
         assert_eq!(emoji.chars().count(), 66);
+        let channel_id: Option<Uuid> = sqlx::query_scalar(
+            "SELECT channel_id FROM reactions WHERE community_id = $1 AND reaction_event_id = $2",
+        )
+        .bind(community.as_uuid())
+        .bind(reaction.id.as_bytes().as_slice())
+        .fetch_one(&pool)
+        .await
+        .expect("reaction channel");
+        assert_eq!(channel_id, Some(Uuid::nil()));
     }
 
     #[tokio::test]
@@ -1032,9 +1086,11 @@ mod postgres_tests {
     #[ignore = "requires Postgres"]
     async fn reaction_single_tx_reactivates_soft_deleted_reaction() {
         let pool = setup_pool().await;
-        let community = CommunityId::from_uuid(make_test_community(&pool).await);
+        let community_id = make_test_community(&pool).await;
+        let community = CommunityId::from_uuid(community_id);
+        let target_channel = make_test_channel(&pool, community_id).await;
         let target = make_text_event("reactivation target");
-        insert_event(&pool, community, &target, None)
+        insert_event(&pool, community, &target, Some(target_channel))
             .await
             .expect("insert target");
 
@@ -1072,6 +1128,15 @@ mod postgres_tests {
         .await
         .expect("soft delete reaction"));
 
+        sqlx::query(
+            "UPDATE reactions SET channel_id = NULL WHERE community_id = $1 AND event_id = $2",
+        )
+        .bind(community.as_uuid())
+        .bind(target.id.as_bytes().as_slice())
+        .execute(&pool)
+        .await
+        .expect("model a removed reaction written by an older relay");
+
         let outcome = insert_reaction_event_with_thread_metadata(
             &pool,
             community,
@@ -1108,6 +1173,15 @@ mod postgres_tests {
             Some(second.id.as_bytes().as_slice()),
             "reactivation through the tx path must preserve add_reaction's source-id update semantics"
         );
+        let channel_id: Option<Uuid> = sqlx::query_scalar(
+            "SELECT channel_id FROM reactions WHERE community_id = $1 AND reaction_event_id = $2",
+        )
+        .bind(community.as_uuid())
+        .bind(second.id.as_bytes().as_slice())
+        .fetch_one(&pool)
+        .await
+        .expect("reaction channel");
+        assert_eq!(channel_id, Some(target_channel));
     }
 
     #[tokio::test]

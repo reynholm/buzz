@@ -27774,6 +27774,36 @@
       "verification_commands": [
         "just ci"
       ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/content_batches/parent_locks_postgres_tests.rs",
+      "responsibility": "Keep reaction target metadata and reference locks compatible with the deployed schema and deletion flow.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
+    },
+    {
+      "path": "migrations/20261219035310_reaction_target_channel.sql",
+      "responsibility": "Keep reaction target metadata and reference locks compatible with the deployed schema and deletion flow.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
+    },
+    {
+      "path": "schema/tables/public/reactions.sql",
+      "responsibility": "Keep reaction target metadata and reference locks compatible with the deployed schema and deletion flow.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

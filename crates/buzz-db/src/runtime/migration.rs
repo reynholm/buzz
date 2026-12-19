@@ -3470,6 +3470,7 @@ mod postgres_tests {
             "outbox",
             "nip_fi_command_replays",
             "nip_fi_disconnects",
+            "reactions",
         ] {
             assert_eq!(
                 columns(&desired, table).await,

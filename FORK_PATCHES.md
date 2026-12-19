@@ -20105,3 +20105,27 @@ Keep the synthetic search workload on the fork’s signed relay ingest path.
 New module: `true`.
 
 - Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/parent_locks_postgres_tests.rs`
+
+Keep reaction target metadata and reference locks compatible with the deployed schema and deletion flow.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `migrations/20261219035310_reaction_target_channel.sql`
+
+Keep reaction target metadata and reference locks compatible with the deployed schema and deletion flow.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `schema/tables/public/reactions.sql`
+
+Keep reaction target metadata and reference locks compatible with the deployed schema and deletion flow.
+
+New module: `false`.
+
+- Verify: `just migration-lint`

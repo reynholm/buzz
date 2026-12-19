@@ -378,3 +378,6 @@ mod search_postgres_tests;
 
 #[cfg(test)]
 mod activity_postgres_tests;
+
+#[cfg(test)]
+mod parent_locks_postgres_tests;
