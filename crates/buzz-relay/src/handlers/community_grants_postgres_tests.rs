@@ -128,6 +128,7 @@ async fn grant_write_failure_is_reported_as_a_server_error() {
         ],
     );
     let auth = IngestAuth::Http {
+        issuer: None,
         pubkey: admin.public_key(),
         scopes: vec![buzz_auth::Scope::AdminUsers],
         auth_method: HttpAuthMethod::Nip98,

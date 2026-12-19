@@ -706,17 +706,20 @@ pub enum DbPoolRole {
     /// Optional writer pool the OpenSearch indexer uses while it holds the
     /// indexer lease (see [`crate::SearchIndexerPool`]).
     SearchIndexer,
+    /// Independent primary pool for Git repository visibility queries.
+    SearchPrimary,
 }
 
 impl DbPoolRole {
     /// Every physical pool role, in stable metrics-contract order.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Writer,
         Self::Reader,
         Self::Audit,
         Self::Search,
         Self::HostPolicy,
         Self::SearchIndexer,
+        Self::SearchPrimary,
     ];
 
     /// Stable low-cardinality metrics label for this role.
@@ -728,6 +731,7 @@ impl DbPoolRole {
             Self::Search => "search",
             Self::HostPolicy => "host_policy",
             Self::SearchIndexer => "search_indexer",
+            Self::SearchPrimary => "search_primary",
         }
     }
 }
@@ -784,6 +788,9 @@ pub struct DbConfig {
     /// Maximum connections in the read-replica pool (env
     /// `BUZZ_DB_READ_POOL_SIZE`). `None` inherits [`Self::max_connections`].
     pub read_max_connections: Option<u32>,
+    /// Maximum connections in the dedicated primary search pool when a
+    /// replica is configured. The relay reads BUZZ_DB_PRIMARY_SEARCH_POOL_SIZE.
+    pub primary_search_max_connections: u32,
     /// Minimum number of idle connections to maintain.
     pub min_connections: u32,
     /// Warm floor of the read-replica pool (env `BUZZ_DB_READ_POOL_MIN`).
@@ -865,6 +872,7 @@ impl Default for DbConfig {
             read_database_url: None,
             max_connections: 20,
             read_max_connections: None,
+            primary_search_max_connections: 2,
             min_connections: 2,
             read_min_connections: None,
             acquire_timeout_secs: 3,
@@ -2175,6 +2183,30 @@ impl Db {
             observability::WriterOperation::EventWrite,
         )
         .await
+    }
+
+    /// Begin a transaction admitted under an existing serving-write lease.
+    ///
+    /// An external side effect that ends in a database commit (a Git land
+    /// after its packs are uploaded) presents the lease it has held since
+    /// before the effect, so the commit can finish during quiescing without
+    /// admitting new serving work, and fails once deletion has fenced it.
+    /// `scope` must name the lease's community.
+    pub async fn begin_serving_write_transaction(
+        &self,
+        scope: WriteScope,
+        lease: &deletion::ServingWriteLease,
+    ) -> Result<AdmittedTx> {
+        let connection =
+            observability::acquire_writer(&self.pool, observability::WriterOperation::EventWrite)
+                .await?;
+        let tx = sqlx::Transaction::begin(connection, None).await?;
+        if scope.community() != lease.community_id {
+            return Err(DbError::AccessDenied(
+                "serving lease belongs to another community".into(),
+            ));
+        }
+        AdmittedTx::admit_with_serving_lease(tx, &self.deletion_store(), lease).await
     }
 
     /// Insert an event while holding and validating an admitted serving-write

@@ -2354,23 +2354,26 @@ fn every_production_event_insert_names_d_tag() {
 /// This supplements the real PostgreSQL seam tests in `event_hydration`.
 #[test]
 fn every_search_hydrator_preserves_the_exact_hit_timestamp() {
-    for (source, path) in [
+    for (source, path, dispatch) in [
         (
             include_str!("../../buzz-relay/src/handlers/req.rs"),
             "req_search_hydrate",
+            ".hydrate_hits(&state.db,tenant.community(),",
         ),
         (
             include_str!("../../buzz-relay/src/api/bridge.rs"),
             "bridge_search_hydrate",
+            ".hydrate_hits(&state.db,tenant.community(),",
         ),
         (
             include_str!("../../buzz-relay/src/api/profiles.rs"),
             "profile_search_hydrate",
+            ".get_events_by_ids_at_routed(",
         ),
     ] {
         let compact: String = source.chars().filter(|c| !c.is_whitespace()).collect();
         assert!(
-            compact.contains(&format!(".get_events_by_ids_at_routed(\"{path}\"")),
+            compact.contains(&format!("{dispatch}\"{path}\"")),
             "{path}: must use exact-key hydration"
         );
         assert!(
@@ -2379,6 +2382,14 @@ fn every_search_hydrator_preserves_the_exact_hit_timestamp() {
             "{path}: retain timestamp"
         );
     }
+    let search = include_str!("../../buzz-search/src/lib.rs");
+    let hydrate = function_slices(search)
+        .into_iter()
+        .find(|function| function_header(function).contains("fn hydrate_hits("))
+        .expect("shared exact-hit hydration");
+    let compact: String = hydrate.chars().filter(|c| !c.is_whitespace()).collect();
+    assert!(compact.contains(".get_events_by_ids_at_routed(path,community,hits)"));
+    assert!(compact.contains("hydrate_search_results(pool,community,hits,reader)"));
 }
 
 // These startup probes always roll back; they deliberately exercise the DB

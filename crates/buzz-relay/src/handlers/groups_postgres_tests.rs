@@ -1246,6 +1246,18 @@ async fn a_group_stores_no_member_notices() {
     // the create's side effects announce them.
     let founder = Keys::generate();
     let founded = make_group(&state, &tenant, &owner, &[&founder]).await;
+    let create = EventBuilder::new(Kind::Custom(9007), "")
+        .tags([
+            Tag::parse(["h", founded.to_string().as_str()]).expect("tag"),
+            Tag::parse(["name", "founded"]).expect("tag"),
+            Tag::parse(["channel_type", "group"]).expect("tag"),
+            Tag::parse(["p", founder.public_key().to_hex().as_str()]).expect("tag"),
+        ])
+        .sign_with_keys(&owner)
+        .expect("sign");
+    super::side_effects::handle_side_effects(&tenant, 9007, &create, &state, None)
+        .await
+        .expect("a group create's side effects");
     assert_eq!(notices(founded).await, ["channel_created"]);
     let founder_hex = founder.public_key().to_hex();
     let founded_stream =

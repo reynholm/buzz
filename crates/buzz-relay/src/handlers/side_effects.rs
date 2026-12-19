@@ -396,6 +396,7 @@ pub async fn handle_side_effects(
     kind: u32,
     event: &Event,
     state: &Arc<AppState>,
+    repo_reservation: Option<RepoReservation>,
 ) -> anyhow::Result<()> {
     match kind {
         0 => handle_kind0_profile(tenant, event, state).await,
@@ -419,8 +420,15 @@ pub async fn handle_side_effects(
         }
         9021 => handle_join_request(tenant, event, state).await,
         9022 => handle_leave_request(tenant, event, state).await,
-        // NIP-34: Git repo announcement → reserve name + seed manifest pointer.
-        KIND_GIT_REPO_ANNOUNCEMENT => handle_git_repo_announcement(tenant, event, state).await,
+        KIND_GIT_REPO_ANNOUNCEMENT => {
+            if state.config.git_governance_enabled {
+                let reservation = repo_reservation
+                    .ok_or_else(|| anyhow::anyhow!("missing committed repo announcement"))?;
+                seed_repo_announcement(tenant, event, state, reservation, &Default::default()).await
+            } else {
+                handle_git_repo_announcement(tenant, event, state).await
+            }
+        }
         KIND_AGENT_PROFILE => handle_agent_profile(tenant, event, state).await,
         // kind:7 (reaction) handled inline in ingest_event() before storage.
         _ => Ok(()),
@@ -4176,35 +4184,18 @@ fn delete_tombstone_content(
 
 /// Validate a git repo identifier (d-tag value from kind:30617).
 ///
-/// Rules: `[a-zA-Z0-9._-]{1,64}`, no leading dots, no `..`.
-fn validate_repo_id(repo_id: &str) -> bool {
+/// Rules: `[a-zA-Z0-9._-]{1,64}`, no leading dots, no `..`, no `.git` suffix:
+/// the Git routes strip one `.git`, so a name ending in it could never be
+/// reached as itself.
+pub(super) fn validate_repo_id(repo_id: &str) -> bool {
     !repo_id.is_empty()
         && repo_id.len() <= 64
         && !repo_id.starts_with('.')
         && !repo_id.contains("..")
+        && !repo_id.ends_with(".git")
         && repo_id
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-')
-}
-
-/// Handle kind:30617 (NIP-34 Git Repository Announcement).
-///
-/// Reserves the repo name and seeds its empty-manifest pointer when a repo
-/// announcement event is stored. The event's `d` tag is the repo identifier;
-/// the pubkey is the owner. No bare repo is created on disk — runtime reads
-/// and writes hydrate an ephemeral repo from object storage per request.
-///
-/// Security hardening:
-/// - Repo name validated: `[a-zA-Z0-9._-]{1,64}`, no leading dots, no `..`
-/// - Name reserved atomically in Postgres (`git_repo_names`), unique per community
-/// - Per-pubkey repo count limit enforced
-async fn handle_git_repo_announcement(
-    tenant: &TenantContext,
-    event: &Event,
-    state: &Arc<AppState>,
-) -> anyhow::Result<()> {
-    handle_git_repo_announcement_inner(tenant, event, state, &GitRepoAnnouncementHooks::default())
-        .await
 }
 
 #[derive(Default)]
@@ -4218,6 +4209,175 @@ pub(crate) struct GitRepoAnnouncementHooks {
 pub(crate) struct GitRepoAnnouncementGate {
     pub(crate) reached: tokio::sync::Notify,
     pub(crate) resume: tokio::sync::Notify,
+}
+
+/// What a committed kind:30617 reserved: whether it took the name, and the
+/// empty kind:30618 that committed with the reservation.
+pub struct RepoReservation {
+    reserved: bool,
+    ref_state: Option<buzz_core::StoredEvent>,
+}
+
+impl From<&buzz_db::git_repo::Announced> for RepoReservation {
+    fn from(announced: &buzz_db::git_repo::Announced) -> Self {
+        Self {
+            reserved: announced.reserved,
+            ref_state: announced.ref_state.clone(),
+        }
+    }
+}
+
+/// The kind:30618 a reservation of `repo_id` commits: the empty ref state,
+/// relay-signed, crediting the announcer, at the `created_at` it is given.
+pub(crate) fn initial_ref_state<'a>(
+    state: &'a AppState,
+    tenant: &'a TenantContext,
+    owner: &'a nostr::PublicKey,
+    repo_id: &'a str,
+) -> impl Fn(u64) -> Result<Event, String> + 'a {
+    move |at| {
+        use crate::api::git::manifest_event::{build_ref_state_event_at, RefStateInputs};
+        #[cfg(not(test))]
+        let _ = tenant;
+        #[cfg(test)]
+        if crate::api::git::manifest_event::notice_hooks::failing(tenant.community()) {
+            return Err("injected kind:30618 insert failure".into());
+        }
+        build_ref_state_event_at(
+            &RefStateInputs {
+                repo_id,
+                head: DEFAULT_HEAD,
+                refs: &Default::default(),
+                actor_pubkey_hex: &owner.to_hex(),
+            },
+            &state.relay_keypair,
+            Some(at),
+        )
+        .map_err(|e| format!("build kind:30618: {e}"))
+    }
+}
+
+pub(crate) async fn seed_repo_announcement(
+    tenant: &TenantContext,
+    event: &Event,
+    state: &Arc<AppState>,
+    reservation: RepoReservation,
+    hooks: &GitRepoAnnouncementHooks,
+) -> anyhow::Result<()> {
+    let reserved_by_this_attempt = reservation.reserved;
+    #[cfg(not(test))]
+    let _ = hooks;
+    let repo_id = buzz_db::event::extract_d_tag(event).unwrap_or_default();
+    let owner_hex = hex::encode(event.pubkey.to_bytes());
+    let community = tenant.community();
+
+    // The event row and name registry are ordinary database state: if deletion
+    // quiescing wins before they commit, the DB write fence rejects them; if
+    // they committed first, the destructive DB stage purges them. The manifest
+    // and pointer below are external S3 effects, so acquire the durable
+    // serving-write lease immediately before that sequence. Once acquired,
+    // deletion must drain this lease before it can freeze the final object list.
+    let serving_write = buzz_deletion::acquire_serving_write(
+        &state.db,
+        tenant.community(),
+        "git_repo_announcement",
+    )
+    .await
+    .map_err(|e| anyhow::anyhow!("repo announcement rejected by community deletion fence: {e}"))?;
+
+    #[cfg(test)]
+    if let Some(gate) = &hooks.post_lease_gate {
+        gate.reached.notify_one();
+        gate.resume.notified().await;
+    }
+
+    if let Err(error) = serving_write.verify().await {
+        return Err(anyhow::anyhow!(
+            "repo announcement lost community serving lease: {error}"
+        ));
+    }
+
+    // Establish/confirm the manifest pointer, keeping the invariant
+    // "repo announced ⟺ pointer exists" so the read path can rely on
+    // pointer-absent meaning never-announced (keeping `info_refs`'s fail-closed
+    // `Ok(None) → 404` unambiguous). Two distinct cases:
+    //
+    // - Fresh `Reserved` claim → `seed_manifest_pointer` (strict). This creates
+    //   the empty pointer, and correctly *fails* if a non-empty pointer already
+    //   exists for a name we just reserved — that would be a suspicious stale
+    //   pointer from a prior repo lifecycle, not a legitimate re-announce.
+    // - Same-owner `AlreadyOwned` (re-announce) → `ensure_manifest_pointer`
+    //   (tolerant). A non-empty pointer is the *normal* post-push state, so
+    //   re-announce must accept it untouched; only an absent pointer is
+    //   repaired by seeding. Using the strict seed here would wrongly reject
+    //   every re-announce after the first push.
+    let pointer_operation = async {
+        if reserved_by_this_attempt {
+            seed_manifest_pointer(state, tenant, &owner_hex, &repo_id).await
+        } else {
+            ensure_manifest_pointer(state, tenant, &owner_hex, &repo_id).await
+        }
+    };
+    let pointer_result = match serving_write.protect(pointer_operation).await {
+        Ok(result) => result,
+        Err(error) => Err(error),
+    };
+    if let Err(pointer_err) = pointer_result {
+        // A reserved name without a clone-able pointer is exactly the broken
+        // state this step exists to prevent — but ONLY roll back the
+        // reservation if this attempt is the one that freshly created it. A
+        // genuine failure from a fresh `Reserved` attempt means the pointer
+        // truly could not be established, so releasing our own just-inserted
+        // row is safe and correct (all-or-nothing). For an `AlreadyOwned`
+        // attempt we release nothing: the row belongs to another attempt that
+        // may have seeded (or pushed) successfully.
+        if reserved_by_this_attempt {
+            if let Err(release_err) = state
+                .db
+                .release_repo_name(community, &repo_id, &owner_hex)
+                .await
+            {
+                warn!(
+                    repo_id = %repo_id,
+                    error = %release_err,
+                    "failed to release repo name reservation after seed failure"
+                );
+            }
+        }
+        return Err(anyhow::anyhow!(
+            "failed to ensure manifest pointer: {pointer_err}"
+        ));
+    }
+
+    info!(
+        repo_id = %repo_id,
+        owner = %owner_hex,
+        reserved = reserved_by_this_attempt,
+        "kind:30617 repo announced (name reserved, manifest pointer ensured)"
+    );
+
+    // The reservation committed the empty kind:30618 with the name, so a
+    // first push that lands before this point always sorts after it. Announce
+    // it live once the pointer exists to clone.
+    #[cfg(test)]
+    crate::api::git::manifest_event::notice_hooks::after_seed(community).await;
+    if let Some(ref_state) = &reservation.ref_state {
+        crate::handlers::event::deliver_relay_event(state, tenant, ref_state).await;
+    }
+
+    serving_write.finish().await.map_err(|e| {
+        anyhow::anyhow!("repo announcement lost community serving lease on release: {e}")
+    })?;
+    Ok(())
+}
+
+async fn handle_git_repo_announcement(
+    tenant: &TenantContext,
+    event: &Event,
+    state: &Arc<AppState>,
+) -> anyhow::Result<()> {
+    handle_git_repo_announcement_inner(tenant, event, state, &GitRepoAnnouncementHooks::default())
+        .await
 }
 
 pub(crate) async fn handle_git_repo_announcement_inner(
@@ -4454,7 +4614,7 @@ pub(crate) async fn handle_git_repo_announcement_inner(
 /// The first push's `cas_publish` overwrites this with the real symbolic
 /// HEAD observed in the receive-pack workspace via standard CAS, so the
 /// default is a stand-in, not a permanent commitment.
-const DEFAULT_HEAD: &str = "refs/heads/main";
+const DEFAULT_HEAD: &str = crate::api::git::manifest::SEED_HEAD;
 
 /// Seed the manifest-pointer for a newly-announced repo with an empty manifest.
 ///
@@ -4469,20 +4629,13 @@ async fn seed_manifest_pointer(
     owner_hex: &str,
     repo_id: &str,
 ) -> anyhow::Result<()> {
-    use crate::api::git::manifest::{pointer_key, Manifest, MANIFEST_VERSION};
+    use crate::api::git::manifest::{pointer_key, Manifest};
     use crate::api::git::store::{CasOutcome, Precond};
-    use std::collections::BTreeMap;
 
     // The empty manifest. All empty manifests across all repos share canonical
     // bytes — by design — so `put_manifest` is idempotent at the store level
     // too.
-    let empty = Manifest {
-        version: MANIFEST_VERSION,
-        head: DEFAULT_HEAD.to_string(),
-        refs: BTreeMap::new(),
-        packs: Vec::new(),
-        parent: None,
-    };
+    let empty = Manifest::seed();
     empty
         .validate()
         .map_err(|e| anyhow::anyhow!("empty manifest failed validation: {e}"))?;
@@ -5347,6 +5500,18 @@ mod tests {
 
     fn tag(name: &str, value: &str) -> Vec<String> {
         vec![name.to_string(), value.to_string()]
+    }
+
+    /// An announced name the Git routes could only reach by stripping it is
+    /// refused: `x.git` would be served as `x`.
+    #[test]
+    fn a_repo_name_ending_in_dot_git_is_refused() {
+        for name in ["x", "x.gitx", "x.git-1", "a.b"] {
+            assert!(validate_repo_id(name), "{name}");
+        }
+        for name in ["x.git", ".git", "x.git.git"] {
+            assert!(!validate_repo_id(name), "{name}");
+        }
     }
 
     #[test]

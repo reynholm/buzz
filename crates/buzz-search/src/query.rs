@@ -197,6 +197,16 @@ pub struct SearchResult {
     pub page: u32,
 }
 
+impl SearchResult {
+    /// Whether a hit is Git metadata, which must be hydrated with fresh
+    /// authority. A hit's kind is part of its signed event ID.
+    pub fn includes_git_metadata(&self) -> bool {
+        self.hits
+            .iter()
+            .any(|hit| buzz_db::git_visibility::KINDS.contains(&hit.kind))
+    }
+}
+
 /// The parts of a hit's relevance score, for tests, tuning and ranking
 /// evaluation; never sent to clients. An OpenSearch hit ranked by relevance
 /// has the rank Q × T: those results end at the age rescore's window, so
@@ -407,6 +417,14 @@ pub(crate) fn normalized_search_text(q: &str) -> Option<String> {
 /// is no code path through this function that omits it.
 #[datastore_span(name = "search", system = "postgresql", pool = "search")]
 pub async fn search(pool: &PgPool, query: &SearchQuery) -> Result<SearchResult, SearchError> {
+    search_authorized(pool, query, None).await
+}
+
+pub(crate) async fn search_authorized(
+    pool: &PgPool,
+    query: &SearchQuery,
+    git_reader: Option<&buzz_db::git_visibility::Reader>,
+) -> Result<SearchResult, SearchError> {
     let profile_only = query.kinds.as_deref() == Some(&[0][..]);
     let Some(search_text) = normalized_search_text(&query.q) else {
         return Ok(SearchResult {
@@ -544,6 +562,10 @@ pub async fn search(pool: &PgPool, query: &SearchQuery) -> Result<SearchResult, 
         qb.push(" AND created_at <= to_timestamp(");
         qb.push_bind(until);
         qb.push(")");
+    }
+
+    if let Some(reader) = git_reader {
+        buzz_db::git_visibility::restrict_search_results(&mut qb, reader);
     }
 
     if let Some(window) = rank_window {

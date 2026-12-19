@@ -65,6 +65,7 @@ async fn old_report_recovery(already_accepted: bool, deleted: bool, recovery_kin
         .unwrap();
     let tracer: Arc<dyn buzz_conformance::Tracer> = Arc::new(VecTracer::default());
     let auth = || IngestAuth::Http {
+        issuer: None,
         pubkey: author.public_key(),
         scopes: vec![Scope::MessagesWrite],
         auth_method: HttpAuthMethod::Nip98,
@@ -324,6 +325,7 @@ async fn managed_old_report_still_enforces_signature_route_membership_and_archiv
         .unwrap();
     let tracer: Arc<dyn buzz_conformance::Tracer> = Arc::new(VecTracer::default());
     let auth = |keys: &Keys| IngestAuth::Http {
+        issuer: None,
         pubkey: keys.public_key(),
         scopes: vec![Scope::MessagesWrite],
         auth_method: HttpAuthMethod::Nip98,
@@ -495,6 +497,7 @@ async fn old_journal_recovery(already_accepted: bool, accepted_candidate: bool, 
         &tenant,
         root.clone(),
         IngestAuth::Http {
+            issuer: None,
             pubkey: author.public_key(),
             scopes: vec![Scope::MessagesWrite],
             auth_method: HttpAuthMethod::Nip98,
@@ -682,6 +685,7 @@ async fn managed_recovery_and_original_race_share_one_election() {
         .unwrap();
     let tracer: Arc<dyn buzz_conformance::Tracer> = Arc::new(VecTracer::default());
     let auth = || IngestAuth::Http {
+        issuer: None,
         pubkey: author.public_key(),
         scopes: vec![Scope::MessagesWrite],
         auth_method: HttpAuthMethod::Nip98,
@@ -808,6 +812,7 @@ async fn managed_ws_original_ack_correlates_after_recovery_wins() {
         .unwrap();
     let tracer: Arc<dyn buzz_conformance::Tracer> = Arc::new(VecTracer::default());
     let auth = || IngestAuth::Http {
+        issuer: None,
         pubkey: author.public_key(),
         scopes: vec![Scope::MessagesWrite],
         auth_method: HttpAuthMethod::Nip98,
@@ -980,6 +985,7 @@ async fn managed_recovery_mention_history_survives_lost_ack() {
         .unwrap();
     let tracer: Arc<dyn buzz_conformance::Tracer> = Arc::new(VecTracer::default());
     let auth = || IngestAuth::Http {
+        issuer: None,
         pubkey: author.public_key(),
         scopes: vec![Scope::MessagesWrite],
         auth_method: HttpAuthMethod::Nip98,
@@ -1180,6 +1186,7 @@ async fn managed_retry_ignores_cached_authority(restriction: &str) {
             .await
             .unwrap();
         let auth = || IngestAuth::Http {
+            issuer: None,
             pubkey: agent.public_key(),
             scopes: vec![Scope::MessagesWrite],
             auth_method: HttpAuthMethod::Nip98,

@@ -339,6 +339,21 @@ pub enum RemoveResult {
     RoleMismatch,
 }
 
+/// Take the Git community fence before invite admission, as Git decisions do.
+async fn begin_member_removal(pool: &PgPool, community: CommunityId) -> Result<crate::AdmittedTx> {
+    let mut tx = crate::begin_community_write_transaction(
+        pool,
+        community,
+        observability::WriterOperation::Authorization,
+    )
+    .await?;
+    // Fence the entire cascade: reciprocal owner links can make it lock
+    // member rows in the reverse order to a governance command.
+    crate::governance::fence_community_exclusive(&mut tx, community).await?;
+    crate::relay_invite::lock_admission(tx.conn(), community).await?;
+    Ok(tx)
+}
+
 /// Deletes a membership and its join-policy acceptances inside the caller's
 /// admitted transaction.
 ///
@@ -414,13 +429,7 @@ pub async fn remove_relay_member(
     pubkey: &str,
     relay_keypair: &nostr::Keys,
 ) -> Result<MembershipWrite<RemoveResult>> {
-    let mut tx = crate::begin_community_write_transaction(
-        pool,
-        community,
-        observability::WriterOperation::Authorization,
-    )
-    .await?;
-    crate::relay_invite::lock_admission(tx.conn(), community).await?;
+    let mut tx = begin_member_removal(pool, community).await?;
     if delete_member_with_acceptances(&mut tx, pubkey, None, relay_keypair).await? {
         return commit_membership_write(tx, RemoveResult::Removed, true, relay_keypair).await;
     }
@@ -460,13 +469,7 @@ pub async fn remove_relay_member_if_role(
     expected_role: &str,
     relay_keypair: &nostr::Keys,
 ) -> Result<MembershipWrite<RemoveResult>> {
-    let mut tx = crate::begin_community_write_transaction(
-        pool,
-        community,
-        observability::WriterOperation::Authorization,
-    )
-    .await?;
-    crate::relay_invite::lock_admission(tx.conn(), community).await?;
+    let mut tx = begin_member_removal(pool, community).await?;
     if delete_member_with_acceptances(&mut tx, pubkey, Some(expected_role), relay_keypair).await? {
         return commit_membership_write(tx, RemoveResult::Removed, true, relay_keypair).await;
     }

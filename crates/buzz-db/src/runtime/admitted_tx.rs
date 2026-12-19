@@ -152,6 +152,13 @@ impl AdmittedTx {
     /// Crate-private on purpose: a public `&mut PgConnection` would let safe
     /// code `std::mem::swap` another connection in while keeping the proof of
     /// admission.
+    /// The PostgreSQL backend holding this transaction.
+    pub async fn backend_pid(&mut self) -> Result<i32> {
+        Ok(sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(self.conn())
+            .await?)
+    }
+
     pub(crate) fn conn(&mut self) -> &mut PgConnection {
         &mut self.tx
     }

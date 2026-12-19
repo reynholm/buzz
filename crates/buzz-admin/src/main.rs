@@ -137,6 +137,10 @@ enum Command {
     },
     /// Flush GIN pending lists on the writer, one bounded transaction per leaf.
     CleanGinPendingLists(clean_gin::CleanGinArgs),
+    /// Verify this relay community's audit hash chain from its first entry
+    /// and print its head. Record the head elsewhere: a later run that
+    /// reports an earlier head means entries were cut from the end.
+    AuditVerify,
     /// Inspect deployment-wide Buzz product feedback.
     ProductFeedback {
         #[command(subcommand)]
@@ -305,6 +309,7 @@ async fn run(cli: Cli) -> Result<i32> {
         Command::StorageSnapshot { max_objects } => cmd_storage_snapshot(max_objects).await,
         Command::PartitionAudit { months_ahead } => cmd_partition_audit(months_ahead).await,
         Command::CleanGinPendingLists(args) => clean_gin::run(args).await,
+        Command::AuditVerify => cmd_audit_verify().await,
         Command::AddMember { pubkey, role } => cmd_add_member(pubkey, role).await,
         Command::RemoveMember {
             pubkey,
@@ -538,6 +543,31 @@ async fn cmd_partition_audit(months_ahead: u32) -> Result<i32> {
             report,
         })?
     );
+    Ok(code)
+}
+
+/// Exit 0 with the head when the chain verifies, 2 when it is broken.
+async fn cmd_audit_verify() -> Result<i32> {
+    let db = connect_db().await?;
+    let tenant = resolve_admin_tenant(&db).await?;
+    let audit = buzz_audit::AuditService::new(db.pool().clone());
+    let (code, report) = match audit.verify_from_genesis(tenant.community()).await {
+        Ok(head) => (
+            0,
+            serde_json::json!({"verified": true, "head": head.map(|(seq, hash)| serde_json::json!({
+                "seq": seq, "hash": hex::encode(hash),
+            }))}),
+        ),
+        Err(
+            e @ (buzz_audit::AuditError::ChainViolation { .. }
+            | buzz_audit::AuditError::HashMismatch { .. }),
+        ) => (
+            2,
+            serde_json::json!({"verified": false, "error": e.to_string()}),
+        ),
+        Err(e) => return Err(e.into()),
+    };
+    println!("{}", serde_json::to_string_pretty(&report)?);
     Ok(code)
 }
 
@@ -1251,6 +1281,12 @@ mod tests {
         ];
         Cli::try_parse_from(args).expect("disconnect retry names a committed removal snapshot");
         assert!(Cli::try_parse_from(args.into_iter().chain(["--role", "member"])).is_err());
+    }
+
+    #[test]
+    fn parses_audit_verify() {
+        let cli = Cli::try_parse_from(["buzz-admin", "audit-verify"]).expect("parse audit-verify");
+        assert!(matches!(cli.command, Command::AuditVerify));
     }
 
     #[test]
