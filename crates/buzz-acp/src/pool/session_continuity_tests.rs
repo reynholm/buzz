@@ -701,9 +701,19 @@ async fn release_all_keeps_the_record_live_until_the_stop_settles() {
     assert!(state.sessions.is_empty());
     assert_eq!(state.leases.get(&scope), Some(&lease));
     assert_eq!(fixture.record(&scope).live.unwrap().departed, None);
+    let bound = crate::pool::HOLD_DEPARTING_HOLDER_TIMEOUT;
+    let now = tokio::time::Instant::now();
+    assert!(
+        fixture
+            .store
+            .departure_pending(&scope, now, bound)
+            .is_some(),
+        "the store knows the record is departing"
+    );
     state.depart_durable_all(Departure::WorkerCrash);
     let live = fixture.record(&scope).live.unwrap();
     assert_eq!(live.departed, Some(Departure::WorkerCrash));
+    assert_eq!(fixture.store.departure_pending(&scope, now, bound), None);
 }
 
 #[test]

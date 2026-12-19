@@ -738,6 +738,27 @@ pub(super) async fn acquire_session(
                 reason: SessionReason::UserRestart(intent.depth),
             };
         }
+        // The record belongs to a live holder: another worker of this
+        // instance, a previous process of this slot, or another live
+        // instance. This worker runs its own session without touching it,
+        // so the holder's session stays resumable once it departs.
+        if matches!(
+            decision,
+            ResumeDecision::New {
+                reason: SessionReason::LiveElsewhere
+            }
+        ) {
+            return new_unpersisted(
+                agent,
+                ctx,
+                agent_core,
+                channel,
+                scope,
+                queued.or_else(|| agent.desired()),
+                SessionReason::LiveElsewhere,
+            )
+            .await;
+        }
         if let ResumeDecision::New {
             reason: SessionReason::ResumeFailed(code),
         } = &decision

@@ -301,8 +301,15 @@ impl SessionState {
     /// old adapter process may still hold the provider sessions, so they are
     /// marked departed only once it was confirmed reaped (see
     /// `OwnedAgent::depart_after_stop`). An exited adapter (closed stdout) is
-    /// no such confirmation: the process may still run.
+    /// no such confirmation: the process may still run. Until then the store
+    /// knows these records as departing, so another worker can wait for them
+    /// instead of starting a second session.
     pub(crate) fn release_all(&mut self) {
+        if let Some(store) = &self.store {
+            for (scope, lease) in &self.leases {
+                store.departure_started(scope, *lease);
+            }
+        }
         self.retire_all_status();
         self.sessions.clear();
         self.background_rotation_pending.clear();
@@ -582,6 +589,10 @@ pub struct AgentPool {
     /// `Thread` scopes (the sole variant [`hold_decision`](Self::hold_decision)
     /// stamps).
     held_since: HashMap<SessionScope, tokio::time::Instant>,
+    /// Scopes held because the worker holding their durable record is being
+    /// stopped (see [`HoldDecision::AwaitDeparture`]). Derived state: cleared
+    /// on every dispatch decision and when the scope has no pending work.
+    awaiting_departure: HashSet<SessionScope>,
     /// Workers that must stay alive until `blocking_pids` are no longer
     /// children. Keyed by slot index. Cleared when the slot is checked out
     /// for a real prompt or when the children exit and a follow-up is sent.
@@ -1263,6 +1274,7 @@ impl AgentPool {
             retire_on_return: HashSet::new(),
             next_scope_owner_generation: 1,
             held_since: HashMap::new(),
+            awaiting_departure: HashSet::new(),
             runtime_holds: HashMap::new(),
             runtime_hold_epochs: HashMap::new(),
             runtime_hold_installed_at: HashMap::new(),
@@ -1342,6 +1354,11 @@ impl AgentPool {
         now: tokio::time::Instant,
         timeout: Duration,
     ) -> HoldDecision {
+        if let Some(waited) = self.departing_holder_wait(scope, now) {
+            self.awaiting_departure.insert(scope.clone());
+            return HoldDecision::AwaitDeparture { waited };
+        }
+        self.awaiting_departure.remove(scope);
         if !scope.is_thread() || !self.should_hold_for_busy_owner(scope) {
             self.held_since.remove(scope);
             return HoldDecision::Dispatch;
@@ -1364,6 +1381,26 @@ impl AgentPool {
                 owner_index,
             }
         }
+    }
+
+    /// How long `scope` has waited for the worker holding its durable record
+    /// to stop, while that stop is pending for less than
+    /// [`HOLD_DEPARTING_HOLDER_TIMEOUT`] and no idle worker holds the
+    /// scope's session. Any scope variant waits: another worker would
+    /// otherwise start a second session beside the departing holder's.
+    fn departing_holder_wait(
+        &self,
+        scope: &SessionScope,
+        now: tokio::time::Instant,
+    ) -> Option<Duration> {
+        if self.has_session_for(scope) {
+            return None;
+        }
+        let since =
+            self.store
+                .as_ref()?
+                .departure_pending(scope, now, HOLD_DEPARTING_HOLDER_TIMEOUT)?;
+        Some(now.saturating_duration_since(since))
     }
 
     /// Try to claim an idle agent for the given session scope (or heartbeat if
@@ -1491,6 +1528,8 @@ impl AgentPool {
         mut has_pending_work: impl FnMut(&SessionScope) -> bool,
     ) {
         self.held_since.retain(|scope, _| has_pending_work(scope));
+        self.awaiting_departure
+            .retain(|scope| has_pending_work(scope));
         self.blocked_scopes
             .retain(|scope, _| has_pending_work(scope));
     }
@@ -1517,16 +1556,27 @@ impl AgentPool {
     /// Earliest scheduled wake for a currently held scope that can claim a
     /// worker. A worker return wakes the main loop independently, so arming an
     /// already-expired timer while every slot is checked out would only spin.
+    ///
+    /// A scope awaiting a departing holder is polled every
+    /// [`DEPARTURE_POLL_INTERVAL`], so it is dispatched soon after the stop
+    /// was settled or the wait reached its bound.
     pub(crate) fn next_hold_deadline(&self, timeout: Duration) -> Option<tokio::time::Instant> {
+        let claimable = |scope: &SessionScope| {
+            self.agents.iter().flatten().any(|agent| {
+                !agent.acp.codex_host_failed && self.runtime_claim_allowed(agent.index, Some(scope))
+            })
+        };
+        let poll = tokio::time::Instant::now() + DEPARTURE_POLL_INTERVAL;
+        let departures = self
+            .awaiting_departure
+            .iter()
+            .filter(|scope| claimable(scope))
+            .map(|_| poll);
         self.held_since
             .iter()
-            .filter(|(scope, _)| {
-                self.agents.iter().flatten().any(|agent| {
-                    !agent.acp.codex_host_failed
-                        && self.runtime_claim_allowed(agent.index, Some(scope))
-                })
-            })
+            .filter(|(scope, _)| claimable(scope))
             .map(|(_, held_since)| *held_since + timeout)
+            .chain(departures)
             .min()
     }
 
@@ -1716,6 +1766,8 @@ impl AgentPool {
         // reference a scope whose sessions are gone.
         self.held_since
             .retain(|scope, _| scope.channel_id() != channel_id);
+        self.awaiting_departure
+            .retain(|scope| scope.channel_id() != channel_id);
         count
     }
 
@@ -1865,6 +1917,12 @@ pub enum HoldDecision {
         held_for: Duration,
         owner_index: usize,
     },
+    /// Leave queued this cycle: the worker holding the scope's durable record
+    /// released it and is being stopped. Once the stop is confirmed the record
+    /// departs and the next dispatch resumes it; past
+    /// [`HOLD_DEPARTING_HOLDER_TIMEOUT`] the batch dispatches anyway and runs
+    /// a session that leaves the record untouched.
+    AwaitDeparture { waited: Duration },
 }
 
 /// Outcome of [`AgentPool::switch_idle_agent_model`].
@@ -1911,6 +1969,16 @@ const PERMISSION_MODE_TIMEOUT: Duration = Duration::from_secs(5);
 /// maintenance tick so even a silent system re-evaluates a held batch shortly
 /// after expiry, versus the max-turn deadline it could starve behind today.
 pub(crate) const HOLD_BUSY_OWNER_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Bounded window a batch waits for the worker holding its scope's durable
+/// record to be confirmed stopped. Covers checked termination
+/// (`TERMINATE_KILL_AFTER` plus its verification) and the bounded wait of
+/// an ordinary stop.
+pub(crate) const HOLD_DEPARTING_HOLDER_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// How often a batch awaiting a departing holder re-checks whether the stop
+/// was settled.
+const DEPARTURE_POLL_INTERVAL: Duration = Duration::from_secs(1);
 
 /// Placeholder [`fetch_channel_info`] substitutes when a channel's metadata
 /// event carries no `name` tag. Not a real channel name — consumers that need

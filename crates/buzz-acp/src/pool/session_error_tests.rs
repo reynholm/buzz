@@ -665,3 +665,118 @@ async fn unconfirmed_stop_before_sleep_keeps_the_session_pinned() {
         "the process may still hold the session"
     );
 }
+
+#[tokio::test]
+async fn handover_keeps_the_record_of_the_departing_holder() {
+    let fixture = Fixture::new();
+    let scope = scope();
+    let mut holder = owning_agent(&fixture, &scope, &[("RESUME_CAP", "1")]).await;
+    holder.state.release_all();
+    let mut other = fixture.agent(&[("RESUME_CAP", "1")]).await;
+    other.index = 1;
+    let (_, start) = acquire_session(&mut other, &ctx(), None, channel_context(&scope), &scope)
+        .await
+        .unwrap();
+    assert!(holder
+        .shut_down_and_depart(Departure::WorkerCrash)
+        .await
+        .is_none());
+    other.acp.shutdown().await;
+    assert_eq!(
+        start,
+        SessionStart::New {
+            reason: SessionReason::LiveElsewhere
+        }
+    );
+    assert!(!other.state.leases.contains_key(&scope));
+    let live = fixture.record(&scope).live.unwrap();
+    assert_eq!(
+        live.session_id, "s-1",
+        "another worker replaced the original record during shutdown"
+    );
+    assert_eq!(live.departed, Some(Departure::WorkerCrash));
+}
+
+/// A pool whose worker 1 is idle while worker 0, the holder of `scope`'s
+/// record, released it and is being stopped.
+async fn pool_with_departing_holder(
+    fixture: &Fixture,
+    scope: &SessionScope,
+) -> (AgentPool, OwnedAgent) {
+    let mut holder = owning_agent(fixture, scope, &[("RESUME_CAP", "1")]).await;
+    let mut other = fixture.agent(&[("RESUME_CAP", "1")]).await;
+    other.index = 1;
+    let mut pool = AgentPool::from_slots(vec![None, Some(other)]);
+    pool.set_session_store(Some(fixture.store.clone()));
+    holder.state.release_all();
+    (pool, holder)
+}
+
+#[tokio::test]
+async fn batch_waits_for_the_departing_holder_then_resumes_its_session() {
+    let fixture = Fixture::new();
+    let scope = scope();
+    let (mut pool, holder) = pool_with_departing_holder(&fixture, &scope).await;
+    let now = tokio::time::Instant::now();
+    assert!(matches!(
+        pool.hold_decision(&scope, now, crate::pool::HOLD_BUSY_OWNER_TIMEOUT),
+        crate::pool::HoldDecision::AwaitDeparture { .. }
+    ));
+    assert!(
+        pool.next_hold_deadline(crate::pool::HOLD_BUSY_OWNER_TIMEOUT)
+            .is_some(),
+        "the held batch is polled"
+    );
+    assert!(holder
+        .shut_down_and_depart(Departure::WorkerCrash)
+        .await
+        .is_none());
+    assert_eq!(
+        pool.hold_decision(&scope, now, crate::pool::HOLD_BUSY_OWNER_TIMEOUT),
+        crate::pool::HoldDecision::Dispatch
+    );
+    let mut other = pool.try_claim(Some(&scope)).unwrap();
+    let (sid, start) = acquire_session(&mut other, &ctx(), None, channel_context(&scope), &scope)
+        .await
+        .unwrap();
+    other.acp.shutdown().await;
+    assert_eq!(sid, "s-1");
+    assert_eq!(
+        start,
+        SessionStart::Resumed {
+            reason: SessionReason::WorkerCrash
+        }
+    );
+}
+
+#[tokio::test]
+async fn batch_runs_unpersisted_when_the_holder_outlasts_the_wait() {
+    let fixture = Fixture::new();
+    let scope = scope();
+    let (mut pool, mut holder) = pool_with_departing_holder(&fixture, &scope).await;
+    let before = fixture.record(&scope).live.unwrap();
+    let expired = tokio::time::Instant::now() + crate::pool::HOLD_DEPARTING_HOLDER_TIMEOUT;
+    assert_eq!(
+        pool.hold_decision(&scope, expired, crate::pool::HOLD_BUSY_OWNER_TIMEOUT),
+        crate::pool::HoldDecision::Dispatch,
+        "the wait is bounded"
+    );
+    let mut other = pool.try_claim(Some(&scope)).unwrap();
+    let (sid, start) = acquire_session(&mut other, &ctx(), None, channel_context(&scope), &scope)
+        .await
+        .unwrap();
+    other.acp.shutdown().await;
+    holder.acp.shutdown().await;
+    assert_eq!(sid, "new-1");
+    assert_eq!(
+        start,
+        SessionStart::New {
+            reason: SessionReason::LiveElsewhere
+        }
+    );
+    assert_eq!(
+        fixture.record(&scope).live.unwrap(),
+        before,
+        "the holder's record is untouched"
+    );
+}

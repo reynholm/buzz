@@ -3471,7 +3471,7 @@ async fn run_harness(
         Status(Box<pool::restart_status::StatusTaskResult>),
         Panic(tokio::task::JoinError),
         SteerAck(SteerAckEvent),
-        Wake(u32, Result<AgentPool, String>),
+        Wake(u32, Box<Result<AgentPool, String>>),
         HoldDeadline,
         Recovery(recovery_wake::RecoveryWake),
         BackgroundPoll(Result<background_poll::BackgroundPollResult, tokio::task::JoinError>),
@@ -3687,7 +3687,7 @@ async fn run_harness(
                     Some(PoolEvent::SteerAck(ack_event))
                 }
                 Some((attempt, result)) = wake_rx.recv(), if config.lazy_pool && !pool_ready => {
-                    Some(PoolEvent::Wake(attempt, result))
+                    Some(PoolEvent::Wake(attempt, Box::new(result)))
                 }
                 // Gated on pending work: with an empty queue there is nothing
                 // for the retry to dispatch, and a past `retry_at` would
@@ -4649,9 +4649,12 @@ async fn run_harness(
                 }
             }
             Some(PoolEvent::Wake(attempt, result)) => {
-                let completion = result.as_ref().map(|_| ()).map_err(|error| error.clone());
+                let completion = (*result)
+                    .as_ref()
+                    .map(|_| ())
+                    .map_err(|error| error.clone());
                 if let Err(error) =
-                    pool_lifecycle.complete_wake(attempt, result, tokio::time::Instant::now())
+                    pool_lifecycle.complete_wake(attempt, *result, tokio::time::Instant::now())
                 {
                     tracing::warn!(attempt, error, "discarding stale pool wake result");
                     continue;
@@ -5634,6 +5637,16 @@ fn dispatch_pending(
                         }),
                     );
                 }
+                held.push(batch);
+                continue;
+            }
+            pool::HoldDecision::AwaitDeparture { waited } => {
+                tracing::info!(
+                    channel = %channel_id,
+                    scope = %scope.telemetry_label(),
+                    waited_secs = waited.as_secs_f64(),
+                    "session holder is being stopped; awaiting its departure"
+                );
                 held.push(batch);
                 continue;
             }

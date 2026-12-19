@@ -16,7 +16,7 @@
 //! section on a record we own, moves that record aside to `.stale` so a later
 //! process does not resume a session this one could not update.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -347,6 +347,11 @@ pub struct SessionStore {
     instance_lock: Mutex<Option<File>>,
     poisoned: Mutex<HashSet<PathBuf>>,
     poisoned_channels: Mutex<HashSet<Uuid>>,
+    /// In-process only: records whose holding worker released them and is
+    /// being stopped, with the lease it holds and when it was released. An
+    /// entry ends when its record changes (departs, is discarded or claimed)
+    /// or its wait bound passes.
+    departing: Mutex<HashMap<SessionScope, (Uuid, tokio::time::Instant)>>,
     #[cfg(test)]
     fail_writes: std::sync::atomic::AtomicBool,
     #[cfg(test)]
@@ -366,6 +371,7 @@ impl SessionStore {
             instance_lock: Mutex::new(None),
             poisoned: Mutex::new(HashSet::new()),
             poisoned_channels: Mutex::new(HashSet::new()),
+            departing: Mutex::new(HashMap::new()),
             #[cfg(test)]
             fail_writes: std::sync::atomic::AtomicBool::new(false),
             #[cfg(test)]
@@ -650,6 +656,51 @@ impl SessionStore {
                 .lock()
                 .map(|set| set.contains(&self.record_path(scope)))
                 .unwrap_or(true)
+    }
+
+    /// The worker holding `lease` released the scope and its process is
+    /// being stopped: the record departs once the stop is confirmed. The
+    /// first release of a lease keeps its time.
+    pub(crate) fn departure_started(&self, scope: &SessionScope, lease: Uuid) {
+        if let Ok(mut departing) = self.departing.lock() {
+            let now = tokio::time::Instant::now();
+            match departing.get(scope) {
+                Some((held, _)) if *held == lease => {}
+                _ => {
+                    departing.insert(scope.clone(), (lease, now));
+                }
+            }
+        }
+    }
+
+    /// When the worker holding the scope's record began departing, while
+    /// the record is still live under its lease and not departed, and the
+    /// stop began less than `bound` before `now`. An older pending stop is
+    /// forgotten (it was not confirmed in time), and so is one whose record
+    /// has changed since.
+    pub(crate) fn departure_pending(
+        &self,
+        scope: &SessionScope,
+        now: tokio::time::Instant,
+        bound: Duration,
+    ) -> Option<tokio::time::Instant> {
+        let (lease, since) = *self.departing.lock().ok()?.get(scope)?;
+        let held = now.saturating_duration_since(since) < bound
+            && matches!(
+                self.load(scope),
+                LoadOutcome::Found(record) if record.live.as_ref().is_some_and(|live| {
+                    live.lease == lease && live.departed.is_none()
+                })
+            );
+        if held {
+            return Some(since);
+        }
+        if let Ok(mut departing) = self.departing.lock() {
+            if departing.get(scope).is_some_and(|(held, _)| *held == lease) {
+                departing.remove(scope);
+            }
+        }
+        None
     }
 
     #[cfg(test)]
