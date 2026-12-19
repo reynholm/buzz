@@ -28364,6 +28364,66 @@
       "verification_commands": [
         "just ci"
       ]
+    },
+    {
+      "path": "crates/buzz-core/src/governance/document.rs",
+      "responsibility": "Carry the NIP-GG core wire types alongside staged maintainer grants and live mention subscriptions.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-core"
+      ]
+    },
+    {
+      "path": "crates/buzz-core/src/governance/evidence.rs",
+      "responsibility": "Carry the NIP-GG core wire types alongside staged maintainer grants and live mention subscriptions.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-core"
+      ]
+    },
+    {
+      "path": "crates/buzz-core/src/governance/grant.rs",
+      "responsibility": "Carry the NIP-GG core wire types alongside staged maintainer grants and live mention subscriptions.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-core"
+      ]
+    },
+    {
+      "path": "crates/buzz-core/src/governance/mod.rs",
+      "responsibility": "Carry the NIP-GG core wire types alongside staged maintainer grants and live mention subscriptions.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-core"
+      ]
+    },
+    {
+      "path": "crates/buzz-core/src/governance/tests.rs",
+      "responsibility": "Carry the NIP-GG core wire types alongside staged maintainer grants and live mention subscriptions.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-core"
+      ]
+    },
+    {
+      "path": "docs/nips/NIP-GG.md",
+      "responsibility": "Carry the NIP-GG core wire types alongside staged maintainer grants and live mention subscriptions.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

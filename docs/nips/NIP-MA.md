@@ -80,7 +80,7 @@ owner [upgrades](#upgrade) it. At creation, the kind:9007 carries one tag:
   through a signed list (see [Changing authorities](#changing-authorities)).
 
 The relay repeats the tag on the channel's kind:39000, along with the
-community the channel belongs to, in [NIP-GG](https://github.com/block/buzz/blob/1bddbd97cdc4673e64bd20ce5763837b04038322/docs/nips/NIP-GG.md)'s `community` tag
+community the channel belongs to, in [NIP-GG](NIP-GG.md)'s `community` tag
 format. A relay that supports this NIP puts that tag on every channel's
 kind:39000, with or without an authority, so an owner can copy it into an
 [upgrade](#upgrade) list:
@@ -135,7 +135,7 @@ one for this channel.
   discovery filters keep working. Label `t` tags are left off, because
   labels change without the authority.
 - `community` is the UUID of the channel's community, the value
-  [NIP-GG](https://github.com/block/buzz/blob/1bddbd97cdc4673e64bd20ce5763837b04038322/docs/nips/NIP-GG.md)'s `community` tag carries. It keeps a list from being
+  [NIP-GG](NIP-GG.md)'s `community` tag carries. It keeps a list from being
   replayed into another community. The authority reads it from the
   channel's kind:39000 after creation, or, if it doesn't trust the relay,
   takes it from its own configuration.

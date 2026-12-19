@@ -20577,3 +20577,51 @@ Adapt upstream NIP-LM replay and live delivery to fork-scoped event reads, retai
 New module: `true`.
 
 - Verify: `just ci`
+
+## `crates/buzz-core/src/governance/document.rs`
+
+Carry the NIP-GG core wire types alongside staged maintainer grants and live mention subscriptions.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-core`
+
+## `crates/buzz-core/src/governance/evidence.rs`
+
+Carry the NIP-GG core wire types alongside staged maintainer grants and live mention subscriptions.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-core`
+
+## `crates/buzz-core/src/governance/grant.rs`
+
+Carry the NIP-GG core wire types alongside staged maintainer grants and live mention subscriptions.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-core`
+
+## `crates/buzz-core/src/governance/mod.rs`
+
+Carry the NIP-GG core wire types alongside staged maintainer grants and live mention subscriptions.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-core`
+
+## `crates/buzz-core/src/governance/tests.rs`
+
+Carry the NIP-GG core wire types alongside staged maintainer grants and live mention subscriptions.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-core`
+
+## `docs/nips/NIP-GG.md`
+
+Carry the NIP-GG core wire types alongside staged maintainer grants and live mention subscriptions.
+
+New module: `true`.
+
+- Verify: `just ci`
