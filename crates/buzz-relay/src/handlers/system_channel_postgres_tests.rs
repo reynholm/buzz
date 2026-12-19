@@ -14,10 +14,10 @@ use super::group_state_postgres_tests::{create_channel, edit_channel, http_auth,
 use crate::handlers::ingest::ingest_event;
 use crate::state::AppState;
 
-struct Fixture {
-    state: Arc<AppState>,
-    tenant: TenantContext,
-    host: String,
+pub(super) struct Fixture {
+    pub(super) state: Arc<AppState>,
+    pub(super) tenant: TenantContext,
+    pub(super) host: String,
 }
 
 async fn fixture() -> Fixture {
@@ -66,7 +66,13 @@ async fn reserved_home_id_is_rejected_as_a_channel_tag() {
 }
 
 /// Ingest an event that `keys` signs and return its ID.
-async fn publish(f: &Fixture, keys: &Keys, kind: u16, content: &str, tags: &[&[&str]]) -> String {
+pub(super) async fn publish(
+    f: &Fixture,
+    keys: &Keys,
+    kind: u16,
+    content: &str,
+    tags: &[&[&str]],
+) -> String {
     let tags: Vec<Tag> = tags
         .iter()
         .map(|tag| Tag::parse(tag.iter().copied()).unwrap())
@@ -104,7 +110,7 @@ async fn group_state_id(f: &Fixture, channel: Uuid, kind: i32) -> String {
 
 /// Run one historical REQ and return the event IDs sent before EOSE. A
 /// CLOSED reply counts as no events.
-async fn req(f: &Fixture, reader: &Keys, filter: Value) -> Vec<String> {
+pub(super) async fn req(f: &Fixture, reader: &Keys, filter: Value) -> Vec<String> {
     req_all(f, reader, json!([filter])).await
 }
 
@@ -252,7 +258,7 @@ fn bridge_count(body: Option<Value>) -> u64 {
     })
 }
 
-fn sorted<T: Ord>(mut ids: Vec<T>) -> Vec<T> {
+pub(super) fn sorted<T: Ord>(mut ids: Vec<T>) -> Vec<T> {
     ids.sort();
     ids
 }
@@ -1528,7 +1534,7 @@ impl LiveReq {
     }
 
     /// Send a REQ for sub `s` (replacing any earlier one) and drain to EOSE.
-    async fn req(&mut self, f: &Fixture, filters: Value) {
+    pub(super) async fn req(&mut self, f: &Fixture, filters: Value) {
         let filters: Vec<nostr::Filter> = serde_json::from_value(filters).expect("filters");
         let before = vec![None; filters.len()];
         crate::handlers::req::handle_req(
@@ -1615,6 +1621,7 @@ async fn fan_out_from_another_pod(f: &Fixture, channel: Uuid, name: &str) -> Str
         buzz_pubsub::ChannelEvent {
             community_id: f.tenant.community(),
             topic: buzz_pubsub::EventTopic::Channel(channel),
+            channel_id: Some(channel),
             event,
         },
     )

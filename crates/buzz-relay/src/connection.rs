@@ -4128,7 +4128,12 @@ pub(crate) mod tests {
             let state = crate::api::bridge::postgres_tests::bridge_handler_test_state()
                 .await
                 .expect("local Postgres");
-            let community = buzz_core::tenant::CommunityId::from_uuid(Uuid::new_v4());
+            let community = state
+                .db
+                .ensure_configured_community("test.local")
+                .await
+                .expect("configure community before racing admission")
+                .id;
             let tenant = TenantContext::resolved(community, "test.local".to_string());
             let relay_url =
                 crate::api::bridge::nip42_expected_relay_url(&state.config.relay_url, &tenant);

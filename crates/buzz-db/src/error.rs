@@ -13,6 +13,14 @@ pub enum DbError {
     #[error("database error: {0}")]
     Sqlx(#[from] sqlx::Error),
 
+    /// A live subscription's history read could not be served by a replica
+    /// proved to hold everything committed before its live confirm, within
+    /// its deadline. With replica routing configured the read is not sent to
+    /// the writer; the caller should end the subscription retryably. The
+    /// string is the route reason.
+    #[error("live history read unavailable: {0}")]
+    LiveHistoryUnavailable(&'static str),
+
     /// A SQLx migration error.
     #[error("migration error: {0}")]
     Migrate(#[from] sqlx::migrate::MigrateError),
@@ -174,6 +182,12 @@ impl DbError {
         )
     }
 
+    /// Whether a live history read was refused for want of a proved replica.
+    /// See [`DbError::LiveHistoryUnavailable`].
+    pub fn is_live_history_unavailable(&self) -> bool {
+        matches!(self, DbError::LiveHistoryUnavailable(_))
+    }
+
     /// Whether the failure is about reaching the database at all (pool
     /// acquire timeout, closed pool, or socket I/O) rather than about the
     /// statement or its tenant. Every later query on the pool is expected to
@@ -288,6 +302,7 @@ impl DatastoreSpanError for DbError {
             E::NotFound(_) => "not_found",
             E::AccessDenied(_) => "access_denied",
             E::NipFiBindingRequired => "nip_fi_binding_required",
+            E::LiveHistoryUnavailable(_) => "live_history_unavailable",
             E::InviteRestricted => "invite_restricted",
             E::InviteIssuerNotAdmin => "invite_issuer_not_admin",
             E::InviteOwnerMismatch => "invite_owner_mismatch",

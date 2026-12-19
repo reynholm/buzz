@@ -2751,11 +2751,81 @@ impl Db {
         path: &'static str,
         q: &EventQuery,
     ) -> Result<Vec<StoredEvent>> {
+        let predicate = crate::RoutePredicate::for_query(q, self.replica_read_max_age.is_some());
+        self.query_events_with_route(scope, path, q, predicate)
+            .await
+    }
+
+    /// A subscription history read that must include every event committed
+    /// before the live interest it overlaps was confirmed at `live_since`.
+    ///
+    /// A replica may lag, and a read that misses an event committed before
+    /// the confirm would be followed by an EOSE that tells the client its
+    /// history is complete, and by no live copy: the event was published
+    /// before anything here listened. So the read is served only by a reader
+    /// session proved to have replayed a heartbeat sent after `live_since`
+    /// (see [`Db::route_live_history`]). With replica routing configured it
+    /// never falls back to the writer: when no such session is available in
+    /// time, or the replica page fails, it returns
+    /// [`crate::DbError::LiveHistoryUnavailable`] (or the replica's statement
+    /// cancel). Same caller-classification table as
+    /// [`Db::query_events_routed`].
+    ///
+    /// Scope: as [`Db::query_events`].
+    #[datastore_span(name = "query_events_live_history", system = "postgresql")]
+    pub async fn query_events_live_history(
+        &self,
+        scope: Scope,
+        path: &'static str,
+        q: &EventQuery,
+        live_since: std::time::Instant,
+    ) -> Result<Vec<StoredEvent>> {
         q.check_scope(&scope)?;
         if let Some(answer) = crate::event::answer_without_db(q) {
             return answer;
         }
-        let predicate = crate::RoutePredicate::for_query(q, self.replica_read_max_age.is_some());
+        match self.route_live_history(path, live_since).await? {
+            crate::LiveHistoryRoute::Writer => {
+                crate::event::query_events_with_operation(
+                    &self.pool,
+                    q,
+                    crate::observability::WriterOperation::SubscriptionHistory,
+                )
+                .await
+            }
+            crate::LiveHistoryRoute::Replica(mut tx) => {
+                match crate::event::query_events_on(&mut tx, q, crate::event::ReadDeadline::Session)
+                    .await
+                {
+                    Ok(events) => {
+                        Self::record_route(path, "replica", "sent_since");
+                        Ok(events)
+                    }
+                    Err(e) if e.is_statement_cancelled() => {
+                        Self::record_route(path, "replica", "statement_cancelled");
+                        Err(e)
+                    }
+                    Err(e) => {
+                        tracing::warn!(path, error_kind = %e.kind(), "live history replica read failed");
+                        Self::record_route(path, "rejected", "replica_error");
+                        Err(crate::DbError::LiveHistoryUnavailable("replica_error"))
+                    }
+                }
+            }
+        }
+    }
+
+    async fn query_events_with_route(
+        &self,
+        scope: Scope,
+        path: &'static str,
+        q: &EventQuery,
+        predicate: crate::RoutePredicate,
+    ) -> Result<Vec<StoredEvent>> {
+        q.check_scope(&scope)?;
+        if let Some(answer) = crate::event::answer_without_db(q) {
+            return answer;
+        }
         match self
             .route_read(
                 path,
@@ -2821,56 +2891,8 @@ impl Db {
         path: &'static str,
         q: &EventQuery,
     ) -> Result<Vec<StoredEvent>> {
-        q.check_scope(&scope)?;
-        if let Some(answer) = crate::event::answer_without_db(q) {
-            return answer;
-        }
-        match self
-            .route_read(
-                path,
-                crate::RoutePredicate::Bounded,
-                crate::observability::ReaderOperation::SubscriptionHistory,
-            )
-            .await?
-        {
-            crate::RouteDecision::Replica(mut tx, _entry, reason) => {
-                match crate::event::query_events_on(&mut tx, q, crate::event::ReadDeadline::Session)
-                    .await
-                {
-                    Ok(events) => {
-                        Self::record_route(path, "replica", reason);
-                        Ok(events)
-                    }
-                    // Surface a cancel instead of re-running it on the writer; see
-                    // `DbError::is_statement_cancelled` for the trade-off.
-                    Err(e) if e.is_statement_cancelled() => {
-                        Self::record_route(path, "replica", "statement_cancelled");
-                        Err(e)
-                    }
-                    Err(e) => {
-                        tracing::warn!(path, error_kind = %e.kind(), "replica read failed; re-running on writer");
-                        Self::record_route(path, "writer", "replica_error");
-                        // Release the reader and its history permit before the
-                        // writer re-run, so a replica-error burst can't fill the cap.
-                        drop(tx);
-                        crate::event::query_events_with_operation(
-                            &self.pool,
-                            q,
-                            crate::observability::WriterOperation::SubscriptionHistory,
-                        )
-                        .await
-                    }
-                }
-            }
-            crate::RouteDecision::Writer => {
-                crate::event::query_events_with_operation(
-                    &self.pool,
-                    q,
-                    crate::observability::WriterOperation::SubscriptionHistory,
-                )
-                .await
-            }
-        }
+        self.query_events_with_route(scope, path, q, crate::RoutePredicate::Bounded)
+            .await
     }
 
     /// Count events matching the given query (NIP-45 COUNT support).

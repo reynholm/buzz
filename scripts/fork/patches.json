@@ -28294,6 +28294,76 @@
       "verification_commands": [
         "just migration-lint"
       ]
+    },
+    {
+      "path": "PLANS/REPLICA_FULL_READ_ROUTING_DESIGN.md",
+      "responsibility": "Adapt upstream NIP-LM replay and live delivery to fork-scoped event reads, retained Redis confirmations, and the existing authenticated connection lifecycle.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "crates/buzz-pubsub/src/addressed.rs",
+      "responsibility": "Adapt upstream NIP-LM replay and live delivery to fork-scoped event reads, retained Redis confirmations, and the existing authenticated connection lifecycle.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-pubsub"
+      ]
+    },
+    {
+      "path": "crates/buzz-pubsub/src/publisher.rs",
+      "responsibility": "Adapt upstream NIP-LM replay and live delivery to fork-scoped event reads, retained Redis confirmations, and the existing authenticated connection lifecycle.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-pubsub"
+      ]
+    },
+    {
+      "path": "crates/buzz-pubsub/src/topic.rs",
+      "responsibility": "Adapt upstream NIP-LM replay and live delivery to fork-scoped event reads, retained Redis confirmations, and the existing authenticated connection lifecycle.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-pubsub"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/addressed.rs",
+      "responsibility": "Adapt upstream NIP-LM replay and live delivery to fork-scoped event reads, retained Redis confirmations, and the existing authenticated connection lifecycle.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/handlers/addressed_postgres_tests.rs",
+      "responsibility": "Adapt upstream NIP-LM replay and live delivery to fork-scoped event reads, retained Redis confirmations, and the existing authenticated connection lifecycle.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
+    },
+    {
+      "path": "docs/nips/NIP-LM.md",
+      "responsibility": "Adapt upstream NIP-LM replay and live delivery to fork-scoped event reads, retained Redis confirmations, and the existing authenticated connection lifecycle.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

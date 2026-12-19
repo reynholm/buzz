@@ -5,7 +5,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::StreamExt;
-use nostr::JsonUtil;
 use tokio::sync::{broadcast, mpsc, oneshot, watch, Mutex, Notify};
 
 use crate::keepalive::Keepalive;
@@ -39,7 +38,7 @@ pub(crate) enum SubscriptionCommand {
 
 /// Record a possible loss of messages: the epoch advances, so every reader
 /// that started on the old epoch can tell.
-fn mark_loss(link: &watch::Sender<LinkState>, up: bool) {
+pub(crate) fn mark_loss(link: &watch::Sender<LinkState>, up: bool) {
     link.send_modify(|state| {
         state.epoch += 1;
         state.up = up;
@@ -208,18 +207,20 @@ async fn connect_and_subscribe(
                     }
                 };
 
-                let event = match nostr::Event::from_json(&payload) {
-                    Ok(e) => e,
-                    Err(e) => {
-                        tracing::warn!("Failed to deserialize event from pub/sub: {e}");
-                        mark_loss(link, true);
-                        continue;
-                    }
-                };
+                let (event, channel_id) =
+                    match crate::addressed::decode_payload(topic_key.topic, &payload) {
+                        Ok(decoded) => decoded,
+                        Err(e) => {
+                            tracing::warn!("Failed to deserialize event from pub/sub: {e}");
+                            mark_loss(link, true);
+                            continue;
+                        }
+                    };
 
                 let channel_event = ChannelEvent {
                     community_id: topic_key.community_id,
                     topic: topic_key.topic,
+                    channel_id,
                     event,
                 };
 

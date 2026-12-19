@@ -20521,3 +20521,59 @@ Port signed community maintainer grants against the preserved roster writers and
 New module: `false`.
 
 - Verify: `just migration-lint`
+
+## `PLANS/REPLICA_FULL_READ_ROUTING_DESIGN.md`
+
+Adapt upstream NIP-LM replay and live delivery to fork-scoped event reads, retained Redis confirmations, and the existing authenticated connection lifecycle.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-pubsub/src/addressed.rs`
+
+Adapt upstream NIP-LM replay and live delivery to fork-scoped event reads, retained Redis confirmations, and the existing authenticated connection lifecycle.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-pubsub`
+
+## `crates/buzz-pubsub/src/publisher.rs`
+
+Adapt upstream NIP-LM replay and live delivery to fork-scoped event reads, retained Redis confirmations, and the existing authenticated connection lifecycle.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-pubsub`
+
+## `crates/buzz-pubsub/src/topic.rs`
+
+Adapt upstream NIP-LM replay and live delivery to fork-scoped event reads, retained Redis confirmations, and the existing authenticated connection lifecycle.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-pubsub`
+
+## `crates/buzz-relay/src/addressed.rs`
+
+Adapt upstream NIP-LM replay and live delivery to fork-scoped event reads, retained Redis confirmations, and the existing authenticated connection lifecycle.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/handlers/addressed_postgres_tests.rs`
+
+Adapt upstream NIP-LM replay and live delivery to fork-scoped event reads, retained Redis confirmations, and the existing authenticated connection lifecycle.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `docs/nips/NIP-LM.md`
+
+Adapt upstream NIP-LM replay and live delivery to fork-scoped event reads, retained Redis confirmations, and the existing authenticated connection lifecycle.
+
+New module: `true`.
+
+- Verify: `just ci`
