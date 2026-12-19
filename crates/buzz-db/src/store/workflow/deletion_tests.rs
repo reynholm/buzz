@@ -1,6 +1,7 @@
 use super::*;
 use crate::event::EventQuery;
 use crate::workflow::{create_workflow_run, get_workflow, upsert_workflow};
+use buzz_core::CommunityId;
 use nostr::{EventBuilder, Keys, Kind, Tag, Timestamp};
 
 async fn setup() -> (Db, CommunityId) {
