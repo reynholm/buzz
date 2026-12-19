@@ -180,11 +180,6 @@ pub struct RelayLimitation {
 /// `AuthState::Authenticated`. This is independent of the REST API token
 /// toggle (`config.require_auth_token`).
 fn relay_limitation(max_message_length: usize, advertise_fi: bool) -> RelayLimitation {
-    let max_not_before_delta: u64 = std::env::var("SPROUT_MAX_NOT_BEFORE_DELTA")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(31_536_000); // 1 year default
-
     RelayLimitation {
         max_message_length: Some(max_message_length as u64),
         max_subscriptions: Some(1024),
@@ -197,7 +192,7 @@ fn relay_limitation(max_message_length: usize, advertise_fi: bool) -> RelayLimit
         restricted_writes: true,
         federated_identity: advertise_fi,
         due_delivery_mode: Some("push".to_string()),
-        max_not_before_delta: Some(max_not_before_delta),
+        max_not_before_delta: Some(crate::config::DEFAULT_MAX_REMINDER_DELAY_SECS),
     }
 }
 
@@ -528,6 +523,9 @@ pub(crate) async fn nip11_document(
         admin_api.as_deref(),
         state.config.klipy.as_ref().map(|_| "klipy"),
     );
+    if let Some(limitation) = info.limitation.as_mut() {
+        limitation.max_not_before_delta = Some(state.config.max_reminder_delay_secs);
+    }
     // `channel_type = group` (NOSTR.md, Groups). A relay without it refuses
     // the type on create; `BUZZ_GROUPS_ENABLED=false` turns creation off.
     if state.config.groups_enabled {

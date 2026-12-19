@@ -14,6 +14,9 @@ use tracing::{error, warn};
 /// NIP-44 encryption overhead.
 pub const DEFAULT_MAX_FRAME_BYTES: usize = 512 * 1024;
 
+/// Default NIP-ER reminder horizon in seconds.
+pub(crate) const DEFAULT_MAX_REMINDER_DELAY_SECS: u64 = 31_536_000;
+
 /// Errors that can occur while loading relay configuration.
 #[derive(Debug, Error)]
 pub enum ConfigError {
@@ -227,6 +230,8 @@ pub struct Config {
     pub send_buffer_size: usize,
     /// Maximum inbound WebSocket frame size in bytes.
     pub max_frame_bytes: usize,
+    /// Maximum delay on a NIP-ER reminder, from `SPROUT_MAX_NOT_BEFORE_DELTA`.
+    pub max_reminder_delay_secs: u64,
     /// Number of consecutive buffer-full events tolerated before cancelling a slow client.
     pub slow_client_grace_limit: u8,
     /// `BUZZ_CLIENT_IP_HEADER`: the request header whose IP access lines log
@@ -1791,6 +1796,10 @@ impl Config {
             max_concurrent_handlers,
             send_buffer_size,
             max_frame_bytes,
+            max_reminder_delay_secs: std::env::var("SPROUT_MAX_NOT_BEFORE_DELTA")
+                .ok()
+                .and_then(|value| value.parse().ok())
+                .unwrap_or(DEFAULT_MAX_REMINDER_DELAY_SECS),
             slow_client_grace_limit,
             client_ip_header,
             auth,

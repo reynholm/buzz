@@ -2360,7 +2360,7 @@ fn validate_not_before(tag_value: &str) -> Result<u64, &'static str> {
 /// are present — `expiration` MUST be strictly after `not_before` (an
 /// `expiration <= not_before` window would expire the reminder before it ever
 /// became due).
-fn validate_event_reminder(event: &Event) -> Result<(), &'static str> {
+fn validate_event_reminder(event: &Event, max_delta: u64) -> Result<(), &'static str> {
     let mut not_before: Option<u64> = None;
     let mut expiration: Option<&str> = None;
     let mut d_count = 0u8;
@@ -2407,15 +2407,11 @@ fn validate_event_reminder(event: &Event) -> Result<(), &'static str> {
     if let Some(nb) = not_before {
         // Reject reminders scheduled beyond the configured horizon. The same
         // SPROUT_MAX_NOT_BEFORE_DELTA env var is advertised in NIP-11.
-        let max_delta: u64 = std::env::var("SPROUT_MAX_NOT_BEFORE_DELTA")
-            .ok()
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(31_536_000); // 1 year default
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs();
-        if nb > now + max_delta {
+        if nb > now.saturating_add(max_delta) {
             return Err("not_before too far in future");
         }
 
@@ -3441,7 +3437,7 @@ async fn ingest_event_inner(
     }
 
     if kind_u32 == KIND_EVENT_REMINDER {
-        validate_event_reminder(&event)
+        validate_event_reminder(&event, state.config.max_reminder_delay_secs)
             .map_err(|e| IngestError::Rejected(format!("invalid: {e}")))?;
     }
 
@@ -5959,7 +5955,9 @@ mod postgres_tests {
     #[test]
     fn reminder_accepts_single_valid_not_before() {
         let ev = make_reminder(&[&["d", "abc"], &["not_before", "1717000000"]]);
-        assert!(validate_event_reminder(&ev).is_ok());
+        assert!(
+            validate_event_reminder(&ev, crate::config::DEFAULT_MAX_REMINDER_DELAY_SECS).is_ok()
+        );
     }
 
     #[test]
@@ -5969,14 +5967,29 @@ mod postgres_tests {
             &["not_before", "1717000000"],
             &["expiration", "1717000001"],
         ]);
-        assert!(validate_event_reminder(&ev).is_ok());
+        assert!(
+            validate_event_reminder(&ev, crate::config::DEFAULT_MAX_REMINDER_DELAY_SECS).is_ok()
+        );
     }
 
     #[test]
     fn reminder_accepts_missing_not_before() {
         // Terminal states (done/cancelled) and bookmarks omit not_before
         let ev = make_reminder(&[&["d", "abc"]]);
-        assert!(validate_event_reminder(&ev).is_ok());
+        assert!(
+            validate_event_reminder(&ev, crate::config::DEFAULT_MAX_REMINDER_DELAY_SECS).is_ok()
+        );
+    }
+
+    #[test]
+    fn reminder_uses_the_configured_horizon() {
+        let due = (chrono::Utc::now().timestamp() as u64) + 3_600;
+        let reminder = make_reminder(&[&["d", "abc"], &["not_before", &due.to_string()]]);
+        assert_eq!(
+            validate_event_reminder(&reminder, 60),
+            Err("not_before too far in future")
+        );
+        assert!(validate_event_reminder(&reminder, 7_200).is_ok());
     }
 
     #[test]
@@ -5985,7 +5998,7 @@ mod postgres_tests {
         let far_future = (chrono::Utc::now().timestamp() as u64) + 63_072_000; // ~2 years
         let ev = make_reminder(&[&["d", "abc"], &["not_before", &far_future.to_string()]]);
         assert_eq!(
-            validate_event_reminder(&ev),
+            validate_event_reminder(&ev, crate::config::DEFAULT_MAX_REMINDER_DELAY_SECS),
             Err("not_before too far in future")
         );
     }
@@ -5997,13 +6010,19 @@ mod postgres_tests {
             &["not_before", "1717000000"],
             &["not_before", "1717000005"],
         ]);
-        assert_eq!(validate_event_reminder(&ev), Err("malformed not_before"));
+        assert_eq!(
+            validate_event_reminder(&ev, crate::config::DEFAULT_MAX_REMINDER_DELAY_SECS),
+            Err("malformed not_before")
+        );
     }
 
     #[test]
     fn reminder_rejects_malformed_not_before() {
         let ev = make_reminder(&[&["d", "abc"], &["not_before", "007"]]);
-        assert_eq!(validate_event_reminder(&ev), Err("malformed not_before"));
+        assert_eq!(
+            validate_event_reminder(&ev, crate::config::DEFAULT_MAX_REMINDER_DELAY_SECS),
+            Err("malformed not_before")
+        );
     }
 
     #[test]
@@ -6014,7 +6033,7 @@ mod postgres_tests {
             &["expiration", "1717000000"],
         ]);
         assert_eq!(
-            validate_event_reminder(&ev),
+            validate_event_reminder(&ev, crate::config::DEFAULT_MAX_REMINDER_DELAY_SECS),
             Err("expiration before not_before")
         );
     }
@@ -6027,7 +6046,7 @@ mod postgres_tests {
             &["expiration", "1716000000"],
         ]);
         assert_eq!(
-            validate_event_reminder(&ev),
+            validate_event_reminder(&ev, crate::config::DEFAULT_MAX_REMINDER_DELAY_SECS),
             Err("expiration before not_before")
         );
     }
@@ -6042,7 +6061,9 @@ mod postgres_tests {
             &["not_before", "1717000000"],
             &["expiration", "notanumber"],
         ]);
-        assert!(validate_event_reminder(&ev).is_ok());
+        assert!(
+            validate_event_reminder(&ev, crate::config::DEFAULT_MAX_REMINDER_DELAY_SECS).is_ok()
+        );
     }
 
     #[test]
@@ -6057,7 +6078,9 @@ mod postgres_tests {
         // A terminal/bookmark with expiration but no not_before is valid —
         // no ordering check applies when not_before is absent.
         let ev = make_reminder(&[&["d", "abc"], &["expiration", "1777542730"]]);
-        assert!(validate_event_reminder(&ev).is_ok());
+        assert!(
+            validate_event_reminder(&ev, crate::config::DEFAULT_MAX_REMINDER_DELAY_SECS).is_ok()
+        );
     }
 
     #[test]
@@ -6067,7 +6090,10 @@ mod postgres_tests {
             "ciphertext",
             &[&["not_before", "1717000000"]],
         );
-        assert_eq!(validate_event_reminder(&ev), Err("missing d tag"));
+        assert_eq!(
+            validate_event_reminder(&ev, crate::config::DEFAULT_MAX_REMINDER_DELAY_SECS),
+            Err("missing d tag")
+        );
     }
 
     #[test]
@@ -6077,7 +6103,10 @@ mod postgres_tests {
             "ciphertext",
             &[&["d", ""], &["not_before", "1717000000"]],
         );
-        assert_eq!(validate_event_reminder(&ev), Err("empty d tag"));
+        assert_eq!(
+            validate_event_reminder(&ev, crate::config::DEFAULT_MAX_REMINDER_DELAY_SECS),
+            Err("empty d tag")
+        );
     }
 
     #[test]
@@ -6087,7 +6116,10 @@ mod postgres_tests {
             "ciphertext",
             &[&["d", "abc"], &["d", "def"], &["not_before", "1717000000"]],
         );
-        assert_eq!(validate_event_reminder(&ev), Err("duplicate d tag"));
+        assert_eq!(
+            validate_event_reminder(&ev, crate::config::DEFAULT_MAX_REMINDER_DELAY_SECS),
+            Err("duplicate d tag")
+        );
     }
 
     fn make_persona(tags: &[&[&str]]) -> Event {
