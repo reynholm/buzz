@@ -3530,7 +3530,7 @@ fn queues_search_outbox(function_source: &str) -> bool {
 /// kinds that are never searchable (or columns search never reads). A slice
 /// runs to the next function, so a module-level SQL constant counts toward the
 /// function above it.
-const SEARCH_OUTBOX_EXEMPT_EVENT_WRITERS: [(&str, &str); 14] = [
+const SEARCH_OUTBOX_EXEMPT_EVENT_WRITERS: [(&str, &str); 17] = [
     (
         "runtime/replica_fence.rs: pub async fn verify_floor_guard_behavior(",
         "isolated floor validation in a transaction that always rolls back",
@@ -3554,6 +3554,19 @@ const SEARCH_OUTBOX_EXEMPT_EVENT_WRITERS: [(&str, &str); 14] = [
     (
         "store/event.rs: pub async fn soft_delete_discovery_events(",
         "NIP-29 discovery kinds 39000-39002",
+    ),
+    (
+        "store/scheduled_send.rs: async fn delete_schedule_event(",
+        "NIP-SL private schedule kinds 30360 and 30361 are never searchable",
+    ),
+    (
+        "store/scheduled_send.rs: async fn delete_schedule_events_batch(",
+        "NIP-SL private schedule kinds 30360 and 30361 are never searchable",
+    ),
+    (
+        "store/event_deletion.rs: pub(crate) async fn remove_coordinate_versions_in_tx(",
+        "addressable coordinates, plus the known-event SQL constants of \
+         soft_delete_event_and_update_thread_in_tx, which queues",
     ),
     (
         "store/replaceable.rs: async fn replace_parameterized_event_in_transaction_impl(",

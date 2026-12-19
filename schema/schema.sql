@@ -245,3 +245,4 @@ CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
 \i tables/public/channel_heads.sql
 \i tables/public/thread_heads.sql
+\i tables/public/scheduled_sends.sql

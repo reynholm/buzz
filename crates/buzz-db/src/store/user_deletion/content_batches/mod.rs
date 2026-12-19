@@ -238,7 +238,7 @@ async fn plan(
         "excluded_agents": excluded_agents,
         "target_pubkeys": target_pubkeys, "trusted_relay_pubkey": relay, "included_event_kinds": KINDS,
         "batch_size": options.batch_size, "max_items": options.max_items,
-        "scope": "user- and owned-agent-attributed events (including persona, team, emoji and project definitions), trusted-relay private hidden-DM snapshots, reactions, owned subscriptions and notification delivery; unused owned workflows and recorded personal workflow inputs/notes",
+        "scope": "user-, scheduled sends and owned-agent-attributed events (including persona, team, emoji and project definitions), trusted-relay private hidden-DM snapshots, reactions, owned subscriptions and notification delivery; unused owned workflows and recorded personal workflow inputs/notes",
         "hidden_dm_selection": "kind 30622 requires a trusted relay signer, no channel, and exactly one matching canonical d/p viewer; ambiguous or untrusted snapshots are not selected",
         "preserved": "other users' events and reactions; shared canvas revisions (40100); member repositories; workflow history except recorded personal trigger inputs and approval notes; other owners' delivery logs unrelated to selected events",
         "relay_attribution": if relay.is_some() { "enabled" } else { "not included; supply --relay-pubkey for relay-authored history" },
@@ -394,6 +394,8 @@ mod copies_postgres_tests;
 
 #[cfg(test)]
 mod schedule_postgres_tests;
+#[cfg(test)]
+mod scheduled_send_postgres_tests;
 
 #[cfg(test)]
 mod search_postgres_tests;

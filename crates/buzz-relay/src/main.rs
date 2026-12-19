@@ -815,6 +815,7 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
         relay_keypair,
         media_storage,
     );
+    app_state.feature_flags = Arc::clone(&feature_flags);
     // NIP-FI S4: construct deny map + command verifier from startup config,
     // before Arc::new so we can mutate app_state directly. The installer does
     // no JWKS I/O; the warm + refresh block below is the single key lifecycle
@@ -1353,6 +1354,30 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
         scheduler_batch_limit,
     ));
 
+    // NIP-SL: release due schedules and publish cancellation statuses only when
+    // this process meets Send Later's process-level prerequisites (configured
+    // NIP-11 self key). When NIP-FI evaluates, also keep a per-process
+    // storage-clock calibration anchor refreshed every 60 s so session
+    // admission times stay frozen (<= 70 ms bias) as sessions age.
+    if state.config.nip_fi.mode.evaluates() {
+        state.refresh_storage_clock_anchor().await;
+        let cal_state = Arc::clone(&state);
+        tokio::spawn(async move {
+            let cancel = cal_state.scheduled_release_cancel.clone();
+            loop {
+                tokio::select! {
+                    () = cancel.cancelled() => break,
+                    () = tokio::time::sleep(std::time::Duration::from_secs(60)) => {
+                        cal_state.refresh_storage_clock_anchor().await;
+                    }
+                }
+            }
+        });
+    }
+    let mut scheduled_release_worker = tokio::spawn(buzz_relay::handlers::scheduled_release::run(
+        Arc::clone(&state),
+    ));
+
     // NIP-AR Sync: a possible loss on the Redis link resyncs every sync.
     runtime_dependencies.spawn_reader(buzz_relay::handlers::artifact_sync::watch_link(Arc::clone(
         &state,
@@ -1670,6 +1695,7 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
     )
     .await?;
     state.push_cancel.cancel();
+    state.scheduled_release_cancel.cancel();
     if let Some((matcher, delivery)) = push_workers {
         for result in [matcher.await, delivery.await] {
             if let Err(error) = result {
@@ -1677,8 +1703,23 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
             }
         }
     }
-    // Nothing is being stored any more. Write the activity rows still held
-    // in memory, so a restart does not leave them to be rebuilt on read.
+    match tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        &mut scheduled_release_worker,
+    )
+    .await
+    {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => {
+            tracing::warn!(%error, "scheduled release worker failed during shutdown");
+        }
+        Err(_) => {
+            tracing::warn!("scheduled release worker timed out during shutdown");
+            scheduled_release_worker.abort();
+            let _ = scheduled_release_worker.await;
+        }
+    }
+    // Flush activity only after the scheduled writer has stopped.
     if !buzz_db::activity::flush_pending(ACTIVITY_FLUSH_TIMEOUT).await {
         tracing::warn!("activity rows still unwritten at shutdown");
     }

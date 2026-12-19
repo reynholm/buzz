@@ -64,6 +64,10 @@ pub struct RelayInfo {
     /// NIP-PL executor descriptor. Present only when push delivery is configured.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub push: Option<serde_json::Value>,
+    /// NIP-SL send later descriptor. Present only for a community in which
+    /// send later is enabled.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub send_later: Option<serde_json::Value>,
     /// URL of the relay software repository.
     pub software: String,
     /// Relay software version string.
@@ -361,6 +365,7 @@ impl RelayInfo {
             supported_nips,
             supported_extensions: Some(supported_extensions),
             push: None,
+            send_later: None,
             software: "https://github.com/block/buzz".to_string(),
             version: env!("CARGO_PKG_VERSION").to_string(),
             source_sha: advertised_source_sha(crate::build_info::source_sha()),
@@ -613,6 +618,13 @@ pub(crate) async fn nip11_document(
             "max_events": buzz_db::read_state::MAX_SNAPSHOT_EVENTS,
             "max_event_array_bytes": buzz_db::read_state::MAX_SNAPSHOT_BYTES,
         }));
+        use crate::handlers::scheduled_send;
+        if let Some(send_later) = scheduled_send::descriptor(state, tenant.community()) {
+            info.supported_extensions
+                .get_or_insert_default()
+                .push(scheduled_send::EXTENSION.to_string());
+            info.send_later = Some(send_later);
+        }
     }
     let tenant_host = if state.config.push_enabled {
         tenant.as_ref().map(|tenant| tenant.host().to_owned())

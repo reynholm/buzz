@@ -217,6 +217,8 @@ pub const TABLE_POLICIES: &[TableEntry] = &[
         "Only the standalone global command removes operator roles; the workflow never runs it."),
     t("replica_heartbeat", NotUserData, &[],
         "Single replication heartbeat row."),
+    t("scheduled_sends", Handled, &[PurgeContent],
+        "Remove schedules and private status events for the user and their owned agents."),
     t("scheduled_workflow_fires", Handled, &[PurgeContent],
         "Delete fire records of the user's deleted workflows."),
     t("search_backfill", NotUserData, &[],

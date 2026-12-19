@@ -186,20 +186,24 @@ impl AdmittedTx {
             .copied()
     }
 
-    /// Commit the transaction. This is the only commit path for admitted
-    /// writes.
-    ///
-    /// Refreshes the TTL of every channel that received an event first, as
-    /// the last statement before COMMIT.
-    pub async fn commit(mut self) -> Result<()> {
-        if !self.ttl_refresh_channels.is_empty() {
+    /// Refresh TTLs before taking locks on schedule rows. Channel deletion
+    /// takes its channel lock before those rows, so the write uses the same order.
+    pub async fn flush_channel_ttl_refreshes(&mut self) -> Result<()> {
+        let channels = std::mem::take(&mut self.ttl_refresh_channels);
+        if !channels.is_empty() {
             crate::store::event_follow_up::refresh_channel_ttls(
                 &mut self.tx,
                 self.scope.community(),
-                &self.ttl_refresh_channels,
+                &channels,
             )
             .await?;
         }
+        Ok(())
+    }
+
+    /// Refresh channel TTLs and commit an admitted write.
+    pub async fn commit(mut self) -> Result<()> {
+        self.flush_channel_ttl_refreshes().await?;
         self.tx.commit().await?;
         if !self.activity.is_empty() {
             crate::store::activity::submit(&self.pool, self.scope.community(), self.activity);

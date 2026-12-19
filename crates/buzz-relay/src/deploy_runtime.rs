@@ -88,6 +88,7 @@ impl RuntimeDependencies {
             "admin-outbox",
             "admin-action",
             "reminder-scheduler",
+            "scheduled-release",
             "pool-lease-reaper",
             "usage-invite-reaper",
             "storage-usage-delivery",

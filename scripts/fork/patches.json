@@ -28424,6 +28424,166 @@
       "verification_commands": [
         "just ci"
       ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/leader_lock.rs",
+      "responsibility": "Adapt NIP-SL to admitted transactions, retained client compatibility, and the fork deployment drain.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/scheduled_send.rs",
+      "responsibility": "Adapt NIP-SL to admitted transactions, retained client compatibility, and the fork deployment drain.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/scheduled_send/postgres_tests.rs",
+      "responsibility": "Adapt NIP-SL to admitted transactions, retained client compatibility, and the fork deployment drain.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/content_batches/scheduled_send_postgres_tests.rs",
+      "responsibility": "Adapt NIP-SL to admitted transactions, retained client compatibility, and the fork deployment drain.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/handlers/product_feedback.rs",
+      "responsibility": "Adapt NIP-SL to admitted transactions, retained client compatibility, and the fork deployment drain.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/handlers/report.rs",
+      "responsibility": "Adapt NIP-SL to admitted transactions, retained client compatibility, and the fork deployment drain.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/handlers/schedule_privacy_postgres_tests.rs",
+      "responsibility": "Adapt NIP-SL to admitted transactions, retained client compatibility, and the fork deployment drain.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/handlers/scheduled_release.rs",
+      "responsibility": "Adapt NIP-SL to admitted transactions, retained client compatibility, and the fork deployment drain.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/handlers/scheduled_release_postgres_tests.rs",
+      "responsibility": "Adapt NIP-SL to admitted transactions, retained client compatibility, and the fork deployment drain.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/handlers/scheduled_send.rs",
+      "responsibility": "Adapt NIP-SL to admitted transactions, retained client compatibility, and the fork deployment drain.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/handlers/scheduled_send_postgres_tests.rs",
+      "responsibility": "Adapt NIP-SL to admitted transactions, retained client compatibility, and the fork deployment drain.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/nip_fi_gate.rs",
+      "responsibility": "Adapt NIP-SL to admitted transactions, retained client compatibility, and the fork deployment drain.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-sdk/src/nip_oa.rs",
+      "responsibility": "Adapt NIP-SL to admitted transactions, retained client compatibility, and the fork deployment drain.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-sdk"
+      ]
+    },
+    {
+      "path": "docs/nips/NIP-SL.md",
+      "responsibility": "Adapt NIP-SL to admitted transactions, retained client compatibility, and the fork deployment drain.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "migrations/20261219071422_scheduled_sends.sql",
+      "responsibility": "Adapt NIP-SL to admitted transactions, retained client compatibility, and the fork deployment drain.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
+    },
+    {
+      "path": "schema/tables/public/scheduled_sends.sql",
+      "responsibility": "Adapt NIP-SL to admitted transactions, retained client compatibility, and the fork deployment drain.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

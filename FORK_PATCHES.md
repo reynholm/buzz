@@ -20625,3 +20625,131 @@ Carry the NIP-GG core wire types alongside staged maintainer grants and live men
 New module: `true`.
 
 - Verify: `just ci`
+
+## `crates/buzz-db/src/store/leader_lock.rs`
+
+Adapt NIP-SL to admitted transactions, retained client compatibility, and the fork deployment drain.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/scheduled_send.rs`
+
+Adapt NIP-SL to admitted transactions, retained client compatibility, and the fork deployment drain.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/scheduled_send/postgres_tests.rs`
+
+Adapt NIP-SL to admitted transactions, retained client compatibility, and the fork deployment drain.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/scheduled_send_postgres_tests.rs`
+
+Adapt NIP-SL to admitted transactions, retained client compatibility, and the fork deployment drain.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-relay/src/handlers/product_feedback.rs`
+
+Adapt NIP-SL to admitted transactions, retained client compatibility, and the fork deployment drain.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/handlers/report.rs`
+
+Adapt NIP-SL to admitted transactions, retained client compatibility, and the fork deployment drain.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/handlers/schedule_privacy_postgres_tests.rs`
+
+Adapt NIP-SL to admitted transactions, retained client compatibility, and the fork deployment drain.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/handlers/scheduled_release.rs`
+
+Adapt NIP-SL to admitted transactions, retained client compatibility, and the fork deployment drain.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/handlers/scheduled_release_postgres_tests.rs`
+
+Adapt NIP-SL to admitted transactions, retained client compatibility, and the fork deployment drain.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/handlers/scheduled_send.rs`
+
+Adapt NIP-SL to admitted transactions, retained client compatibility, and the fork deployment drain.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/handlers/scheduled_send_postgres_tests.rs`
+
+Adapt NIP-SL to admitted transactions, retained client compatibility, and the fork deployment drain.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/nip_fi_gate.rs`
+
+Adapt NIP-SL to admitted transactions, retained client compatibility, and the fork deployment drain.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-sdk/src/nip_oa.rs`
+
+Adapt NIP-SL to admitted transactions, retained client compatibility, and the fork deployment drain.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-sdk`
+
+## `docs/nips/NIP-SL.md`
+
+Adapt NIP-SL to admitted transactions, retained client compatibility, and the fork deployment drain.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `migrations/20261219071422_scheduled_sends.sql`
+
+Adapt NIP-SL to admitted transactions, retained client compatibility, and the fork deployment drain.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `schema/tables/public/scheduled_sends.sql`
+
+Adapt NIP-SL to admitted transactions, retained client compatibility, and the fork deployment drain.
+
+New module: `true`.
+
+- Verify: `just migration-lint`

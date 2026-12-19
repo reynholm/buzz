@@ -987,8 +987,11 @@ pub async fn handle_event(event: Event, conn: Arc<ConnectionState>, state: Arc<A
                 .await
         {
             let (message, reason) = match e.into_legacy() {
-                // `into_legacy` never returns `Ban`; fail closed here.
-                IngestError::Internal(_) | IngestError::Migration(_) | IngestError::Ban { .. } => (
+                // `into_legacy` never returns `Ban` or `NipFiDenied`; fail closed here.
+                IngestError::Internal(_)
+                | IngestError::Migration(_)
+                | IngestError::Ban { .. }
+                | IngestError::NipFiDenied(_) => (
                     "error: internal error checking restriction state".to_string(),
                     "error",
                 ),
@@ -1133,8 +1136,8 @@ pub async fn handle_event(event: Event, conn: Arc<ConnectionState>, state: Arc<A
                     IngestError::AuthFailed(message) => (message, "auth"),
                     IngestError::Internal(message) => (message, "error"),
                     IngestError::Migration(refusal) => (refusal.message(), "rate-limited"),
-                    // `into_legacy` never returns `Ban`; fail closed here.
-                    IngestError::Ban { .. } => {
+                    // `into_legacy` never returns `Ban` or `NipFiDenied`; fail closed here.
+                    IngestError::Ban { .. } | IngestError::NipFiDenied(_) => {
                         ("error: internal server error".to_string(), "error")
                     }
                 };
@@ -1176,7 +1179,39 @@ pub async fn handle_event(event: Event, conn: Arc<ConnectionState>, state: Arc<A
         }
     };
 
-    match super::ingest::ingest_event(&state, &conn.tenant, event, ingest_auth).await {
+    // Only `kind:30360` consumes `DeferredActionAdmission`; avoid locking
+    // `nip_fi_gate` / `auth_state` or allocating strings on ordinary live events.
+    let deferred = (u32::from(event.kind.as_u16()) == buzz_core::kind::KIND_SCHEDULE_INSTRUCTION)
+        .then(|| super::ingest::DeferredActionAdmission {
+            nip_fi: conn.nip_fi_assertion.as_ref().map(|a| {
+                super::ingest::DeferredNipFi::from_assertion(
+                    a,
+                    conn.nip_fi_gate.admitted_at_mono,
+                    conn.nip_fi_gate.admitted_at_storage,
+                )
+            }),
+            nip_oa_auth_tag: conn.nip_fi_gate.nip_oa_auth_tag(),
+            admitted_owner: conn
+                .nip_fi_assertion
+                .as_ref()
+                .and_then(|a| a.owner().map(|pk| pk.to_bytes()))
+                .or_else(|| match conn.auth_state_snapshot() {
+                    crate::connection::AuthState::Authenticated(ctx) => {
+                        ctx.agent_owner_pubkey.map(|pk| pk.to_bytes())
+                    }
+                    _ => None,
+                }),
+        });
+
+    match super::ingest::ingest_event_with_deferred_admission(
+        &state,
+        &conn.tenant,
+        event,
+        ingest_auth,
+        deferred,
+    )
+    .await
+    {
         Ok(result) => {
             if result.accepted {
                 // buzz_events_stored_total is emitted inside ingest_event()
@@ -1219,8 +1254,10 @@ pub async fn handle_event(event: Event, conn: Arc<ConnectionState>, state: Arc<A
                 IngestError::CanvasConflict(m) => (m.clone(), "invalid"),
                 IngestError::AuthFailed(m) => (m.clone(), "auth"),
                 IngestError::Migration(refusal) => (refusal.message(), "rate-limited"),
-                // `into_legacy` never returns `Ban`; fail closed here.
-                IngestError::Internal(_) | IngestError::Ban { .. } => {
+                // `into_legacy` never returns `Ban` or `NipFiDenied`; fail closed here.
+                IngestError::Internal(_)
+                | IngestError::Ban { .. }
+                | IngestError::NipFiDenied(_) => {
                     ("error: internal server error".to_string(), "error")
                 }
             };
@@ -1481,8 +1518,7 @@ pub(super) async fn publish_channel_ephemeral_read(
         channel.as_ref(),
         super::ingest::ChannelWrite::Post,
     )
-    .await
-    .map_err(IngestError::Rejected)?;
+    .await?;
     // The gate refuses a channel that is still missing, so a miss that
     // passed it is a channel created since, which may be a group whose
     // creator the gate just passed. Refuse it rather than publish without
@@ -1637,9 +1673,9 @@ async fn handle_agent_observer_event(
                 }
                 IngestError::Rejected(m) | IngestError::CanvasConflict(m) => ("invalid", m),
                 // Admission refusals that cannot reach the observer handler fail closed.
-                IngestError::Ban { .. } | IngestError::Migration(_) => {
-                    ("error", "error: internal error".to_string())
-                }
+                IngestError::Ban { .. }
+                | IngestError::Migration(_)
+                | IngestError::NipFiDenied(_) => ("error", "error: internal error".to_string()),
             };
             reject(reason);
             write.ok(&conn, event_id_hex, false, &message);

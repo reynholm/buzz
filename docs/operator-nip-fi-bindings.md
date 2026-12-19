@@ -432,3 +432,66 @@ is only carried on the verified assertion and never compared with a stored ID, s
 admission is unaffected. Anything outside the relay that recorded old policy IDs,
 such as dashboards, log queries or allow-lists, should expect new values after
 the upgrade.
+
+## Send Later (NIP-SL) and NIP-FI deferred actions
+
+### Settings and feature flags
+
+- **Process prerequisite:** `RELAY_PRIVATE_KEY` must be configured so the relay
+  advertises a stable NIP-11 `self` key for signing `kind:30361` status events.
+  This release enables Send Later only when `BUZZ_NIP_FI_MODE=off`. Deferred
+  action admission for NIP-FI sessions requires a separate rollout.
+- **`buzz.relay.scheduled-sends.enabled`** (per-community boolean feature flag,
+  default `false`): enables releasing pending sends and serving the NIP-11
+  `"nip-sl"` extension descriptor (`accepting: false` unless `accepting` is also
+  on).
+- **`buzz.relay.scheduled-sends.accepting`** (per-community boolean feature
+  flag, default `false`): implies `enabled` and accepts new `kind:30360`
+  schedules and edits (`accepting: true`). Turning `accepting` off while
+  keeping `enabled` on drains existing pending sends without accepting new ones.
+- **`BUZZ_NIP_FI_MAX_RETAINED_DISCONNECT_RECORDS_PER_ISSUER`** (default
+  `50000`): caps unexpired retained historical (`is_active = false` and
+  `retain_until_secs > now`) rows in `nip_fi_disconnects` per `(mode, issuer)`
+  so expired history waiting for the pruner never causes a `503 deny set full`.
+  For deferred-action deployments, the sweep-gated pruner keeps each disconnect row until
+  `ceil(max(recorded_at, until)) + max(L, 60s) + drift` and thereafter only
+  while a pending `scheduled_sends` row it fences remains in a non-tombstoned
+  community.
+- **Shadow → enforce bridge uniformity:** keep
+  `BUZZ_NIP_FI_ACCEPT_SHADOW_DISCONNECTS` uniform across the fleet during the
+  shadow → enforce switch so the scheduled-send release leader evaluates the
+  same disconnect namespaces (`enforce` + `shadow`) as pods accepting new
+  schedules.
+- **Session leader TCP keepalives:** `Db::try_lock_session_leader` sets
+  per-session `tcp_keepalives_idle = 15`, `tcp_keepalives_interval = 5`, and
+  `tcp_keepalives_count = 3` (~30 s dead-peer detection) on the detached lock
+  connection. This applies to every `SessionLeader` on the relay (scheduled-send
+  release, search indexer, storage-usage delivery, usage metrics, and NIP-FI
+  store pruner).
+
+### Rollout order
+
+1. Deploy the preparation release that lists `scheduled_sends` in the pending
+   community-deletion catalog to every relay, deletion executor, and operator CLI.
+2. Apply `20261219013957_nip_fi_disconnects.sql` before the scheduled-send
+   migration so existing disconnect tables are available for the new indexes.
+3. Apply `20261219071422_scheduled_sends.sql` and deploy the NIP-SL relay build to every
+   pod before enabling either Send Later feature flag.
+4. Enable `buzz.relay.scheduled-sends.accepting` (or `enabled`) per community.
+
+### Config-off vs. binary rollback
+
+- **Turning Send Later off by config is safe:** setting both
+  `buzz.relay.scheduled-sends.accepting` and `buzz.relay.scheduled-sends.enabled`
+  to `false` (or a feature-flag service outage) stops new schedules and pauses
+  releases while keeping `nip_fi_disconnects` enforcement and author cancels
+  working. Sends whose `[T, T + release_window]` elapses while Send Later is off
+  are not released and end as `missed` once `T + release_window` has passed
+  (without waiting for Send Later to be re-enabled).
+- **Binary rollback below the NIP-FI Postgres disconnect / NIP-SL floor is NOT
+  safe while sends are pending:** processes that do not enforce NIP-FI deferred
+  actions MUST NOT run against storage holding pending rows in
+  `scheduled_sends` (a pre-PR build answering `POST /api/nip-fi/disconnect`
+  would not write `nip_fi_disconnects`, or a pre-PR deletion executor would skip
+  `scheduled_sends`). To stop Send Later quickly during an incident, turn the
+  feature flags off rather than rolling back the relay binary.

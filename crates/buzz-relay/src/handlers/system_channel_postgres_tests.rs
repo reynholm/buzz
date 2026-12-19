@@ -20,7 +20,7 @@ pub(super) struct Fixture {
     pub(super) host: String,
 }
 
-async fn fixture() -> Fixture {
+pub(super) async fn fixture() -> Fixture {
     let state = crate::api::bridge::postgres_tests::bridge_handler_test_state()
         .await
         .expect("local Postgres and Redis");
@@ -167,7 +167,7 @@ async fn req_all_scoped(
 }
 
 /// Run one WebSocket COUNT and return the count. A CLOSED reply counts as 0.
-async fn count(f: &Fixture, reader: &Keys, filter: Value) -> u64 {
+pub(super) async fn count(f: &Fixture, reader: &Keys, filter: Value) -> u64 {
     count_all(f, reader, json!([filter])).await
 }
 
@@ -202,7 +202,12 @@ async fn count_all_scoped(
 
 /// POST `filters` to an HTTP bridge route as `reader`. Returns the JSON body
 /// of a 200, or `None` for a refusal.
-async fn bridge(f: &Fixture, reader: &Keys, path: &str, filters: Value) -> Option<Value> {
+pub(super) async fn bridge(
+    f: &Fixture,
+    reader: &Keys,
+    path: &str,
+    filters: Value,
+) -> Option<Value> {
     use axum::body::Body;
     use axum::http::{header, Request};
     use tower::ServiceExt;
@@ -236,7 +241,7 @@ async fn bridge(f: &Fixture, reader: &Keys, path: &str, filters: Value) -> Optio
     }
 }
 
-fn bridge_ids(body: Option<Value>) -> Vec<String> {
+pub(super) fn bridge_ids(body: Option<Value>) -> Vec<String> {
     let Some(body) = body else {
         return Vec::new();
     };
@@ -250,7 +255,7 @@ fn bridge_ids(body: Option<Value>) -> Vec<String> {
         .collect()
 }
 
-fn bridge_count(body: Option<Value>) -> u64 {
+pub(super) fn bridge_count(body: Option<Value>) -> u64 {
     body.map_or(0, |body| {
         body["count"]
             .as_u64()
@@ -1499,14 +1504,14 @@ async fn workflows_in_system_channels_follow_channel_access() {
 
 /// A live REQ through the production handler, on a connection that fan-out
 /// can reach. `history` holds the event IDs sent before EOSE.
-struct LiveReq {
+pub(super) struct LiveReq {
     conn: Arc<crate::connection::ConnectionState>,
     rx: tokio::sync::mpsc::Receiver<axum::extract::ws::Message>,
-    history: Vec<String>,
+    pub(super) history: Vec<String>,
 }
 
 impl LiveReq {
-    async fn open(f: &Fixture, reader: &Keys, filters: Value) -> Self {
+    pub(super) async fn open(f: &Fixture, reader: &Keys, filters: Value) -> Self {
         let (conn, rx) = test_conn(&f.tenant, reader);
         f.state.conn_manager.register(
             conn.conn_id,
@@ -1573,7 +1578,7 @@ impl LiveReq {
     }
 
     /// The next live event, as `(kind, d or h tag, id)`.
-    async fn next_event(&mut self) -> (u16, String, String) {
+    pub(super) async fn next_event(&mut self) -> (u16, String, String) {
         let (kind, frame) = self
             .frame(std::time::Duration::from_secs(5))
             .await
@@ -1589,7 +1594,7 @@ impl LiveReq {
         (event.kind.as_u16(), scope, event.id.to_hex())
     }
 
-    async fn assert_quiet(&mut self, who: &str) {
+    pub(super) async fn assert_quiet(&mut self, who: &str) {
         if let Some(frame) = self.frame(std::time::Duration::from_millis(200)).await {
             panic!("{who}: unexpected frame {frame:?}");
         }

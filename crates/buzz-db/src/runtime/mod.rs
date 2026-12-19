@@ -198,12 +198,12 @@ enum CommunityEventWriteMetricPopulation {
 
 pub(crate) async fn begin_community_event_write_transaction(
     pool: &PgPool,
-    community: CommunityId,
+    scope: impl Into<WriteScope>,
     operation: observability::WriterOperation,
 ) -> Result<AdmittedTx> {
     begin_community_write_transaction_with_metric_population(
         pool,
-        community.into(),
+        scope.into(),
         operation,
         CommunityEventWriteMetricPopulation::TypedOnly,
     )
