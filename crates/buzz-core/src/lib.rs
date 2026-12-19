@@ -32,6 +32,8 @@ pub mod invite;
 pub mod kind;
 /// Managed background report recovery wire contract.
 pub mod managed_delivery;
+/// NIP-MA membership authority reader.
+pub mod membership_authority;
 /// Network utilities — SSRF-safe IP classification.
 pub mod network;
 /// NIP-10 thread-marker parsing — shared `root`/`reply` marker resolver.

@@ -20473,3 +20473,19 @@ Confirms Redis subscriptions only while they still have a local subscriber.
 New module: `false`.
 
 - Verify: `cargo test --locked -p buzz-pubsub`
+
+## `crates/buzz-core/src/membership_authority.rs`
+
+Adopt the upstream NIP-MA reader and draft while keeping the signed-list writer role separate from the inherited channel authorization model.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-core`
+
+## `docs/nips/NIP-MA.md`
+
+Adopt the upstream NIP-MA reader and draft while keeping the signed-list writer role separate from the inherited channel authorization model.
+
+New module: `true`.
+
+- Verify: `just ci`

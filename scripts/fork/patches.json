@@ -28234,6 +28234,26 @@
       "verification_commands": [
         "cargo test --locked -p buzz-pubsub"
       ]
+    },
+    {
+      "path": "crates/buzz-core/src/membership_authority.rs",
+      "responsibility": "Adopt the upstream NIP-MA reader and draft while keeping the signed-list writer role separate from the inherited channel authorization model.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-core"
+      ]
+    },
+    {
+      "path": "docs/nips/NIP-MA.md",
+      "responsibility": "Adopt the upstream NIP-MA reader and draft while keeping the signed-list writer role separate from the inherited channel authorization model.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"
