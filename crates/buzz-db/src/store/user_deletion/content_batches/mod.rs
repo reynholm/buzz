@@ -316,6 +316,7 @@ async fn plan(
             )?;
         }
     }
+    owned::plan_scheduled_rows(conn, &targets, &mut output).await?;
     let query = format!(
         "WITH authored AS ({}), excluded AS (
             SELECT kind FROM authored WHERE NOT(kind=ANY($4))
