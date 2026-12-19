@@ -1961,8 +1961,7 @@ async fn query_member_events(
         && (git_effective::requested(&raw_filters)
             || git_grants::requested(&raw_filters)
             || git_receipts::requested(&raw_filters)
-            || governance::requested(&raw_filters)
-            || membership_snapshot::requested(&raw_filters))
+            || governance::requested(&raw_filters))
     {
         return Err(api_error(
             StatusCode::NOT_FOUND,

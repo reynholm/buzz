@@ -6466,7 +6466,7 @@ mod sec005_postgres_tests {
                 &f.owner_hex,
                 &f.repo,
                 true,
-                false
+                true
             )
             .await
             .is_ok(),
@@ -6501,7 +6501,7 @@ mod sec005_postgres_tests {
                 &f.owner_hex,
                 &f.repo,
                 true,
-                false,
+                true,
             )
             .await
             .is_err(),
@@ -6515,7 +6515,7 @@ mod sec005_postgres_tests {
                 &f.owner_hex,
                 &f.repo,
                 true,
-                false
+                true
             )
             .await
             .is_ok(),
