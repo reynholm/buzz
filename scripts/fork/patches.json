@@ -26954,6 +26954,26 @@
       "verification_commands": [
         "just migration-lint"
       ]
+    },
+    {
+      "path": "crates/buzz-admin/tests/postgres_drain_claim_log.rs",
+      "responsibility": "Port resumable bounded community purge while keeping strict fork catalog verification and legacy fences.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-admin"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/runtime/cold_start.rs",
+      "responsibility": "Port resumable bounded community purge while keeping strict fork catalog verification and legacy fences.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

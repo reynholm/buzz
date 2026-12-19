@@ -19449,3 +19449,19 @@ Adapt optional invite expiry and issuer revocation while preserving fork rosters
 New module: `false`.
 
 - Verify: `just migration-lint`
+
+## `crates/buzz-admin/tests/postgres_drain_claim_log.rs`
+
+Port resumable bounded community purge while keeping strict fork catalog verification and legacy fences.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-admin`
+
+## `crates/buzz-db/src/runtime/cold_start.rs`
+
+Port resumable bounded community purge while keeping strict fork catalog verification and legacy fences.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-db`
