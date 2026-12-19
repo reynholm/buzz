@@ -29,12 +29,13 @@ use buzz_core::kind::{
     KIND_NIP29_LEAVE_REQUEST, KIND_NIP29_PUT_USER, KIND_NIP29_REMOVE_USER,
     KIND_NIP43_LEAVE_REQUEST, KIND_NIP65_RELAY_LIST_METADATA, KIND_PERSONA, KIND_PIN_LIST,
     KIND_PIN_MESSAGE, KIND_PRESENCE_UPDATE, KIND_PRIVATE_MANAGED_AGENT, KIND_PRODUCT_FEEDBACK,
-    KIND_PROFILE, KIND_PROJECT, KIND_REACTION, KIND_READ_STATE, KIND_REPORT, KIND_STREAM_MESSAGE,
-    KIND_STREAM_MESSAGE_BOOKMARKED, KIND_STREAM_MESSAGE_DIFF, KIND_STREAM_MESSAGE_EDIT,
-    KIND_STREAM_MESSAGE_PINNED, KIND_STREAM_MESSAGE_SCHEDULED, KIND_STREAM_MESSAGE_V2,
-    KIND_STREAM_REMINDER, KIND_TEAM, KIND_TEAM_CATALOG, KIND_TEXT_NOTE, KIND_UNPIN_MESSAGE,
-    KIND_USER_STATUS, KIND_WORKFLOW_DEF, KIND_WORKFLOW_TRIGGER, RELAY_ADMIN_ADD_MEMBER,
-    RELAY_ADMIN_CHANGE_ROLE, RELAY_ADMIN_REMOVE_MEMBER, RELAY_ADMIN_SET_WORKSPACE_PROFILE,
+    KIND_PROFILE, KIND_PROJECT, KIND_REACTION, KIND_READ_STATE, KIND_REPORT, KIND_SOLO_MEMBER_ROLE,
+    KIND_STREAM_MESSAGE, KIND_STREAM_MESSAGE_BOOKMARKED, KIND_STREAM_MESSAGE_DIFF,
+    KIND_STREAM_MESSAGE_EDIT, KIND_STREAM_MESSAGE_PINNED, KIND_STREAM_MESSAGE_SCHEDULED,
+    KIND_STREAM_MESSAGE_V2, KIND_STREAM_REMINDER, KIND_TEAM, KIND_TEAM_CATALOG, KIND_TEXT_NOTE,
+    KIND_UNPIN_MESSAGE, KIND_USER_STATUS, KIND_WORKFLOW_DEF, KIND_WORKFLOW_TRIGGER,
+    RELAY_ADMIN_ADD_MEMBER, RELAY_ADMIN_CHANGE_ROLE, RELAY_ADMIN_REMOVE_MEMBER,
+    RELAY_ADMIN_SET_WORKSPACE_PROFILE,
 };
 use buzz_core::tenant::TenantContext;
 use buzz_core::verification::verify_event;
@@ -647,7 +648,8 @@ fn required_scope_for_kind(kind: u32, event: &Event) -> Result<Scope, &'static s
         | KIND_FORUM_POST
         | KIND_FORUM_VOTE
         | KIND_FORUM_COMMENT => Ok(Scope::MessagesWrite),
-        KIND_NIP29_PUT_USER | KIND_NIP29_REMOVE_USER | KIND_NIP29_DELETE_GROUP => {
+        KIND_NIP29_PUT_USER | KIND_NIP29_REMOVE_USER | KIND_NIP29_DELETE_GROUP
+        | KIND_SOLO_MEMBER_ROLE => {
             Ok(Scope::AdminChannels)
         }
         // NIP-43: relay membership admin commands (9030–9032) + Buzz
@@ -907,6 +909,7 @@ pub(crate) fn requires_h_channel_scope(kind: u32) -> bool {
             | KIND_NIP29_DELETE_EVENT
             | KIND_NIP29_DELETE_GROUP
             | KIND_NIP29_LEAVE_REQUEST
+            | KIND_SOLO_MEMBER_ROLE
             // Huddle lifecycle events + guidelines
             | KIND_HUDDLE_STARTED
             | KIND_HUDDLE_PARTICIPANT_JOINED
@@ -922,9 +925,10 @@ pub(crate) enum ChannelWrite {
     /// Content or channel state (messages, reactions, artifacts, canvas,
     /// forum, pins, huddles, topic, edits, deletes). Members whose role may
     /// post ([`buzz_db::channel::MemberRole::can_post`]), never guests; and
-    /// non-members only in an open channel with `join_role = member`.
+    /// non-members only in an open channel with `join_role = member` and
+    /// `admin_adds` off.
     Post,
-    /// Membership changes (kind:9000 put-user, 9001 remove-user, 9022 leave).
+    /// Membership changes (put-user, remove-user, leave, Solo member role).
     /// Members, or anyone in an open channel. The role table does not apply
     /// here: a guest must still be able to leave, and `decide_put_user` owns
     /// who may add whom.
@@ -935,9 +939,10 @@ impl ChannelWrite {
     /// The rule for an event kind that passes the generic channel gate.
     pub(crate) fn for_kind(kind: u32) -> Self {
         match kind {
-            KIND_NIP29_PUT_USER | KIND_NIP29_REMOVE_USER | KIND_NIP29_LEAVE_REQUEST => {
-                Self::Membership
-            }
+            KIND_NIP29_PUT_USER
+            | KIND_NIP29_REMOVE_USER
+            | KIND_NIP29_LEAVE_REQUEST
+            | KIND_SOLO_MEMBER_ROLE => Self::Membership,
             _ => Self::Post,
         }
     }
@@ -1029,8 +1034,8 @@ async fn check_channel_membership_with_authority(
 /// Roles mean the same thing in every channel: an active member may write
 /// when its role may post ([`buzz_db::channel::MemberRole::can_post`]), so a
 /// guest never may. A non-member may write only where joining would give a
-/// role that can write: an open channel with `join_role = member`. An unknown
-/// stored `join_role` fails closed to `guest`.
+/// role that can write: an open channel with `join_role = member` and
+/// `admin_adds` off. An unknown stored `join_role` fails closed to `guest`.
 pub(crate) async fn may_post(
     state: &AppState,
     community_id: CommunityId,
@@ -1040,7 +1045,11 @@ pub(crate) async fn may_post(
     is_member: bool,
 ) -> Result<bool, buzz_db::DbError> {
     if !is_member {
-        return Ok(non_member_may_post(&channel.visibility, &channel.join_role));
+        return Ok(non_member_may_post(
+            &channel.visibility,
+            &channel.join_role,
+            channel.admin_adds,
+        ));
     }
     let role = state
         .db
@@ -1057,10 +1066,13 @@ pub(crate) fn role_may_post(role: Option<&str>) -> bool {
 }
 
 /// [`may_post`] for a non-member: only an open channel whose `join_role`
-/// (failing closed to `guest`) is `member`.
-pub(crate) fn non_member_may_post(visibility: &str, join_role: &str) -> bool {
+/// (failing closed to `guest`) is `member`, and that a non-member may join:
+/// not one with `admin_adds` on.
+pub(crate) fn non_member_may_post(visibility: &str, join_role: &str, admin_adds: bool) -> bool {
     use buzz_db::channel::ChannelJoinRole;
-    visibility == "open" && ChannelJoinRole::parse_fail_closed(join_role) == ChannelJoinRole::Member
+    visibility == "open"
+        && !admin_adds
+        && ChannelJoinRole::parse_fail_closed(join_role) == ChannelJoinRole::Member
 }
 
 /// The kind-9 channel write gates (token scope, membership or open channel,
@@ -2406,11 +2418,7 @@ async fn author_type_label(
             v
         }
     };
-    if is_agent {
-        "agent"
-    } else {
-        "human"
-    }
+    crate::metrics::actor_type(Some(is_agent))
 }
 
 /// Kinds a timed-out principal may still write: reports (so abuse can be
@@ -2608,6 +2616,7 @@ struct ChannelCreateRequest {
     ttl_seconds: Option<i32>,
     labels: Vec<String>,
     unlisted: bool,
+    admin_adds: bool,
     members: Vec<Vec<u8>>,
 }
 
@@ -3233,15 +3242,16 @@ async fn ingest_event_inner(
     }
 
     if channel_id.is_some() {
-        // kind:9002 is not checked here: its atomic write decides the
+        // Metadata edits and Solo member role changes decide the
         // archive state under the channel row lock, after its duplicate
         // check, so a resend that races the first commit is a duplicate.
-        let is_edit_metadata = kind_u32 == KIND_NIP29_EDIT_METADATA;
+        let checks_archive_in_write =
+            matches!(kind_u32, KIND_NIP29_EDIT_METADATA | KIND_SOLO_MEMBER_ROLE);
 
         // A member may still leave an archived channel by themselves.
         let is_self_departure = crate::handlers::side_effects::is_self_departure(&event);
 
-        if !is_edit_metadata && !is_self_departure {
+        if !checks_archive_in_write && !is_self_departure {
             if let Some(channel) = &channel_row {
                 if channel.archived_at.is_some() {
                     return Err(match target_denial {
@@ -3429,7 +3439,9 @@ async fn ingest_event_inner(
             .transpose()
             .map_err(|e| IngestError::Rejected(format!("invalid: {e}")))?
             .unwrap_or_default();
-        let unlisted = super::side_effects::create_unlisted_from_tags(&event)
+        let unlisted = super::side_effects::create_flag_from_tags(&event, "unlisted")
+            .map_err(|e| IngestError::Rejected(format!("invalid: {e}")))?;
+        let admin_adds = super::side_effects::create_flag_from_tags(&event, "admin_adds")
             .map_err(|e| IngestError::Rejected(format!("invalid: {e}")))?;
 
         if let Some(client_uuid) = channel_id {
@@ -3450,6 +3462,7 @@ async fn ingest_event_inner(
                 ttl_seconds: super::resolve_ttl(&event, state.config.ephemeral_ttl_override),
                 labels,
                 unlisted,
+                admin_adds,
                 members,
             });
         } else {
@@ -3479,6 +3492,20 @@ async fn ingest_event_inner(
                     return Err(IngestError::Rejected("invalid: channel not found".into()));
                 }
                 _ => {} // open — OK
+            }
+        }
+        // With `admin_adds` on, only a non-member's join is refused: an
+        // active member's join changes nothing and succeeds.
+        if let (Some(ch_id), Some(ch)) = (channel_id, channel_row.as_ref()) {
+            if ch.admin_adds
+                && !state
+                    .is_member_cached(tenant.community(), ch_id, &event.pubkey.to_bytes())
+                    .await
+                    .map_err(|e| IngestError::Internal(format!("error: {}", e.kind())))?
+            {
+                return Err(IngestError::Rejected(
+                    "restricted: only owners and admins can add people to this channel".into(),
+                ));
             }
         }
     }
@@ -3540,8 +3567,11 @@ async fn ingest_event_inner(
 
     validate_event_imeta(tenant, state, &event, &tenant_media_base).await?;
 
-    // A pin command's `e` tag names its target, not a thread parent.
-    let thread_meta = if !pin_command && requires_h_channel_scope(kind_u32) {
+    // For pin and Solo role commands the event tag identifies the operation target.
+    let thread_meta = if !pin_command
+        && kind_u32 != KIND_SOLO_MEMBER_ROLE
+        && requires_h_channel_scope(kind_u32)
+    {
         if let Some(ch_id) = channel_id {
             resolve_nip10_thread_meta(tenant.community(), &event, ch_id, state)
                 .await
@@ -3726,6 +3756,7 @@ async fn ingest_event_inner(
             ttl_seconds: create.ttl_seconds,
             labels: &create.labels,
             unlisted: create.unlisted,
+            admin_adds: create.admin_adds,
             members: &create.members,
         };
         match state
@@ -3735,6 +3766,11 @@ async fn ingest_event_inner(
             .map_err(|e| match e {
                 buzz_db::DbError::ChannelNameTaken(_) => {
                     IngestError::Rejected(format!("invalid: {e}"))
+                }
+                // A setting the create may not have (for example
+                // `admin_adds` on a starter channel) is the client's error.
+                buzz_db::DbError::AccessDenied(reason) => {
+                    IngestError::Rejected(format!("invalid: {reason}"))
                 }
                 _ => IngestError::Internal(format!("error: {}", e.kind())),
             })? {
@@ -3807,6 +3843,8 @@ async fn ingest_event_inner(
         (stored, inserted)
     } else if pin_command {
         super::pins::persist(tenant, state, &event).await?
+    } else if kind_u32 == KIND_SOLO_MEMBER_ROLE {
+        super::solo_member_role::persist(tenant, state, &event).await?
     } else if kind_u32 == KIND_NIP29_REMOVE_USER {
         let thread_params = thread_meta.as_ref().map(|m| m.as_params());
         crate::handlers::side_effects::persist_remove_user(tenant, &event, state, thread_params)
@@ -3999,13 +4037,13 @@ async fn ingest_event_inner(
         });
     }
 
-    // Workflow deletion, kind 5 / 9005 deletions of `e` targets, and kinds
-    // 9000–9002 applied their changes in the insert's own transaction above.
+    // These commands applied their changes in the insert's own transaction.
     let persisted_atomically = workflow_deletion
         || atomic_deletion
         || kind_u32 == KIND_NIP29_PUT_USER
         || kind_u32 == KIND_NIP29_REMOVE_USER
-        || kind_u32 == KIND_NIP29_EDIT_METADATA;
+        || kind_u32 == KIND_NIP29_EDIT_METADATA
+        || kind_u32 == KIND_SOLO_MEMBER_ROLE;
     if !persisted_atomically && crate::handlers::side_effects::is_side_effect_kind(kind_u32) {
         if let Err(e) =
             crate::handlers::side_effects::handle_side_effects(tenant, kind_u32, &event, state)

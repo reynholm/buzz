@@ -523,6 +523,7 @@ async fn profile_checks_exactly_what_content_and_account_delete() {
                 ttl_seconds: None,
                 labels: &[],
                 unlisted: false,
+                admin_adds: false,
                 members: std::slice::from_ref(&other_bytes),
             },
             &create,

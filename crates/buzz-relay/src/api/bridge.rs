@@ -110,6 +110,8 @@ pub(crate) struct ProvenCaller {
     /// The owner named by a verified agent token (Enforce only).
     pub(crate) token_owner: Option<nostr::PublicKey>,
     slot: AccessSlot,
+    /// Set on admission: whether the request proved an agent owner.
+    admitted_agent: Option<bool>,
 }
 
 impl ProvenCaller {
@@ -129,11 +131,23 @@ impl ProvenCaller {
             signed_at,
             token_owner,
             slot: slot.clone(),
+            admitted_agent: None,
         }
     }
 
-    /// Record the filters the request reads.
+    /// Count this read in `buzz_reads_total` by the caller's actor type.
+    fn count_read(&self, shape: crate::metrics::ReadShape) {
+        crate::metrics::record_read(
+            "http",
+            crate::metrics::actor_type(self.admitted_agent),
+            shape,
+        );
+    }
+
+    /// Record and count the parsed filters the request reads, with the
+    /// same shape a WebSocket REQ or COUNT of these filters gets.
     pub(crate) fn read(&self, filters: &[nostr::Filter]) {
+        self.count_read(crate::metrics::ReadShape::of_filters(filters));
         self.slot.read(filters);
     }
 
@@ -144,18 +158,26 @@ impl ProvenCaller {
     /// dimensions do not parse leaves the line without a summary. An
     /// incremental read is summarized by the query it wraps. Skipped below
     /// WARN, the level a failed or aborted request logs at.
+    /// The read is counted once routed, by the tags of the predicates it
+    /// selects on (the wrapped query for summary and incremental reads).
     fn read_artifact(&self, raw: &[Value]) {
         const SUMMARIZED: [&str; 9] = [
             "kinds", "authors", "ids", "#h", "#p", "since", "until", "limit", "search",
         ];
+        fn predicates(v: &Value) -> &Value {
+            match v.get("artifact").and_then(Value::as_str) {
+                Some("incremental" | "summary") => v.get("query").unwrap_or(v),
+                _ => v,
+            }
+        }
+        self.count_read(crate::metrics::ReadShape::of_raw(
+            raw.iter().map(predicates),
+        ));
         if !tracing::enabled!(target: crate::access::TARGET, tracing::Level::WARN) {
             return;
         }
         let standard = |v: &Value| -> Value {
-            let v = match v.get("artifact").and_then(Value::as_str) {
-                Some("incremental" | "summary") => v.get("query").unwrap_or(v),
-                _ => v,
-            };
+            let v = predicates(v);
             let mut kept = serde_json::Map::new();
             if let Some(obj) = v.as_object() {
                 for key in SUMMARIZED {
@@ -228,15 +250,18 @@ impl ProvenCaller {
         Ok(admitted)
     }
 
-    /// [`Self::admit`] for the relay membership and ban check.
-    pub(crate) fn admit_member<T>(
+    /// [`Self::admit`] for the relay membership and ban check. An admitted
+    /// caller that proved an agent owner is noted as an agent.
+    pub(crate) fn admit_member(
         &mut self,
-        membership: Result<T, super::relay_members::MembershipRefusal>,
-    ) -> Result<T, super::relay_members::MembershipRefusal> {
-        self.admit(
+        membership: Result<Option<nostr::PublicKey>, super::relay_members::MembershipRefusal>,
+    ) -> Result<Option<nostr::PublicKey>, super::relay_members::MembershipRefusal> {
+        let owner = self.admit(
             membership,
             super::relay_members::MembershipRefusal::auth_result,
-        )
+        )?;
+        self.admitted_agent = Some(owner.is_some());
+        Ok(owner)
     }
 }
 
@@ -2356,11 +2381,7 @@ async fn query_member_events(
                         filter.kinds.iter().flatten().map(|k| k.as_u16()).collect();
                     let tag_keys: String =
                         filter.generic_tags.keys().map(|t| t.as_char()).collect();
-                    tracing::warn!(
-                        ?kinds,
-                        tag_keys,
-                        "strong read failed: database unavailable"
-                    );
+                    tracing::warn!(?kinds, tag_keys, "strong read failed: database unavailable");
                 }
                 return Err(db_read_error("query error", &e));
             }
@@ -3579,6 +3600,7 @@ pub(crate) mod postgres_tests {
                 signed_at: None,
                 token_owner: None,
                 slot: AccessSlot::default(),
+                admitted_agent: None,
             };
             caller.read_artifact(&raw);
             caller.slot.emit("/query", 500);
@@ -6888,6 +6910,127 @@ pub(crate) mod postgres_tests {
         }
     }
 
+    /// `/query` and `/count` count each admitted read in `buzz_reads_total` by
+    /// actor and filter shape. A signed read with a valid NIP-OA tag is
+    /// `agent`. The proof is per request: the same agent key, already linked
+    /// to its owner, is `human` on a later read without the tag. A refused
+    /// read, or one whose filters fail to parse, counts nothing. A NIP-AR read
+    /// is shaped by the predicates it selects on, also inside a summary or
+    /// incremental wrapper, as the same sync over WebSocket is.
+    /// Mutations: drop `admitted_agent` from `ProvenCaller::admit_member`,
+    /// return the delegation-only owner from the membership gate, classify by
+    /// the stored owner, drop either `count_read` call, count before the
+    /// filter parse, or shape the wrapper instead of its query → RED.
+    #[tokio::test(flavor = "current_thread")]
+    #[ignore = "requires Postgres"]
+    async fn bridge_reads_are_counted_by_actor_and_shape() {
+        let state = nip_fi_off_test_state().await.expect("local Postgres");
+        let host = with_community(&state).await;
+        let (owner, agent, human) = (Keys::generate(), Keys::generate(), Keys::generate());
+        let tag = buzz_sdk::nip_oa::compute_auth_tag(&owner, &agent.public_key(), "")
+            .expect("sign NIP-OA credential");
+        let mentions = serde_json::to_vec(&serde_json::json!([
+            {"kinds": [1], "#p": [agent.public_key().to_hex()], "limit": 1}
+        ]))
+        .expect("mentions filter");
+        // A different body gives the untagged agent read its own NIP-98
+        // event, so the replay guard does not refuse it.
+        let untagged = br#"[{"kinds":[1],"limit":2}]"#.as_slice();
+        let (recorder, handle) = crate::metrics::readiness_test_recorder();
+        let _guard = metrics::set_default_local_recorder(&recorder);
+
+        let channel = uuid::Uuid::new_v4().to_string();
+        let current = serde_json::json!({"artifact": "current", "#h": [channel], "#d": [channel]});
+        let artifact_reads = [
+            ("/query", serde_json::json!([current])),
+            ("/count", serde_json::json!([current])),
+            (
+                "/query",
+                serde_json::json!([{"artifact": "summary", "query": current, "bodyContains": "x"}]),
+            ),
+            (
+                "/query",
+                serde_json::json!([{"artifact": "incremental", "query": current}]),
+            ),
+        ];
+        for (route, filters) in artifact_reads {
+            let body = serde_json::to_vec(&filters).expect("artifact filters");
+            let url = format!("https://{host}{route}");
+            let status = oneshot_request(
+                state.clone(),
+                "POST",
+                route,
+                &host,
+                make_nip98_headers(&human, &url, "POST", &body),
+                &body,
+            )
+            .await;
+            assert_ne!(status, StatusCode::UNAUTHORIZED, "{route} {filters}");
+        }
+        for route in ["/query", "/count"] {
+            let url = format!("https://{host}{route}");
+            // Admitted, but the filter does not parse.
+            let invalid = br##"[{"kinds":[1],"#p":null}]"##.as_slice();
+            assert_eq!(
+                oneshot_request(
+                    state.clone(),
+                    "POST",
+                    route,
+                    &host,
+                    make_nip98_headers(&human, &url, "POST", invalid),
+                    invalid,
+                )
+                .await,
+                StatusCode::BAD_REQUEST,
+                "{route}"
+            );
+            let mut tagged = make_nip98_headers(&agent, &url, "POST", &mentions);
+            tagged.insert("x-auth-tag", tag.parse().expect("header value"));
+            let cases = [
+                (tagged, mentions.as_slice(), StatusCode::OK),
+                (
+                    make_nip98_headers(&agent, &url, "POST", untagged),
+                    untagged,
+                    StatusCode::OK,
+                ),
+                (
+                    make_nip98_headers(&human, &url, "POST", QUERY_BODY),
+                    QUERY_BODY,
+                    StatusCode::OK,
+                ),
+                (HeaderMap::new(), QUERY_BODY, StatusCode::UNAUTHORIZED),
+            ];
+            for (headers, body, status) in cases {
+                assert_eq!(
+                    oneshot_request(state.clone(), "POST", route, &host, headers, body).await,
+                    status,
+                    "{route}"
+                );
+            }
+        }
+
+        assert_eq!(
+            counted_http_reads(&handle.render()),
+            [
+                r#"buzz_reads_total{transport="http",actor_type="agent",shape="mentions"} 2"#,
+                r#"buzz_reads_total{transport="http",actor_type="human",shape="dtag"} 4"#,
+                r#"buzz_reads_total{transport="http",actor_type="human",shape="other"} 4"#,
+            ]
+        );
+    }
+
+    /// The nonzero `buzz_reads_total` lines for HTTP reads, sorted.
+    fn counted_http_reads(exported: &str) -> Vec<&str> {
+        let mut lines: Vec<&str> = exported
+            .lines()
+            .filter(|line| {
+                line.starts_with(r#"buzz_reads_total{transport="http""#) && !line.ends_with(" 0")
+            })
+            .collect();
+        lines.sort_unstable();
+        lines
+    }
+
     /// Assert `lines` is one refusal for `route` carrying `status`, the
     /// status the client actually received.
     fn assert_one_refusal(
@@ -8086,13 +8229,18 @@ pub(crate) mod postgres_tests {
     /// `/buzz/v1/me/sidebar` and git `info/refs`: an owner other than the stored one, a banned
     /// owner, and a failed owner-link write. The body never shows which step
     /// refused or that a stored owner exists.
+    /// The admitted token-only `/query` counts as an `agent` read, and the
+    /// refused ones count nothing.
     /// Mutations: return the relay's own body for token-owner refusals in
-    /// `enforce_membership`, or git's mismatch body for `OwnerLink::Conflict`
-    /// → RED.
+    /// `enforce_membership`, git's mismatch body for `OwnerLink::Conflict`,
+    /// or drop the token owner from the membership gate's return → RED.
     #[tokio::test]
     #[ignore = "requires Postgres"]
     async fn token_owner_refusals_are_the_fixed_nip_fi_denial_on_http() {
         use axum::http::{header, StatusCode};
+
+        let (recorder, handle) = crate::metrics::readiness_test_recorder();
+        let _guard = metrics::set_default_local_recorder(&recorder);
 
         let fixture = nip_fi_enforce_test_state().await.expect("local Postgres");
         let mut state = (*fixture).clone();
@@ -8245,6 +8393,11 @@ pub(crate) mod postgres_tests {
                 );
             }
         }
+
+        assert_eq!(
+            counted_http_reads(&handle.render()),
+            [r#"buzz_reads_total{transport="http",actor_type="agent",shape="other"} 1"#]
+        );
     }
 
     /// Every HTTP route that admits a NIP-FI agent token passes the token's
@@ -11815,6 +11968,7 @@ pub(crate) mod postgres_tests {
                         signed_at: Some(nostr::Timestamp::now().as_secs()),
                         token_owner: None,
                         slot: AccessSlot::default(),
+                        admitted_agent: None,
                     },
                     None,
                 )
@@ -11995,6 +12149,7 @@ pub(crate) mod postgres_tests {
                     signed_at: Some(nostr::Timestamp::now().as_secs()),
                     token_owner: None,
                     slot: AccessSlot::default(),
+                    admitted_agent: None,
                 },
                 None,
             )
@@ -12150,6 +12305,7 @@ pub(crate) mod postgres_tests {
                         signed_at: None,
                         token_owner: None,
                         slot: AccessSlot::default(),
+                        admitted_agent: None,
                     };
                     crate::shared_lookups::SHARED_WAITER_JOINED
                         .scope(joined, query_member_events(&state, &tenant, &body, &caller))

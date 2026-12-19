@@ -19041,3 +19041,59 @@ Preserve signed archive history and scope user cleanup to confirmed agent defini
 New module: `false`.
 
 - Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/admin_adds_postgres_tests.rs`
+
+Preserve existing fork membership admission while adding role and read-metrics support.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-relay/src/handlers/admin_adds_postgres_tests.rs`
+
+Preserve existing fork membership admission while adding role and read-metrics support.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/handlers/solo_member_role.rs`
+
+Preserve existing fork membership admission while adding role and read-metrics support.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/handlers/solo_member_role_postgres_tests.rs`
+
+Preserve existing fork membership admission while adding role and read-metrics support.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `docs/nips/NIP-CL.md`
+
+Preserve existing fork membership admission while adding role and read-metrics support.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `docs/solo-mobile-contract.md`
+
+Preserve existing fork membership admission while adding role and read-metrics support.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `migrations/20261219003622_channel_admin_adds.sql`
+
+Preserve existing fork membership admission while adding role and read-metrics support.
+
+New module: `true`.
+
+- Verify: `just migration-lint`

@@ -26444,6 +26444,76 @@
       "verification_commands": [
         "cargo test --locked -p buzz-db"
       ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/admin_adds_postgres_tests.rs",
+      "responsibility": "Preserve existing fork membership admission while adding role and read-metrics support.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/handlers/admin_adds_postgres_tests.rs",
+      "responsibility": "Preserve existing fork membership admission while adding role and read-metrics support.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/handlers/solo_member_role.rs",
+      "responsibility": "Preserve existing fork membership admission while adding role and read-metrics support.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/handlers/solo_member_role_postgres_tests.rs",
+      "responsibility": "Preserve existing fork membership admission while adding role and read-metrics support.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
+    },
+    {
+      "path": "docs/nips/NIP-CL.md",
+      "responsibility": "Preserve existing fork membership admission while adding role and read-metrics support.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "docs/solo-mobile-contract.md",
+      "responsibility": "Preserve existing fork membership admission while adding role and read-metrics support.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "migrations/20261219003622_channel_admin_adds.sql",
+      "responsibility": "Preserve existing fork membership admission while adding role and read-metrics support.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

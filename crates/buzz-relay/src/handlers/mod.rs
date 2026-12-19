@@ -1,5 +1,7 @@
 /// NIP-42 authentication handler.
 pub mod admin_action_worker;
+#[cfg(test)]
+mod admin_adds_postgres_tests;
 pub mod admin_outbox_worker;
 /// NIP-AR Sync subscriptions.
 pub mod artifact_sync;
@@ -77,6 +79,9 @@ pub mod req;
 mod search_backend_postgres_tests;
 /// NIP-29 and NIP-25 side-effect handlers.
 pub mod side_effects;
+mod solo_member_role;
+#[cfg(test)]
+mod solo_member_role_postgres_tests;
 #[cfg(test)]
 mod system_channel_postgres_tests;
 /// Per-filter query scope for system channels.
