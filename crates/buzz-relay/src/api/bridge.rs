@@ -3133,7 +3133,7 @@ pub async fn workflow_webhook(
 
     let workflow = state
         .db
-        .get_workflow(community_id, id)
+        .get_workflow(Scope::Community(community_id), id)
         .await
         .map_err(|_| not_found("workflow not found"))?;
 
@@ -3224,7 +3224,7 @@ pub async fn workflow_webhook(
     let run_id = state
         .db
         .create_workflow_run(
-            community_id,
+            workflow.scope(),
             id,
             None,
             trigger_ctx_json.as_ref(),
@@ -5516,8 +5516,7 @@ pub(crate) mod postgres_tests {
         let workflow = state
             .db
             .create_workflow(
-                community,
-                None,
+                Scope::Home(community),
                 owner.public_key().as_bytes(),
                 "channelless",
                 "{}",

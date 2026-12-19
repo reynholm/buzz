@@ -4701,8 +4701,7 @@ mod tests {
             let workflow = state
                 .db
                 .create_workflow(
-                    tenant.community(),
-                    Some(channel.id),
+                    buzz_db::Scope::channel_or_home(tenant.community(), Some(channel.id)),
                     &owner_bytes,
                     "Drain descendant",
                     &definition.to_string(),

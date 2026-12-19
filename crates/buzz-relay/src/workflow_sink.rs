@@ -1016,6 +1016,7 @@ mod postgres_tests {
     use super::*;
     use buzz_core::channel::{ChannelType, ChannelVisibility, MemberRole};
     use buzz_db::CreateCommunityWithOwnerResult;
+    use buzz_db::Scope;
     use std::sync::Arc;
 
     /// Real-PG state mirroring `handlers::event::tests::test_state_with_redis_url`.
@@ -1118,8 +1119,7 @@ mod postgres_tests {
         let workflow_id = state
             .db
             .create_workflow(
-                community,
-                Some(channel_id),
+                Scope::Channel(community, channel_id),
                 owner_pubkey,
                 &name,
                 &definition.to_string(),
@@ -1136,7 +1136,7 @@ mod postgres_tests {
         let run_id = state
             .db
             .create_workflow_run(
-                community,
+                Scope::Community(community),
                 workflow_id,
                 None,
                 Some(&trigger_ctx_json),
@@ -1157,7 +1157,7 @@ mod postgres_tests {
         }
         let stored_workflow = state
             .db
-            .get_workflow(community, workflow_id)
+            .get_workflow(Scope::Community(community), workflow_id)
             .await
             .expect("load stored workflow");
         let stored_definition: buzz_workflow::WorkflowDef =
@@ -1343,8 +1343,7 @@ mod postgres_tests {
         let workflow_id = state
             .db
             .create_workflow(
-                community,
-                Some(workflow_channel.id),
+                Scope::Channel(community, workflow_channel.id),
                 &owner.to_bytes(),
                 "dm-test",
                 &definition.to_string(),
@@ -1358,7 +1357,7 @@ mod postgres_tests {
         let def: buzz_workflow::WorkflowDef = serde_json::from_value(
             state
                 .db
-                .get_workflow(community, workflow_id)
+                .get_workflow(Scope::Community(community), workflow_id)
                 .await
                 .expect("workflow")
                 .definition,
@@ -1369,8 +1368,7 @@ mod postgres_tests {
         let unprivileged_workflow = state
             .db
             .create_workflow(
-                community,
-                Some(workflow_channel.id),
+                buzz_db::Scope::channel_or_home(community, Some(workflow_channel.id)),
                 &recipient.to_bytes(),
                 "unprivileged-dm",
                 &definition.to_string(),
@@ -1381,7 +1379,7 @@ mod postgres_tests {
         let queued_run = state
             .db
             .create_workflow_run(
-                community,
+                buzz_db::Scope::Community(community),
                 unprivileged_workflow,
                 None,
                 None,
@@ -1434,7 +1432,7 @@ mod postgres_tests {
             let run_id = state
                 .db
                 .create_workflow_run(
-                    community,
+                    Scope::Community(community),
                     workflow_id,
                     None,
                     None,
@@ -2537,7 +2535,7 @@ mod postgres_tests {
             state
                 .db
                 .update_workflow_run(
-                    community,
+                    Scope::Community(community),
                     run_id,
                     buzz_db::workflow::RunStatus::WaitingApproval,
                     1,
@@ -2559,7 +2557,7 @@ mod postgres_tests {
             .await;
             let resumed = state
                 .db
-                .get_workflow_run(community, run_id)
+                .get_workflow_run(Scope::Community(community), run_id)
                 .await
                 .expect("load resumed run");
             let resumed_output = resumed

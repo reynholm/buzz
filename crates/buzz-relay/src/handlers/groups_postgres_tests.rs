@@ -1078,7 +1078,7 @@ async fn a_workflow_definition_is_refused_in_a_group() {
     assert!(
         state
             .db
-            .get_workflow(tenant.community(), workflow_id)
+            .get_workflow(buzz_db::Scope::Community(tenant.community()), workflow_id)
             .await
             .is_err(),
         "the refused definition was saved"
@@ -1097,7 +1097,7 @@ async fn a_workflow_definition_is_refused_in_a_group() {
         .expect("a stream takes a workflow definition");
     state
         .db
-        .get_workflow(tenant.community(), workflow_id)
+        .get_workflow(buzz_db::Scope::Community(tenant.community()), workflow_id)
         .await
         .expect("the stream's workflow is saved");
 }

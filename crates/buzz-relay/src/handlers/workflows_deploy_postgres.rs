@@ -56,8 +56,7 @@ async fn deployment_manual_webhook_and_approval_runs_finish_after_legacy_timeout
     let workflow = state
         .db
         .create_workflow(
-            community,
-            Some(channel.id),
+            buzz_db::Scope::channel_or_home(community, Some(channel.id)),
             &owner.public_key().to_bytes(),
             "Drain runtime",
             &definition.to_string(),
@@ -68,7 +67,7 @@ async fn deployment_manual_webhook_and_approval_runs_finish_after_legacy_timeout
     let approval_run = state
         .db
         .create_workflow_run(
-            community,
+            buzz_db::Scope::Community(community),
             workflow,
             None,
             None,
@@ -79,7 +78,7 @@ async fn deployment_manual_webhook_and_approval_runs_finish_after_legacy_timeout
     state
         .db
         .update_workflow_run(
-            community,
+            buzz_db::Scope::Community(community),
             approval_run,
             RunStatus::WaitingApproval,
             0,
@@ -91,16 +90,18 @@ async fn deployment_manual_webhook_and_approval_runs_finish_after_legacy_timeout
     let token = Uuid::new_v4().to_string();
     state
         .db
-        .create_approval(buzz_db::workflow::CreateApprovalParams {
-            community_id: community,
-            token: &token,
-            workflow_id: workflow,
-            run_id: approval_run,
-            step_id: "approved",
-            step_index: 0,
-            approver_spec: "any",
-            expires_at: Utc::now() + chrono::Duration::minutes(5),
-        })
+        .create_approval(
+            buzz_db::Scope::Community(community),
+            buzz_db::workflow::CreateApprovalParams {
+                token: &token,
+                workflow_id: workflow,
+                run_id: approval_run,
+                step_id: "approved",
+                step_index: 0,
+                approver_spec: "any",
+                expires_at: Utc::now() + chrono::Duration::minutes(5),
+            },
+        )
         .await
         .unwrap();
     let auth = IngestAuth::Nip42 {

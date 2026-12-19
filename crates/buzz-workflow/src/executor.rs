@@ -13,6 +13,7 @@ use std::collections::HashMap;
 
 use buzz_core::tenant::CommunityId;
 use buzz_db::workflow::RunCause;
+use buzz_db::Scope;
 
 use crate::AgentMentions;
 use evalexpr::HashMapContext;
@@ -642,7 +643,7 @@ pub async fn dispatch_action(
                     // load the wrong row and drive a side effect under it.
                     let wf_run = engine
                         .db
-                        .get_workflow_run(community_id, run_id)
+                        .get_workflow_run(Scope::Community(community_id), run_id)
                         .await
                         .map_err(|e| {
                             WorkflowError::WebhookError(format!(
@@ -651,7 +652,7 @@ pub async fn dispatch_action(
                         })?;
                     let workflow = engine
                         .db
-                        .get_workflow(community_id, wf_run.workflow_id)
+                        .get_workflow(Scope::Community(community_id), wf_run.workflow_id)
                         .await
                         .map_err(|e| {
                             WorkflowError::WebhookError(format!(
@@ -750,14 +751,14 @@ pub async fn dispatch_action(
                 SendDm { to, text } => {
                     let run = engine
                         .db
-                        .get_workflow_run(community_id, run_id)
+                        .get_workflow_run(Scope::Community(community_id), run_id)
                         .await
                         .map_err(|e| WorkflowError::WebhookError(format!(
                             "SendDm: failed to load workflow run {run_id}: {e}"
                         )))?;
                     let workflow = engine
                         .db
-                        .get_workflow(community_id, run.workflow_id)
+                        .get_workflow(Scope::Community(community_id), run.workflow_id)
                         .await
                         .map_err(|e| WorkflowError::WebhookError(format!(
                             "SendDm: failed to load workflow {}: {e}", run.workflow_id
@@ -1277,7 +1278,7 @@ pub async fn execute_run(
     engine
         .db
         .update_workflow_run(
-            community_id,
+            Scope::Community(community_id),
             run_id,
             buzz_db::workflow::RunStatus::Running,
             0,
@@ -1327,7 +1328,11 @@ pub async fn execute_from_step(
 
     // Mark run as Running now that we have a permit (resume from approval).
     // Preserve the existing execution trace from pre-approval steps.
-    let existing_trace = match engine.db.get_workflow_run(community_id, run_id).await {
+    let existing_trace = match engine
+        .db
+        .get_workflow_run(Scope::Community(community_id), run_id)
+        .await
+    {
         Ok(r) => r.execution_trace,
         Err(e) => {
             warn!(
@@ -1340,7 +1345,7 @@ pub async fn execute_from_step(
     engine
         .db
         .update_workflow_run(
-            community_id,
+            Scope::Community(community_id),
             run_id,
             buzz_db::workflow::RunStatus::Running,
             start_index as i32,

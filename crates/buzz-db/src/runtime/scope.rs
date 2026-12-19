@@ -67,6 +67,16 @@ pub enum Scope {
 }
 
 impl Scope {
+    /// The key for a store call pinned to a real channel.
+    pub(crate) fn channel_key(&self) -> crate::Result<(CommunityId, Uuid)> {
+        match self {
+            Self::Channel(community, channel) if !channel.is_nil() => Ok((*community, *channel)),
+            _ => Err(crate::DbError::InvalidData(
+                "expected a channel scope".into(),
+            )),
+        }
+    }
+
     /// The tenant key for a lookup by a row ID that already fixes its scope.
     pub(crate) fn community_key(&self) -> crate::Result<CommunityId> {
         self.community()
