@@ -28584,6 +28584,19 @@
       "verification_commands": [
         "just migration-lint"
       ]
+    },
+    {
+      "path": "crates/buzz-relay/src/nip_fi_store.rs",
+      "responsibility": "Provide an opt-in PostgreSQL NIP-FI disconnect store with durable deny restoration and bounded pruning.",
+      "is_new": true,
+      "required_symbols": [
+        "pub struct PostgresCommandReplayGuard",
+        "pub async fn run_nip_fi_store_pruner"
+      ],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

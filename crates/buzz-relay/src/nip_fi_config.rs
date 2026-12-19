@@ -15,6 +15,7 @@
 //! | `BUZZ_NIP_FI_MAX_CONNECTION_LIFETIME_SECS` | If enforce | Per-partition limit on session lifetime. |
 //! | `BUZZ_NIP_FI_ENFORCE_PERCENT` | No | Integer 0-100 (default 0), validated in every mode. In `shadow`, communities whose stable [`rollout_bucket`] is below it are required as if stored Required. |
 //! | `BUZZ_NIP_FI_ACCEPT_SHADOW_DISCONNECTS` | No | `true` lets an enforce pod honor disconnects accepted by shadow pods, for the deploy that switches shadow → enforce. Default `false`; rejected unless the mode is `enforce`. |
+//! | `BUZZ_NIP_FI_POSTGRES_COMMAND_STORE` | No | Select PostgreSQL for command replay and deny persistence after a coordinated cutover. Default `false`. |
 //! | `BUZZ_NIP_FI_MAX_RETAINED_DISCONNECT_RECORDS_PER_ISSUER` | No | Positive integer ceiling on unexpired retained historical (`is_active = false` and `retain_until_secs > now`) disconnect rows per `(mode, issuer)`. Default `50000`. |
 //! | `BUZZ_NIP_FI_PROVISION_BINDING` | No | JSON `{"host_suffix", "authorized_issuers"}` binding communities created one label under the suffix; read in every mode (see [`buzz_auth::ProvisionBindingPolicy`]). |
 //!
@@ -303,6 +304,8 @@ pub struct NipFiRelayConfig {
     /// `BUZZ_NIP_FI_ACCEPT_SHADOW_DISCONNECTS`: an enforce pod also receives
     /// and restores disconnects accepted by shadow pods.  Enforce mode only.
     pub accept_shadow_disconnects: bool,
+    /// Whether this deployment uses PostgreSQL as the NIP-FI command authority.
+    pub postgres_command_store: bool,
     /// `BUZZ_NIP_FI_MAX_RETAINED_DISCONNECT_RECORDS_PER_ISSUER`: per-issuer
     /// ceiling on unexpired retained historical (`is_active = false` and
     /// `retain_until_secs > now`) disconnect rows.
@@ -323,6 +326,13 @@ impl NipFiRelayConfig {
             return Err(ConfigError::InvalidValue(
                 "BUZZ_NIP_FI_ACCEPT_SHADOW_DISCONNECTS requires BUZZ_NIP_FI_MODE=enforce"
                     .to_string(),
+            ));
+        }
+        let postgres_command_store =
+            crate::config::parse_bool("BUZZ_NIP_FI_POSTGRES_COMMAND_STORE", false)?;
+        if postgres_command_store && !mode.evaluates() {
+            return Err(ConfigError::InvalidValue(
+                "BUZZ_NIP_FI_POSTGRES_COMMAND_STORE requires shadow or enforce mode".to_string(),
             ));
         }
         let max_retained_disconnect_records_per_issuer = parse_u64_bounded(
@@ -363,6 +373,7 @@ impl NipFiRelayConfig {
                 profile_policies: Vec::new(),
                 enforce_percent,
                 accept_shadow_disconnects,
+                postgres_command_store,
                 max_retained_disconnect_records_per_issuer,
             });
         }
@@ -583,6 +594,7 @@ impl NipFiRelayConfig {
             profile_policies,
             enforce_percent,
             accept_shadow_disconnects,
+            postgres_command_store,
             max_retained_disconnect_records_per_issuer,
         })
     }
@@ -962,6 +974,7 @@ mod tests {
         "BUZZ_NIP_FI_MAXIMUM_ASSERTION_AGE_SECS",
         "BUZZ_NIP_FI_MAX_CONNECTION_LIFETIME_SECS",
         "BUZZ_NIP_FI_ACCEPT_SHADOW_DISCONNECTS",
+        "BUZZ_NIP_FI_POSTGRES_COMMAND_STORE",
         "BUZZ_NIP_FI_MAX_RETAINED_DISCONNECT_RECORDS_PER_ISSUER",
     ];
 
@@ -1020,6 +1033,7 @@ mod tests {
             profile_policies: Vec::new(),
             enforce_percent,
             accept_shadow_disconnects: false,
+            postgres_command_store: false,
             max_retained_disconnect_records_per_issuer:
                 buzz_db::DEFAULT_MAX_RETAINED_DISCONNECT_RECORDS_PER_ISSUER,
         }
@@ -1147,6 +1161,27 @@ mod tests {
                 .unwrap()
                 .accept_shadow_disconnects
         );
+    }
+
+    #[test]
+    fn postgres_command_store_requires_an_evaluating_mode() {
+        let _guard = super::NIP_FI_ENV_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _env = EnvGuard::new(NIP_FI_VARS);
+        assert!(
+            !NipFiRelayConfig::from_env()
+                .expect("default NIP-FI configuration")
+                .postgres_command_store
+        );
+        std::env::set_var("BUZZ_NIP_FI_POSTGRES_COMMAND_STORE", "true");
+        for mode in ["off", "deny_protected"] {
+            std::env::set_var("BUZZ_NIP_FI_MODE", mode);
+            let error = NipFiRelayConfig::from_env().expect_err(mode);
+            assert!(error
+                .to_string()
+                .contains("BUZZ_NIP_FI_POSTGRES_COMMAND_STORE"));
+        }
     }
 
     #[test]

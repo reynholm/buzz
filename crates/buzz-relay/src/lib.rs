@@ -81,6 +81,7 @@ pub mod nip_fi_config;
 pub(crate) mod nip_fi_http;
 pub(crate) mod nip_fi_policy;
 pub mod nip_fi_resolver;
+pub mod nip_fi_store;
 /// Deployment-global operator-listener mention delivery worker.
 pub mod operator_listener;
 /// NIP-01 client/relay message parsing.

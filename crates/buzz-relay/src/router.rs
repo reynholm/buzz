@@ -2797,6 +2797,7 @@ mod tests {
             enforce_percent: 0,
             profile_policies: Vec::new(),
             accept_shadow_disconnects: false,
+            postgres_command_store: false,
             source: Default::default(),
             mode,
             registry: IssuerRegistry::new(),
@@ -4862,6 +4863,7 @@ mod tests {
             enforce_percent: 0,
             profile_policies: Vec::new(),
             accept_shadow_disconnects: false,
+            postgres_command_store: false,
             source: Default::default(),
             mode: NipFiMode::Enforce,
             registry: {

@@ -366,6 +366,33 @@ What this covers, and what it does not:
   not fit its `deny_set_capacity`, the pod closes admission the same way and
   restores until its active entries fit.
 
+### PostgreSQL command store
+
+`BUZZ_NIP_FI_POSTGRES_COMMAND_STORE=true` selects the PostgreSQL command
+store in shadow and enforce mode. PostgreSQL saves the replay claim and
+deny in one transaction. The relay restores denies from the selected
+store before opening admission. Redis still provides cross-pod
+notifications and subscription recovery. Deployments keep the Redis
+command store by default.
+
+Use the same backend on every relay using the command endpoint. For an
+existing deployment, keep the endpoint paused across the fleet while
+changing backends. Wait at least the larger of 3,600 seconds and the largest
+configured issuer assertion age plus its clock skew after the last command
+could have been accepted. This lets live replay claims and denies expire in
+the old backend. Keep the normal admission policy enabled. Start every
+relay with the new backend, confirm each has restored admission from that
+backend, and reopen the command endpoint. Apply the same drain while
+returning to Redis. A binary that supports only Redis is compatible after
+the reverse transition. Avoid switching backends while schedules that
+depend on PostgreSQL disconnect history are pending.
+
+A new deployment with no command history can start all relays with
+PostgreSQL directly. The `nip_fi_disconnects` and
+`nip_fi_command_replays` migrations and the scheduled-send tables must be
+present first. Selecting the PostgreSQL backend does not enable Send Later
+for NIP-FI sessions.
+
 ### Disconnect responses
 
 - `403` is a replay: this command's `jti` was already used.

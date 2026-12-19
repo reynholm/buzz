@@ -832,7 +832,7 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
                 &nip_fi.command_configs,
             )
             .map_err(|e| anyhow::anyhow!("NIP-FI startup failed: {e}"))?;
-            // Closed until the consumer below restores it from Redis.
+            // Closed until the consumer restores the configured command store.
             if let Some(deny_map) = app_state.nip_fi_deny_map.as_deref() {
                 deny_map.begin_restore();
             }
@@ -1479,22 +1479,29 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
     }
 
     // NIP-FI deny restoration + cross-pod consumer.  One task owns both: it
-    // keeps admission closed until the deny map is restored from Redis for
+    // keeps admission closed until the deny map is restored for
     // the current subscription, applies remote deny entries (same max(until)
     // rule, closing matching sessions), and restores again after any lost
     // subscription or lag.  See `run_nip_fi_disconnect_consumer`.
     {
-        let sources = buzz_relay::api::nip_fi::restore_sources(
-            state.redis_pool.clone(),
-            state.config.nip_fi.mode,
-            state.config.nip_fi.accept_shadow_disconnects,
-        );
+        let sources = buzz_relay::api::nip_fi::configured_restore_sources(&state);
         runtime_dependencies.spawn_reader(buzz_relay::api::nip_fi::run_nip_fi_disconnect_consumer(
             Arc::clone(&state),
             nip_fi_disconnect_rx,
             nip_fi_subscription,
             sources,
         ));
+    }
+
+    if state.config.nip_fi.postgres_command_store {
+        let cancel = runtime_dependencies.cancellation();
+        runtime_dependencies.own(
+            tokio::spawn(buzz_relay::nip_fi_store::run_nip_fi_store_pruner(
+                state.db.clone(),
+                cancel.clone(),
+            )),
+            cancel,
+        );
     }
 
     // Data backfills (docs/data-backfills.md). Registration and, in automatic

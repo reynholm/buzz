@@ -292,6 +292,30 @@ pub fn restore_sources(
     sources
 }
 
+/// Build restore sources for the deployment's selected command backend.
+pub fn configured_restore_sources(state: &AppState) -> Vec<Arc<dyn buzz_auth::CommandReplayGuard>> {
+    let config = &state.config.nip_fi;
+    if !config.postgres_command_store {
+        return restore_sources(
+            state.redis_pool.clone(),
+            config.mode,
+            config.accept_shadow_disconnects,
+        );
+    }
+    use crate::nip_fi_store::PostgresCommandReplayGuard;
+    use buzz_db::NipFiDisconnectMode;
+    let mut sources: Vec<Arc<dyn buzz_auth::CommandReplayGuard>> = vec![Arc::new(
+        PostgresCommandReplayGuard::for_restore(state.db.clone(), NipFiDisconnectMode::Enforce),
+    )];
+    if config.mode.observes_only() || config.accept_shadow_disconnects {
+        sources.push(Arc::new(PostgresCommandReplayGuard::for_restore(
+            state.db.clone(),
+            NipFiDisconnectMode::Shadow,
+        )));
+    }
+    sources
+}
+
 /// Load every stored deny entry from `sources` into this pod's map.  `Ok`
 /// only when every entry was recorded; a store error or a capacity miss is
 /// `Err`, and the caller keeps admission closed.
@@ -2244,6 +2268,7 @@ pub(crate) mod route_integration_tests {
             enforce_percent: 0,
             profile_policies: Vec::new(),
             accept_shadow_disconnects: false,
+            postgres_command_store: false,
             source: Default::default(),
             mode: NipFiMode::Enforce,
             registry: registry.clone(),
@@ -3904,7 +3929,7 @@ pub(crate) mod route_integration_tests {
         replay_a: Arc<dyn buzz_auth::CommandReplayGuard>,
         replay_b: Arc<dyn buzz_auth::CommandReplayGuard>,
         observe_publishes: bool,
-    ) {
+    ) -> nostr::PublicKey {
         let pod_a = pod(1000, replay_a).await;
         let pod_b = pod(1000, replay_b).await;
         let key = nostr::Keys::generate().public_key();
@@ -3939,6 +3964,7 @@ pub(crate) mod route_integration_tests {
             "rejected replay adds none",
         )
         .await;
+        key
     }
 
     #[tokio::test]
@@ -3947,6 +3973,44 @@ pub(crate) mod route_integration_tests {
             Arc::new(buzz_auth::InMemoryCommandReplayGuard::default());
         command_replayed_on_second_pod_is_denied_without_effect(Arc::clone(&shared), shared, false)
             .await;
+    }
+
+    #[tokio::test]
+    #[ignore = "requires Postgres and Redis"]
+    async fn postgres_command_replay_on_second_pod_is_denied() {
+        use crate::nip_fi_store::PostgresCommandReplayGuard;
+        use buzz_db::NipFiDisconnectMode;
+
+        let fixture = crate::api::bridge::postgres_tests::bridge_handler_test_state()
+            .await
+            .expect("Postgres and Redis");
+        let db = fixture.db.clone();
+        let guard = || -> Arc<dyn buzz_auth::CommandReplayGuard> {
+            Arc::new(PostgresCommandReplayGuard::new(
+                db.clone(),
+                NipFiDisconnectMode::Enforce,
+                3600,
+                50000,
+            ))
+        };
+
+        let target =
+            command_replayed_on_second_pod_is_denied_without_effect(guard(), guard(), false).await;
+        let restored =
+            PostgresCommandReplayGuard::for_restore(db.clone(), NipFiDisconnectMode::Enforce);
+        let entries =
+            buzz_auth::CommandReplayGuard::load_denies(&restored, TEST_ISS, chrono::Utc::now())
+                .await
+                .expect("restore the durable deny");
+        assert!(entries.iter().any(|(pubkey, _)| *pubkey == target));
+        let shadow = PostgresCommandReplayGuard::for_restore(db, NipFiDisconnectMode::Shadow);
+        assert!(
+            buzz_auth::CommandReplayGuard::load_denies(&shadow, TEST_ISS, chrono::Utc::now())
+                .await
+                .expect("load isolated shadow store")
+                .iter()
+                .all(|(pubkey, _)| *pubkey != target)
+        );
     }
 
     /// Delegates to a real guard and counts `try_claim` calls.
@@ -5131,6 +5195,7 @@ pub(crate) mod route_integration_tests {
                 enforce_percent: 0,
                 profile_policies: Vec::new(),
                 accept_shadow_disconnects: false,
+                postgres_command_store: false,
                 source: Default::default(),
                 mode: NipFiMode::Shadow,
                 registry: registry.clone(),

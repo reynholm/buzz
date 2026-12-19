@@ -20753,3 +20753,13 @@ Adapt NIP-SL to admitted transactions, retained client compatibility, and the fo
 New module: `true`.
 
 - Verify: `just migration-lint`
+
+## `crates/buzz-relay/src/nip_fi_store.rs`
+
+Provide an opt-in PostgreSQL NIP-FI disconnect store with durable deny restoration and bounded pruning.
+
+New module: `true`.
+
+- Required symbol: `pub struct PostgresCommandReplayGuard`
+- Required symbol: `pub async fn run_nip_fi_store_pruner`
+- Verify: `cargo test --locked -p buzz-relay`
