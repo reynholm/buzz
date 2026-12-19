@@ -19401,3 +19401,51 @@ Keep LaunchDarkly test provider selection consistent when compiling relay and fe
 New module: `false`.
 
 - Verify: `cargo test --locked -p buzz-feature-flags`
+
+## `crates/buzz-db/src/store/relay_invite/owner_admission_postgres_tests.rs`
+
+Adapt optional invite expiry and issuer revocation while preserving fork rosters and SQL history.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/relay_invite/revocation.rs`
+
+Adapt optional invite expiry and issuer revocation while preserving fork rosters and SQL history.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/relay_invite/revocation_postgres_tests.rs`
+
+Adapt optional invite expiry and issuer revocation while preserving fork rosters and SQL history.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/relay_invite/writer_protocol_postgres_tests.rs`
+
+Adapt optional invite expiry and issuer revocation while preserving fork rosters and SQL history.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `migrations/20261219011714_relay_invites_optional_expiry.sql`
+
+Adapt optional invite expiry and issuer revocation while preserving fork rosters and SQL history.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `schema/tables/public/relay_invites.sql`
+
+Adapt optional invite expiry and issuer revocation while preserving fork rosters and SQL history.
+
+New module: `false`.
+
+- Verify: `just migration-lint`

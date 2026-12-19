@@ -1110,6 +1110,18 @@ mod postgres_tests {
             .sql
             .as_str()
             .contains("VALIDATE CONSTRAINT workflow_runs_cause_pubkey_check"));
+        let optional_expiry = migrations
+            .iter()
+            .find(|migration| migration.version == 20261219011714)
+            .expect("optional invite expiry migration");
+        assert!(optional_expiry
+            .sql
+            .as_str()
+            .contains("ALTER TABLE relay_invites ALTER COLUMN expires_at DROP NOT NULL"));
+        assert!(optional_expiry
+            .sql
+            .as_str()
+            .contains("IF to_regclass('public.relay_invites_revoked_at_idx') IS NULL THEN"));
         let platform_migration = migrations
             .iter()
             .find(|migration| migration.version == 20261218202545)
@@ -3369,6 +3381,7 @@ mod postgres_tests {
             "media_uploaders",
             "media_publications",
             "relay_members",
+            "relay_invites",
             "relay_admin_actions",
             "relay_admin_outbox",
             "relay_operator_audit",
@@ -4421,6 +4434,38 @@ mod postgres_tests {
         assert_eq!(activity[0].community_id, community_id);
         assert_eq!(activity[0].active, 0);
         assert_eq!(activity[0].unattributed, 1);
+    }
+
+    /// Optional invite expiry verifies a concurrently prebuilt revoked-invite index instead of
+    /// failing on it, and refuses one with the wrong definition.
+    #[tokio::test]
+    #[ignore = "requires Postgres"]
+    async fn migration_schema_optional_expiry_verifies_a_prebuilt_revoked_invite_index() {
+        let pool = connect_test_pool().await;
+        reset_public_schema(&pool).await;
+        run_migrations_through(&pool, 20261219005258).await.unwrap();
+        sqlx::query("CREATE INDEX relay_invites_revoked_at_idx ON relay_invites (revoked_at)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let error = run_migrations_through(&pool, 20261219011714).await.unwrap_err();
+        assert!(
+            error.to_string().contains("invalid or wrong definition"),
+            "{error}"
+        );
+        sqlx::query("DROP INDEX relay_invites_revoked_at_idx")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "CREATE INDEX CONCURRENTLY relay_invites_revoked_at_idx ON relay_invites (revoked_at) WHERE revoked_at IS NOT NULL",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        run_migrations_through(&pool, 20261219011714)
+            .await
+            .expect("optional expiry applies over a verified prebuild");
     }
 
     /// Verify migration 0044 applies cleanly against a DB that has rows in
