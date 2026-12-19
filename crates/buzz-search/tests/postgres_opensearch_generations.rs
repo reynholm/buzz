@@ -78,10 +78,7 @@ async fn an_unsupported_mapping_version_behind_the_alias_is_refused() {
         "{refused}"
     );
     let community = search_suite::mk_community(db.pool(), "versioned.example").await;
-    let service = SearchService::with_opensearch(
-        db.pool().clone(),
-        index.clone(),
-    );
+    let service = SearchService::with_opensearch(db.pool().clone(), index.clone());
     search(&service, community, "versioned")
         .await
         .expect_err("a search does not read an unsupported index");
@@ -95,13 +92,9 @@ async fn an_unsupported_mapping_version_behind_the_alias_is_refused() {
         .await
         .expect("delete unsupported index");
     index.ensure().await.expect("create the configured index");
-    db.insert_event(
-        community,
-        &message(&Keys::generate(), "versioned"),
-            None,
-    )
-    .await
-    .expect("insert");
+    db.insert_event(community, &message(&Keys::generate(), "versioned"), None)
+        .await
+        .expect("insert");
     Indexer::new(db.clone(), index.clone())
         .drain()
         .await
@@ -191,11 +184,8 @@ async fn an_unsupported_mapping_version_is_rebuilt_by_replace_and_retire() {
             .with_new_index_settle(Duration::ZERO)
             .run(),
     );
-    let service = SearchService::with_opensearch(
-        db.pool().clone(),
-        index.clone(),
-    )
-    .with_index_registry(db.search_index_store());
+    let service = SearchService::with_opensearch(db.pool().clone(), index.clone())
+        .with_index_registry(db.search_index_store());
 
     // Adopted, never written, refused by searches, and no blue/green build
     // can start from it.
@@ -415,11 +405,8 @@ async fn a_lost_index_is_reported_until_an_operator_replaces_it() {
                 .run(),
         )
     };
-    let service = SearchService::with_opensearch(
-        db.pool().clone(),
-        index.clone(),
-    )
-    .with_index_registry(db.search_index_store());
+    let service = SearchService::with_opensearch(db.pool().clone(), index.clone())
+        .with_index_registry(db.search_index_store());
     // The name relays from before generations gave the index, whatever
     // this build's newest mapping version.
     let legacy = format!("{prefix}messages-v4");

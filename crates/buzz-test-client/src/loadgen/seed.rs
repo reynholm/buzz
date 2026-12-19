@@ -99,10 +99,7 @@ fn retry_after(reason: &str) -> Duration {
 
 /// Provision communities, channels, and memberships through the relay before
 /// posting any message history. Each membership is signed by its channel creator.
-async fn provision_structure(
-    scenario: &Scenario,
-    net: &Net,
-) -> anyhow::Result<Option<Members>> {
+async fn provision_structure(scenario: &Scenario, net: &Net) -> anyhow::Result<Option<Members>> {
     let members = scenario
         .shape
         .private_channels

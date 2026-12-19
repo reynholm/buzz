@@ -3536,12 +3536,16 @@ mod postgres_tests {
         );
         for index in ["idx_channels_group_name", "idx_channels_group_handle"] {
             let named = |shapes: Vec<(String, String, String)>| {
-                shapes.into_iter().filter(|(name, _, _)| name == index).collect::<Vec<_>>()
+                shapes
+                    .into_iter()
+                    .filter(|(name, _, _)| name == index)
+                    .collect::<Vec<_>>()
             };
             let desired_index = named(index_shapes(&desired, "channels").await);
             assert_eq!(desired_index.len(), 1, "desired state has {index}");
             assert_eq!(
-                desired_index, named(index_shapes(&migrated, "channels").await),
+                desired_index,
+                named(index_shapes(&migrated, "channels").await),
                 "{index} parity mismatch"
             );
         }

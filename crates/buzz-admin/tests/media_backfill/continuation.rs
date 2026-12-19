@@ -132,7 +132,11 @@ async fn closed_communities_do_not_strand_active_uploaders() {
     ids.sort();
     let [missing, tombstoned, quiescing, fenced, active] = ids;
     create_community(&pool, active).await;
-    for (id, state) in [(tombstoned, "tombstone"), (quiescing, "quiescing"), (fenced, "fenced")] {
+    for (id, state) in [
+        (tombstoned, "tombstone"),
+        (quiescing, "quiescing"),
+        (fenced, "fenced"),
+    ] {
         sqlx::query(
             "INSERT INTO communities(id, host, deletion_state, deleted_at)
              VALUES ($1, $2, $3, CASE WHEN $3 = 'tombstone' THEN now() END)",

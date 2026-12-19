@@ -544,11 +544,15 @@ async fn accessory_discovery_is_host_bound_and_opt_in() {
                 });
                 assert_eq!(activity_write, enabled && known_host && write_enabled);
                 let has_signal = doc["supported_extensions"].as_array().is_some_and(|items| {
-                    items.iter().any(|name| name == super::READ_STATE_SIGNAL_EXTENSION)
+                    items
+                        .iter()
+                        .any(|name| name == super::READ_STATE_SIGNAL_EXTENSION)
                 });
                 assert_eq!(has_signal, enabled && known_host && signal);
                 let thread_follow = doc["supported_extensions"].as_array().is_some_and(|items| {
-                    items.iter().any(|name| name == super::THREAD_FOLLOW_EXTENSION)
+                    items
+                        .iter()
+                        .any(|name| name == super::THREAD_FOLLOW_EXTENSION)
                 });
                 assert_eq!(thread_follow, enabled && known_host && write_enabled);
                 if enabled && known_host {

@@ -87,18 +87,16 @@ async fn pending_approval(
     let token = Uuid::new_v4().to_string();
     state
         .db
-        .create_approval(
-            buzz_db::workflow::CreateApprovalParams {
-                community_id: community,
-                token: &token,
-                workflow_id: workflow,
-                run_id: run,
-                step_id: "gate",
-                step_index: 0,
-                approver_spec: "any",
-                expires_at: chrono::Utc::now() + chrono::Duration::hours(1),
-            },
-        )
+        .create_approval(buzz_db::workflow::CreateApprovalParams {
+            community_id: community,
+            token: &token,
+            workflow_id: workflow,
+            run_id: run,
+            step_id: "gate",
+            step_index: 0,
+            approver_spec: "any",
+            expires_at: chrono::Utc::now() + chrono::Duration::hours(1),
+        })
         .await
         .expect("create approval");
     hex::encode(Sha256::digest(token.as_bytes()))
@@ -474,11 +472,7 @@ async fn an_edit_whose_channel_is_missing_is_refused() {
         .expect("sign");
     state
         .db
-        .insert_event(
-            tenant.community(),
-            &target,
-            Some(missing),
-        )
+        .insert_event(tenant.community(), &target, Some(missing))
         .await
         .expect("store the target");
 

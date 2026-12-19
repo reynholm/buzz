@@ -1122,13 +1122,9 @@ async fn activity_a_dm_thread_cannot_be_unfollowed() {
         follow: Follow::Unfollowed,
     };
     let result =
-        f.db.apply_personal_read_intent_tracked(
-            f.community,
-            &outsider.public_key(),
-            &unfollow,
-        )
-        .await
-        .expect("apply intent");
+        f.db.apply_personal_read_intent_tracked(f.community, &outsider.public_key(), &unfollow)
+            .await
+            .expect("apply intent");
     assert_eq!(result.outcome, IntentOutcome::Blocked);
 }
 
@@ -2833,14 +2829,9 @@ async fn activity_writer_retry_keeps_a_rewind_between_attempts() {
     .expect("hold the row");
     let mine = f.event(&f.me, 9, "mine", 30, vec![]);
     let (_, inserted) =
-        f.db.insert_event_with_thread_metadata(
-            f.community,
-            &mine,
-            Some(f.channel),
-            None,
-        )
-        .await
-        .expect("store event");
+        f.db.insert_event_with_thread_metadata(f.community, &mine, Some(f.channel), None)
+            .await
+            .expect("store event");
     assert!(inserted);
     // My post moved my position past the mention, before the shared write
     // failed. Read the row directly: a list read would wait on the held row.

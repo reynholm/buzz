@@ -65,10 +65,7 @@ use index::stable_alias;
 
 use crate::aws_credentials::{default_chain, CachedCredentials};
 use crate::query::{normalized_search_text, page_bounds, PageBounds};
-use crate::{
-    ScoreParts, ScoredHit, ScoredResult, SearchError,
-    SearchQuery, SearchResult,
-};
+use crate::{ScoreParts, ScoredHit, ScoredResult, SearchError, SearchQuery, SearchResult};
 
 /// The newest mapping version, the one new generations are built at. Bump
 /// it, adding the new shape to [`mapping`], whenever the mapping or analysis

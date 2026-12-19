@@ -58,10 +58,12 @@ use buzz_db::search_outbox::SearchDocument;
 use buzz_db::user_deletion::content_batches::ContentBatchOptions;
 use buzz_db::user_deletion::ExecutionMode;
 use buzz_db::{search_outbox, Db, DbConfig, SearchIndexerPool};
-use buzz_search::generations::{self, Retired};
 use buzz_feature_flags::{BooleanFlag, EvaluationContext, FlagEvaluator, IntegerFlag};
+use buzz_search::generations::{self, Retired};
 use buzz_search::indexer::{Indexer, IndexerError, INDEXER_ENABLED_GAUGE, WORKERS_GAUGE};
-use buzz_search::opensearch::{OpenSearchConfig, SearchIndex, MAPPING_VERSION, PRE_GENERATIONS_MAPPING_VERSION};
+use buzz_search::opensearch::{
+    OpenSearchConfig, SearchIndex, MAPPING_VERSION, PRE_GENERATIONS_MAPPING_VERSION,
+};
 use buzz_search::{
     SearchService, BACKFILL_ENABLED_FLAG, INDEXER_ENABLED_FLAG, INDEXER_WORKERS_FLAG,
 };
@@ -141,11 +143,8 @@ async fn admitted_messages_become_searchable() {
     .expect("insert");
     tx.rollback().await.expect("rollback");
 
-    let service = SearchService::with_opensearch(
-        db.pool().clone(),
-        index.clone(),
-    )
-    .with_index_registry(db.search_index_store());
+    let service = SearchService::with_opensearch(db.pool().clone(), index.clone())
+        .with_index_registry(db.search_index_store());
     wait_until_found(&db, &index, &service, community, "syncword", 1).await;
     assert_eq!(
         find(&service, community, "syncword").await,
@@ -434,10 +433,7 @@ async fn a_paused_indexer_keeps_the_lease_and_the_queue() {
     flags.panics.store(false, Ordering::SeqCst);
     flags.indexing.store(true, Ordering::SeqCst);
     wait_until_indexed(&db, &index).await;
-    let service = SearchService::with_opensearch(
-        db.pool().clone(),
-        index.clone(),
-    );
+    let service = SearchService::with_opensearch(db.pool().clone(), index.clone());
     let mut found = find(&service, community, "pauseword").await;
     found.sort_unstable();
     let mut expected: Vec<_> = queued.iter().map(|event| *event.id.as_bytes()).collect();
@@ -469,7 +465,9 @@ async fn a_paused_backfill_still_indexes_new_messages() {
         .await
         .expect("insert");
     }
-    search_outbox::enable(db.pool()).await.expect("enable outbox");
+    search_outbox::enable(db.pool())
+        .await
+        .expect("enable outbox");
     let flags = LiveIndexerFlags::new();
     flags.backfill.store(false, Ordering::SeqCst);
     let indexer = Indexer::new(db.clone(), index.clone())
@@ -486,11 +484,8 @@ async fn a_paused_backfill_still_indexes_new_messages() {
         .await
         .expect("insert");
     wait_until_indexed(&db, &index).await;
-    let service = SearchService::with_opensearch(
-        db.pool().clone(),
-        index.clone(),
-    )
-    .with_index_registry(db.search_index_store());
+    let service = SearchService::with_opensearch(db.pool().clone(), index.clone())
+        .with_index_registry(db.search_index_store());
     assert_eq!(
         find(&service, community, "histword").await,
         vec![*live.id.as_bytes()]
@@ -1148,11 +1143,8 @@ async fn the_indexer_backfills_on_its_own() {
         )
     };
     let mut indexer = start();
-    let service = SearchService::with_opensearch(
-        db.pool().clone(),
-        index.clone(),
-    )
-    .with_index_registry(db.search_index_store());
+    let service = SearchService::with_opensearch(db.pool().clone(), index.clone())
+        .with_index_registry(db.search_index_store());
     wait_until_found(&db, &index, &service, community, "autoword", 5).await;
     let remaining = buzz_db::search_backfill::remaining(db.pool(), active_generation(&db).await)
         .await
@@ -2675,10 +2667,7 @@ async fn a_new_message_counts_as_visible_only_once_a_search_returns_it() {
     stop_refreshing(&index).await;
     let community = search_suite::mk_community(db.pool(), "visible.example").await;
     let keys = Keys::generate();
-    let service = SearchService::with_opensearch(
-        db.pool().clone(),
-        index.clone(),
-    );
+    let service = SearchService::with_opensearch(db.pool().clone(), index.clone());
     let flags = LiveIndexerFlags::new();
     let task = tokio::spawn(
         Indexer::new(db.clone(), index.clone())
@@ -2848,7 +2837,9 @@ async fn only_new_messages_are_sampled_and_a_probe_that_gives_up_still_records()
     db.insert_event(community, &stored, Some(channel))
         .await
         .expect("insert");
-    search_outbox::enable(db.pool()).await.expect("enable outbox");
+    search_outbox::enable(db.pool())
+        .await
+        .expect("enable outbox");
     // Long enough to delete the index while the last probe runs.
     let deadline = Duration::from_secs(3);
     let task = tokio::spawn(

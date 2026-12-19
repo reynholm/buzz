@@ -5012,8 +5012,8 @@ pub async fn persist_dm_message(
         .db
         .begin_event_write_transaction(tenant.community())
         .await?;
-    let hidden =
-        buzz_core::attention::earns_attention(event) && buzz_db::dm::lock_dm_for_unhide(&mut tx, channel_id, &author).await?;
+    let hidden = buzz_core::attention::earns_attention(event)
+        && buzz_db::dm::lock_dm_for_unhide(&mut tx, channel_id, &author).await?;
     #[cfg(test)]
     notice_barrier::reached(channel_id, event.id.as_bytes()).await;
     let (stored, inserted) = buzz_db::event::insert_event_with_thread_metadata_in_transaction(

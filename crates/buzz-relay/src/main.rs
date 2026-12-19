@@ -1309,7 +1309,8 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
             }),
             cancel,
         );
-        runtime_dependencies.spawn_reader(sample_search_outbox(pool.search_outbox_store(), leading));
+        runtime_dependencies
+            .spawn_reader(sample_search_outbox(pool.search_outbox_store(), leading));
         info!("search indexer started");
     }
 

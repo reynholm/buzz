@@ -44,8 +44,14 @@ async fn send(state: &AppState, tenant: &TenantContext, actor: &PublicKey) {
     };
     let community = tenant.community();
     state.mark_local_event(community, &event.id);
-    if let Err(error) = state.pubsub.publish_event(tenant, EventTopic::Global, &event).await {
-        state.local_event_ids.invalidate(&(community, event.id.to_bytes()));
+    if let Err(error) = state
+        .pubsub
+        .publish_event(tenant, EventTopic::Global, &event)
+        .await
+    {
+        state
+            .local_event_ids
+            .invalidate(&(community, event.id.to_bytes()));
         tracing::warn!(%error, "read-state signal publish failed");
     }
     crate::handlers::event::fan_out_event_to_local_subscribers(

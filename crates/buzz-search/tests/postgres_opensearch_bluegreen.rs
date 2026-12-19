@@ -428,10 +428,7 @@ async fn bluegreen_lifecycle(active_version: i32) {
                 assert!(source.get("content").is_none(), "{label}: {source}");
             }
         }
-        let s = SearchService::with_opensearch(
-            db.pool().clone(),
-            idx.clone(),
-        );
+        let s = SearchService::with_opensearch(db.pool().clone(), idx.clone());
         assert_eq!(
             find(&s, community, "bluegreenpreexisting").await.len(),
             2,
@@ -653,10 +650,7 @@ async fn an_unsupported_generation_is_aborted_and_retired_but_never_searched_or_
         record_foreign_generation(&db, &prefix, 2, "building", version, community, &event).await;
     let foreign = base.at(&building);
 
-    let service = SearchService::with_opensearch(
-        db.pool().clone(),
-        foreign.clone(),
-    );
+    let service = SearchService::with_opensearch(db.pool().clone(), foreign.clone());
     let refused = search(&service, community, "unsupportedword")
         .await
         .expect_err("an unsupported index is never searched");
@@ -782,10 +776,7 @@ async fn bluegreen_abort_deletes_building_without_rebackfilling_active() {
     assert_eq!(search_outbox::depth(db.pool()).await.expect("depth"), 0);
 
     // Active gen 1 still serves the original message.
-    let svc = SearchService::with_opensearch(
-        db.pool().clone(),
-        idx1.clone(),
-    );
+    let svc = SearchService::with_opensearch(db.pool().clone(), idx1.clone());
     assert_eq!(
         find(&svc, community, "abortkeepsactiveintact").await,
         vec![*msg.id.as_bytes()]
@@ -808,9 +799,7 @@ async fn bluegreen_promote_guards_and_overrides() {
     let mut events = Vec::new();
     for i in 0..25 {
         let ev = message_at(&keys, &format!("parityguarddoc number{i}"), -(30 + i));
-        db.insert_event(community, &ev, None)
-            .await
-            .expect("insert");
+        db.insert_event(community, &ev, None).await.expect("insert");
         events.push(ev);
     }
 
@@ -1167,10 +1156,7 @@ async fn bluegreen_stalled_build_surfaces_backlog_gauge_and_abort_drains_it() {
 
     // 1. Every live event is searchable in `active`.
     idx1.refresh().await.expect("refresh gen 1");
-    let svc = SearchService::with_opensearch(
-        db.pool().clone(),
-        idx1.clone(),
-    );
+    let svc = SearchService::with_opensearch(db.pool().clone(), idx1.clone());
     let hits = find(&svc, community, "stalledbuildliveevent").await;
     assert_eq!(
         hits.len(),

@@ -1811,10 +1811,17 @@ async fn update_channel_on(
         } else {
             (false, None)
         };
-    let result = q
-        .execute(tx.conn())
-        .await
-        .map_err(|e| name_or_handle_taken(e, updates.name.as_deref().or(current_name.as_deref()).or(Some(&w.name)), updates.handle.as_deref()))?;
+    let result = q.execute(tx.conn()).await.map_err(|e| {
+        name_or_handle_taken(
+            e,
+            updates
+                .name
+                .as_deref()
+                .or(current_name.as_deref())
+                .or(Some(&w.name)),
+            updates.handle.as_deref(),
+        )
+    })?;
     if result.rows_affected() == 0 {
         return Err(DbError::ChannelNotFound(channel_id));
     }
@@ -3815,13 +3822,11 @@ mod postgres_tests {
         )
         .await
         .expect("begin explicit create");
-        assert!(insert_channel_rows(
-            &mut first,
-            Uuid::new_v4(),
-            group("Ops", Some("design")),
-        )
-        .await
-        .expect("explicit create's rows"));
+        assert!(
+            insert_channel_rows(&mut first, Uuid::new_v4(), group("Ops", Some("design")),)
+                .await
+                .expect("explicit create's rows")
+        );
 
         let second_id = Uuid::new_v4();
         let second = tokio::spawn({

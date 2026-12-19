@@ -15,7 +15,6 @@ use std::time::Duration;
 use buzz_db::search_outbox::SearchOutboxStore;
 use buzz_db::DbError;
 
-
 /// Rows counted at most; a deeper queue reports this value.
 pub const DEPTH_COUNT_CAP: i64 = 100_000;
 
