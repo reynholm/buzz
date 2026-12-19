@@ -62,9 +62,9 @@ pub mod datastore_span;
 mod test_support;
 
 pub use runtime::{
-    insert_mentions, migration, replica_fence, AdmittedTx, ColdStartError, ControlPlane, Db,
-    DbConfig, DbConnectionOutcome, DbConnectionStep, DbPoolRole, DbPoolStats, DbReadinessOutcome,
-    ReadSession, Scope, SessionIdentity, WriteScope, HOME_CHANNEL_ID,
+    migration, replica_fence, AdmittedTx, ColdStartError, ControlPlane, Db, DbConfig,
+    DbConnectionOutcome, DbConnectionStep, DbPoolRole, DbPoolStats, DbReadinessOutcome, ReadSession,
+    Scope, SessionIdentity, WriteScope, HOME_CHANNEL_ID,
 };
 
 /// Valid low-cardinality `(pool_role, operation)` pairs for pool-acquisition telemetry.
