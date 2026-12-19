@@ -5385,6 +5385,13 @@ DROP FUNCTION community_write_fence_excluded_table(NAME);
                 .expect("retire only universal fence objects");
     }
 
+    async fn pending_test_tables(db: &Db) -> Vec<&'static str> {
+        let mut conn = db.pool.acquire().await.expect("connect to the fixture database");
+        live_pending_tables_on(&mut conn)
+            .await
+            .expect("read the fixture's pending tables")
+    }
+
     #[tokio::test]
     #[ignore = "requires Postgres"]
     async fn migration_schema_fence_objects_are_optional_for_serving_and_deletion() {
@@ -5406,6 +5413,7 @@ DROP FUNCTION community_write_fence_excluded_table(NAME);
         db.migrate()
             .await
             .expect("migrate current deletion catalog");
+        let pending = pending_test_tables(&db).await;
         let community = db
             .ensure_configured_community("optional-fences.example")
             .await
@@ -5428,7 +5436,10 @@ DROP FUNCTION community_write_fence_excluded_table(NAME);
             .expect("readiness");
             store.validate_catalog().await.expect("deletion catalog");
             let inventory = store.inventory_schema(community).await.expect("inventory");
-            assert_eq!(inventory.scoped_tables.len(), EXPECTED_SCOPED_TABLES.len());
+            assert_eq!(
+                inventory.scoped_tables.len(),
+                EXPECTED_SCOPED_TABLES.len() + pending.len()
+            );
             assert_eq!(
                 inventory.fenced_tables.into_iter().collect::<BTreeSet<_>>(),
                 if objects_present {
@@ -5504,7 +5515,7 @@ DROP FUNCTION community_write_fence_excluded_table(NAME);
         .expect("isolated migration database");
         // Pin the pre-contract schema so this expand regression also covers
         // the old catalog after the contract migration has been added.
-        crate::migration::run_migrations_through(&db.pool, 91)
+        crate::migration::run_migrations_through(&db.pool, 20261219005258)
             .await
             .expect("phase-one schema");
         let community = db
@@ -9609,8 +9620,10 @@ DROP FUNCTION protect_community_deletion_manifest_keys();
         assert_eq!(first["managed_deliveries"], 1);
         assert_eq!(first["media_uploaders"], 1);
         assert_eq!(first["media_publications"], 1);
+        let pending = pending_test_tables(&db).await;
         let expected_tables: BTreeSet<&str> = EXPECTED_SCOPED_TABLES
             .iter()
+            .chain(&pending)
             .chain(RELAY_ADMIN_TABLES.iter().map(|(table, _)| table))
             .copied()
             .collect();

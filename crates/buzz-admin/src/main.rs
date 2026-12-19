@@ -1095,9 +1095,8 @@ mod storage_snapshot_tests {
 mod tests {
     use super::*;
 
-    /// The default subscriber writes the deletion executor's warnings, such
-    /// as a request blocked at claim, as one JSON record with their fields,
-    /// and drops other crates' warnings. RUST_LOG replaces the default.
+    /// The default subscriber captures deletion warnings and batch progress
+    /// as JSON. RUST_LOG replaces the default filter.
     #[test]
     fn log_subscriber_writes_deletion_warnings_as_json() {
         let emit = |rust_log: Option<&str>| -> Vec<serde_json::Value> {
@@ -1109,20 +1108,27 @@ mod tests {
                     blocked_reason = "catalog drift",
                     "community deletion request blocked at claim"
                 );
-                tracing::info!(target: "buzz_db::store::deletion", "below the default level");
+                tracing::info!(
+                    target: "buzz_db::store::deletion",
+                    rows = 7,
+                    "community deletion purge batch committed"
+                );
+                tracing::info!(target: "buzz_db::runtime", "below the default level");
                 tracing::warn!(target: "sqlx::query", "another crate's warning");
             });
             logs.records()
         };
 
         let logged = emit(None);
-        assert_eq!(logged.len(), 1, "{logged:?}");
+        assert_eq!(logged.len(), 2, "{logged:?}");
         assert_eq!(logged[0]["level"], "WARN");
         assert_eq!(logged[0]["target"], "buzz_db::store::deletion");
         assert_eq!(logged[0]["fields"]["request_id"], "request-1");
         assert_eq!(logged[0]["fields"]["blocked_reason"], "catalog drift");
+        assert_eq!(logged[1]["level"], "INFO");
+        assert_eq!(logged[1]["fields"]["rows"], 7);
         assert!(emit(Some("off")).is_empty());
-        assert_eq!(emit(Some("info")).len(), 3);
+        assert_eq!(emit(Some("info")).len(), 4);
     }
 
     /// Log output captured from a test subscriber.
