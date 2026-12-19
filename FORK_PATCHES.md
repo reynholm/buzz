@@ -20369,3 +20369,19 @@ Validate the complete Git ref snapshot before committing the next manifest.
 New module: `false`.
 
 - Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/clippy.toml`
+
+Checks bounded resource usage in production relay code while retaining synchronous test fixtures.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/clippy_ban_witness.rs`
+
+Checks bounded resource usage in production relay code while retaining synchronous test fixtures.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`

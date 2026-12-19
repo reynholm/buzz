@@ -28104,6 +28104,26 @@
       "verification_commands": [
         "cargo test --locked -p buzz-relay"
       ]
+    },
+    {
+      "path": "crates/buzz-relay/clippy.toml",
+      "responsibility": "Checks bounded resource usage in production relay code while retaining synchronous test fixtures.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/clippy_ban_witness.rs",
+      "responsibility": "Checks bounded resource usage in production relay code while retaining synchronous test fixtures.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

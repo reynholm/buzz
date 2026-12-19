@@ -1,3 +1,8 @@
+#![expect(
+    clippy::disallowed_methods,
+    reason = "synchronous child-process fixtures poll bounded deadlines on their own threads"
+)]
+
 use std::{
     collections::BTreeMap,
     io::{Read as _, Write as _},
