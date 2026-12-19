@@ -336,7 +336,9 @@ clear a manual unread, and while one is set, or a "mark unread from here"
 moved it back, it leaves the position alone too; only `mark_through` clears it.
 A retry of only the shared rows does not write it again either.
 
-The response is `{"outcomes":[...],"rows":[...]}`. Each intent commits on its
+When additional activity intents are enabled, the write response includes
+`outcomes`, the existing `channels` summaries and the updated activity
+`rows`. Each intent commits on its
 own and returns `applied`, `blocked` (missing or forbidden, deliberately the
 same) or `invalid`, in request order. An ambiguous timeout or storage failure
 returns `{"status":"unknown","retryable":true}`; retry the same operands, never
@@ -349,9 +351,8 @@ in the list's row shape; a target in a channel you have not joined, or a thread
 the list would not show, has no row.
 Mention rows in a marked scope are not returned: flip them locally or reload
 `GET /buzz/v1/me/mentions`. A `since` read returns no mention rows, only the
-updated `totals`. `rows` is omitted when the rows could not be read after the
-writes committed: the request's deadline passed, or the read or its access
-recheck failed. The outcomes stand either way.
+updated `totals`. `rows` is omitted if the read or its access recheck fails,
+or if the response would exceed the size limit. The outcomes stand either way.
 
 A read position is the relay arrival time of its anchor, never the author's
 time, which the sender chooses. The order is the relay's: send the anchors the

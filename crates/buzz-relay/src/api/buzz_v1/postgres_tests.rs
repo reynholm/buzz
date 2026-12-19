@@ -1224,6 +1224,7 @@ async fn accessory_message_intents_round_trip() {
         .await;
     assert_eq!(result["outcomes"], json!([{"status":"applied"}]));
     assert_eq!(result["rows"][0]["unread"], true, "{result}");
+    assert_eq!(result["channels"][0]["channel_id"], f.channel.to_string());
     assert_eq!(f.unread_mentions().await, [ping.as_str()]);
     // Reading the mention on its own leaves the conversation unread.
     let result = f

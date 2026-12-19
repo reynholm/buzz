@@ -6,8 +6,11 @@ use axum::{
     http::HeaderMap,
     response::Response,
 };
-use buzz_db::personal_read::{
-    ChannelReadSummary, ReadIntent, SidebarPage, MAX_CHANNELS, MAX_INTENTS,
+use buzz_db::{
+    activity::{self, Row, RowKind, Select},
+    personal_read::{
+        parse_event_id, ChannelReadSummary, ReadIntent, SidebarPage, MAX_CHANNELS, MAX_INTENTS,
+    },
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -132,6 +135,37 @@ async fn refreshed(
     Ok(rows)
 }
 
+async fn activity_rows(
+    state: &AppState,
+    headers: &HeaderMap,
+    principal: &auth::Principal,
+    targets: &BTreeSet<(Uuid, Option<[u8; 32]>)>,
+) -> Result<Vec<Row>, Error> {
+    if targets.is_empty() {
+        return Ok(Vec::new());
+    }
+    let query = activity::Query {
+        kinds: RowKind::LIST.to_vec(),
+        select: Select::Ids {
+            channels: targets
+                .iter()
+                .filter(|(_, root)| root.is_none())
+                .map(|(channel, _)| *channel)
+                .collect(),
+            roots: targets.iter().filter_map(|(_, root)| *root).collect(),
+        },
+    };
+    let page = super::activity::read(state, headers, principal, &query).await?;
+    Ok(page
+        .rows
+        .into_iter()
+        .filter(|row| {
+            let root = row.root_id.as_deref().and_then(parse_event_id);
+            targets.contains(&(row.channel_id, root))
+        })
+        .collect())
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Batch {
@@ -156,6 +190,7 @@ pub(super) async fn write(
     let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
     let mut outcomes = Vec::with_capacity(batch.intents.len());
     let mut applied = BTreeSet::new();
+    let mut activity_targets = BTreeSet::new();
     for item in batch.intents {
         let Ok(intent) = serde_json::from_value::<ReadIntent>(item) else {
             outcomes.push(json!({"status":"invalid"}));
@@ -176,7 +211,12 @@ pub(super) async fn write(
         .await
         .unwrap_or_else(|_| json!({"status":"unknown","retryable":true}));
         if outcome["status"] == "applied" {
-            applied.insert(intent.target().channel_id);
+            let target = intent.target();
+            applied.insert(target.channel_id);
+            if state.config.buzz_v1_activity_write_enabled {
+                let root = target.root_id.as_deref().and_then(parse_event_id);
+                activity_targets.insert((target.channel_id, root));
+            }
         }
         outcomes.push(outcome);
     }
@@ -187,6 +227,18 @@ pub(super) async fn write(
         tokio::time::timeout_at(deadline, refreshed(&state, &headers, &principal, &applied)).await
     {
         body["channels"] = json!(channels);
+    }
+    if state.config.buzz_v1_activity_write_enabled {
+        let rows = activity_rows(&state, &headers, &principal, &activity_targets);
+        if let Ok(Ok(rows)) = tokio::time::timeout_at(deadline, rows).await {
+            body["rows"] = json!(rows);
+            if let Ok(response) = auth::response(&body) {
+                return Ok(response);
+            }
+            if let Some(body) = body.as_object_mut() {
+                body.remove("rows");
+            }
+        }
     }
     auth::response(body)
 }

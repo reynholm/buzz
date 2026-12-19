@@ -253,7 +253,7 @@ pub(super) async fn mentions(
 /// Read rows and release them only after admission and the actor's
 /// membership of every row's channel are rechecked outside the read's
 /// snapshot.
-async fn read(
+pub(super) async fn read(
     state: &AppState,
     headers: &HeaderMap,
     principal: &auth::Principal,
