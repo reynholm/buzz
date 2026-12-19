@@ -154,8 +154,11 @@ pub const PENDING_SCOPED_TABLES: &[&str] = &[
     "identity_retirement_actions",
     "identity_retirement_holds",
     "identity_retirement_workflows",
+    "scheduled_sends",
     "search_backfill",
     "search_outbox",
+    "thread_agent_reply_counts",
+    "user_mentions",
 ];
 
 /// Tenant tables an expand migration may add between a deletion's approval
@@ -174,9 +177,12 @@ pub const APPROVAL_FORWARD_TABLES: &[&str] = &[
     "identity_retirement_holds",
     "identity_retirement_workflows",
     "outbox",
+    "scheduled_sends",
     "search_backfill",
     "search_outbox",
+    "thread_agent_reply_counts",
     "thread_heads",
+    "user_mentions",
 ];
 
 /// Control-plane tables with community provenance that the tenant purge does
