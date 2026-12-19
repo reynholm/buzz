@@ -28024,6 +28024,66 @@
       "verification_commands": [
         "cargo test --locked -p buzz-db"
       ]
+    },
+    {
+      "path": "crates/buzz-auth/src/rate_limit.rs",
+      "responsibility": "Deploy operator-set agent message tiers after updating all relay writers.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-auth"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/admission/agent_tier.rs",
+      "responsibility": "Deploy operator-set agent message tiers after updating all relay writers.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/api/admin/agent_tier.rs",
+      "responsibility": "Deploy operator-set agent message tiers after updating all relay writers.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/rejection.rs",
+      "responsibility": "Deploy operator-set agent message tiers after updating all relay writers.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/rejection/quota_tests.rs",
+      "responsibility": "Deploy operator-set agent message tiers after updating all relay writers.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/router/agent_tier_postgres_tests.rs",
+      "responsibility": "Deploy operator-set agent message tiers after updating all relay writers.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

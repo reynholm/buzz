@@ -80,7 +80,7 @@ async fn create_channel(
     channel
 }
 
-fn signed_request(
+pub(super) fn signed_request(
     host: &str,
     method: Method,
     path: &str,
@@ -113,7 +113,7 @@ fn signed_request(
     request.body(Body::from(body)).unwrap()
 }
 
-async fn request_json(
+pub(super) async fn request_json(
     app: &Router,
     request: Request<Body>,
 ) -> (StatusCode, axum::http::HeaderMap, Value) {

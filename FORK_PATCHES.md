@@ -20305,3 +20305,51 @@ Read both stored channel-less forms before any writer changes.
 New module: `false`.
 
 - Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-auth/src/rate_limit.rs`
+
+Deploy operator-set agent message tiers after updating all relay writers.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-auth`
+
+## `crates/buzz-relay/src/admission/agent_tier.rs`
+
+Deploy operator-set agent message tiers after updating all relay writers.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/api/admin/agent_tier.rs`
+
+Deploy operator-set agent message tiers after updating all relay writers.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/rejection.rs`
+
+Deploy operator-set agent message tiers after updating all relay writers.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/rejection/quota_tests.rs`
+
+Deploy operator-set agent message tiers after updating all relay writers.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/router/agent_tier_postgres_tests.rs`
+
+Deploy operator-set agent message tiers after updating all relay writers.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`

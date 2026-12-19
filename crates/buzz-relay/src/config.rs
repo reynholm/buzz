@@ -431,6 +431,8 @@ pub struct Config {
     /// `BUZZ_GROUPS_ENABLED=false` the relay refuses group creates but keeps
     /// enforcing every group rule on groups that already exist.
     pub groups_enabled: bool,
+    /// Operator-set WebSocket message quotas for agents, enabled after updating all relays.
+    pub agent_rate_tiers_enabled: bool,
 
     /// Whether messages may mention groups (NOSTR.md, Mentionable groups).
     /// Defaults to false. While it is off the relay refuses to turn a
@@ -1550,6 +1552,7 @@ impl Config {
         let age_attestation_required = parse_optional_bool("BUZZ_AGE_ATTESTATION_REQUIRED")?;
         let audit_enabled = parse_bool("BUZZ_AUDIT_ENABLED", true)?;
         let groups_enabled = parse_bool("BUZZ_GROUPS_ENABLED", false)?;
+        let agent_rate_tiers_enabled = parse_bool("BUZZ_AGENT_RATE_TIERS_ENABLED", false)?;
         let mentionable_groups = parse_bool("BUZZ_MENTIONABLE_GROUPS", false)?;
         let workflow_agent_mentions = parse_workflow_agent_mentions()?;
         let join_policy = if terms_markdown.is_none()
@@ -1835,6 +1838,7 @@ impl Config {
             media_uploads_per_minute,
             audit_enabled,
             groups_enabled,
+            agent_rate_tiers_enabled,
             mentionable_groups,
             workflow_agent_mentions,
             workflow_allow_http_webhooks: parse_bool("BUZZ_WORKFLOW_ALLOW_HTTP_WEBHOOKS", true)?,
