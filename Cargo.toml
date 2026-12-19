@@ -225,3 +225,11 @@ sqlx-macros-core = { git = "https://github.com/reynholm/sqlx", rev = "b159f0cc47
 sqlx-mysql = { git = "https://github.com/reynholm/sqlx", rev = "b159f0cc4779562bb997379aa60aeed680911840" }
 sqlx-postgres = { git = "https://github.com/reynholm/sqlx", rev = "b159f0cc4779562bb997379aa60aeed680911840" }
 sqlx-sqlite = { git = "https://github.com/reynholm/sqlx", rev = "b159f0cc4779562bb997379aa60aeed680911840" }
+
+# Keep relay binaries on the existing CI profile and compile workspace tests faster.
+[profile.ci-test]
+inherits = "ci"
+opt-level = 0
+
+[profile.ci-test.package."*"]
+opt-level = 3

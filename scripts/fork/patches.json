@@ -27594,6 +27594,26 @@
       "verification_commands": [
         "just ci"
       ]
+    },
+    {
+      "path": "crates/buzz-test-client/tests/e2e_nostr_interop.rs",
+      "responsibility": "Build a shared relay test archive while keeping Desktop artifacts and required checks",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-test-client"
+      ]
+    },
+    {
+      "path": "scripts/test-ci-required-context-isolation.sh",
+      "responsibility": "Build a shared relay test archive while keeping Desktop artifacts and required checks",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

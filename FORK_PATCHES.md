@@ -19961,3 +19961,19 @@ Expose local PostgreSQL and OpenSearch development and test commands
 New module: `false`.
 
 - Verify: `just ci`
+
+## `crates/buzz-test-client/tests/e2e_nostr_interop.rs`
+
+Build a shared relay test archive while keeping Desktop artifacts and required checks
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-test-client`
+
+## `scripts/test-ci-required-context-isolation.sh`
+
+Build a shared relay test archive while keeping Desktop artifacts and required checks
+
+New module: `false`.
+
+- Verify: `just ci`
