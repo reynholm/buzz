@@ -4459,6 +4459,7 @@ pub(super) mod tests {
             ));
             state.nip_fi_deny_map = Some(Arc::clone(&deny_map));
             let state = Arc::new(state);
+            insert_test_community(&state, community).await;
             state.conn_manager.register(
                 conn.conn_id,
                 conn.send_tx.clone(),

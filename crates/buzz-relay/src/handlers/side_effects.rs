@@ -3592,7 +3592,12 @@ pub(crate) async fn persist_workflow_deletion(
         .ok_or_else(|| anyhow::anyhow!("invalid workflow coordinate"))?;
     let (stored, dispatch, channel_id) = state
         .db
-        .insert_workflow_deletion(buzz_db::Scope::Community(tenant.community()), event, &owner, d_tag)
+        .insert_workflow_deletion(
+            buzz_db::Scope::Community(tenant.community()),
+            event,
+            &owner,
+            d_tag,
+        )
         .await
         .map_err(|e| {
             // The write carries the whole event: log only a fixed kind.

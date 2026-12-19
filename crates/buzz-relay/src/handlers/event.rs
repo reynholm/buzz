@@ -2935,6 +2935,34 @@ mod tests {
             origin_fanout.abort();
             receiver_fanout.abort();
         }
+    }
+
+    mod audit_ingest_postgres_tests {
+        use super::*;
+
+        async fn audit_state() -> (
+            Arc<AppState>,
+            crate::state::AuditShutdownHandle,
+            sqlx::PgPool,
+        ) {
+            let mut config = super::fanout_access::test_config();
+            config.database_url = std::env::var("DATABASE_URL").expect("isolated Postgres URL");
+            config.redis_url = std::env::var("BUZZ_TEST_REDIS_URL")
+                .or_else(|_| std::env::var("REDIS_URL"))
+                .expect("test Redis URL");
+            let pool = sqlx::PgPool::connect(&config.database_url)
+                .await
+                .expect("connect to isolated Postgres");
+            let mut redis =
+                buzz_pubsub::redis_connection(&config.redis_url).expect("configure Redis");
+            redis::cmd("PING")
+                .query_async::<String>(&mut redis)
+                .await
+                .expect("connect to test Redis");
+            let (state, audit_shutdown) =
+                crate::state::tests::build_test_state_with_shutdown(config, pool.clone()).await;
+            (state, audit_shutdown, pool)
+        }
 
         /// Regression guard: the `EventCreated` audit entry must record the
         /// caller-resolved *actor*, not the stored event's claimed author. For
@@ -2945,15 +2973,12 @@ mod tests {
         /// passes a *different* actor hex, then asserts `audit_log.actor_pubkey`
         /// is the actor, not the signer.
         #[tokio::test]
+        #[ignore = "requires Postgres and Redis"]
         async fn audit_records_caller_actor_not_relay_signer_for_relay_signed_event() {
             use buzz_core::event::StoredEvent;
             use buzz_core::tenant::{CommunityId, TenantContext};
 
-            let Some((state, audit_shutdown, pool)) = super::fanout_access::audit_state().await
-            else {
-                eprintln!("skipping audit-actor provenance test: Postgres/Redis unavailable");
-                return;
-            };
+            let (state, audit_shutdown, pool) = audit_state().await;
 
             // Seed a community so the audit_log FK is satisfiable.
             let community_uuid = Uuid::new_v4();
@@ -3032,16 +3057,13 @@ mod tests {
         /// blocked on the NIP-42 work: it drives the dispatch fn directly with
         /// two explicit tenants.
         #[tokio::test]
+        #[ignore = "requires Postgres and Redis"]
         async fn audit_chain_is_isolated_per_tenant_through_relay_ingest() {
             use buzz_audit::AuditService;
             use buzz_core::event::StoredEvent;
             use buzz_core::tenant::{CommunityId, TenantContext};
 
-            let Some((state, audit_shutdown, pool)) = super::fanout_access::audit_state().await
-            else {
-                eprintln!("skipping audit isolation test: Postgres/Redis unavailable");
-                return;
-            };
+            let (state, audit_shutdown, pool) = audit_state().await;
 
             // Two communities on the same relay process / same Postgres.
             let mut tenants = Vec::new();
@@ -3231,52 +3253,6 @@ mod tests {
 
         pub(super) async fn test_state() -> Arc<AppState> {
             test_state_with_redis_url("redis://127.0.0.1:1").await
-        }
-
-        /// Real-PG, real-Redis state that hands back the audit shutdown handle so
-        /// a test can drain queued audit entries before asserting on `audit_log`.
-        /// `None` when Postgres or Redis is unavailable (test skips).
-        pub(super) async fn audit_state() -> Option<(
-            Arc<AppState>,
-            crate::state::AuditShutdownHandle,
-            sqlx::PgPool,
-        )> {
-            let mut config = test_config();
-            config.redis_url = "redis://127.0.0.1:6379".to_string();
-            let pool = sqlx::PgPool::connect(&config.database_url).await.ok()?;
-            // Require a real Redis so dispatch's publish_event doesn't error-log.
-            let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).ok()?;
-            redis::cmd("PING")
-                .query_async::<String>(&mut redis_pool.clone())
-                .await
-                .ok()?;
-            let db = buzz_db::Db::from_pool(pool.clone());
-            let pubsub = Arc::new(
-                buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
-                    .await
-                    .ok()?,
-            );
-            let audit = buzz_audit::AuditService::new(pool.clone());
-            let auth = buzz_auth::AuthService::new(config.auth.clone());
-            let search = buzz_search::SearchService::new(pool.clone());
-            let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
-                db.clone(),
-                buzz_workflow::WorkflowConfig::default(),
-            ));
-            let media_storage = buzz_media::MediaStorage::new(&config.media).ok()?;
-            let (state, audit_shutdown) = AppState::new(
-                config,
-                db,
-                redis_pool,
-                audit,
-                pubsub,
-                auth,
-                search,
-                workflow_engine,
-                Keys::generate(),
-                media_storage,
-            );
-            Some((Arc::new(state), audit_shutdown, pool))
         }
 
         fn register_conn(state: &AppState, pubkey: Option<Vec<u8>>) -> Uuid {
