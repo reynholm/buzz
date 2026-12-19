@@ -26224,6 +26224,26 @@
       "verification_commands": [
         "just migration-lint"
       ]
+    },
+    {
+      "path": "crates/buzz-db/src/runtime/tests/auto_join_index_postgres_tests.rs",
+      "responsibility": "Keep default-channel admission fast using the fork channel visibility predicate.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
+    },
+    {
+      "path": "migrations/20261219002136_channels_auto_join_index.sql",
+      "responsibility": "Keep default-channel admission fast using the fork channel visibility predicate.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

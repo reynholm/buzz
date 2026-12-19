@@ -18865,3 +18865,19 @@ Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork wr
 New module: `true`.
 
 - Verify: `just migration-lint`
+
+## `crates/buzz-db/src/runtime/tests/auto_join_index_postgres_tests.rs`
+
+Keep default-channel admission fast using the fork channel visibility predicate.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `migrations/20261219002136_channels_auto_join_index.sql`
+
+Keep default-channel admission fast using the fork channel visibility predicate.
+
+New module: `true`.
+
+- Verify: `just migration-lint`

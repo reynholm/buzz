@@ -3412,7 +3412,7 @@ mod postgres_tests {
             "column parity mismatch for channels: schema.sql desired state has drifted \
              from the migrations; update schema/tables/public/channels.sql to match"
         );
-        // The listed-name index (0084) is compared on its own for that reason.
+        // Compare both partial name and auto-join indexes individually.
         let listed_name = |shapes: Vec<(String, String, String)>| {
             shapes
                 .into_iter()
@@ -3426,6 +3426,22 @@ mod postgres_tests {
             listed_name(index_shapes(&migrated, "channels").await),
             "idx_channels_listed_name parity mismatch: update \
              schema/tables/public/channels.sql to match migration 0084"
+        );
+        let auto_join = |shapes: Vec<(String, String, String)>| {
+            shapes
+                .into_iter()
+                .filter(|(name, _, _)| name == "idx_channels_auto_join")
+                .collect::<Vec<_>>()
+        };
+        let desired_auto_join = auto_join(index_shapes(&desired, "channels").await);
+        assert_eq!(
+            desired_auto_join.len(),
+            1,
+            "desired state has the auto-join index"
+        );
+        assert_eq!(
+            desired_auto_join,
+            auto_join(index_shapes(&migrated, "channels").await)
         );
         assert_eq!(
             events_key_defs(&desired).await,
