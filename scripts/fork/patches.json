@@ -27914,6 +27914,56 @@
       "verification_commands": [
         "cargo test --locked -p buzz-db"
       ]
+    },
+    {
+      "path": "admin-web/package.json",
+      "responsibility": "Keep legacy Desktop and web browser tests on the upstream Playwright release with the fork’s supported Linux runner.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "desktop/package.json",
+      "responsibility": "Keep legacy Desktop and web browser tests on the upstream Playwright release with the fork’s supported Linux runner.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "desktop/tests/e2e/doctor-states.spec.ts",
+      "responsibility": "Keep legacy Desktop and web browser tests on the upstream Playwright release with the fork’s supported Linux runner.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "desktop/tests/e2e/profile.spec.ts",
+      "responsibility": "Keep legacy Desktop and web browser tests on the upstream Playwright release with the fork’s supported Linux runner.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
+    },
+    {
+      "path": "web/package.json",
+      "responsibility": "Keep legacy Desktop and web browser tests on the upstream Playwright release with the fork’s supported Linux runner.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just ci"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

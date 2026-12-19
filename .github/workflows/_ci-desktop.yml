@@ -199,7 +199,7 @@ jobs:
 
   desktop-smoke-e2e:
     name: Desktop Smoke E2E (${{ matrix.shard }})
-    # The pinned Playwright release does not support Ubuntu 26.04.
+    # Match the Linux relay artifacts used by the Desktop journeys.
     runs-on: ubuntu-24.04
     # A smoke shard needs ~12m, and Chromium dependency setup is bounded by
     # ci-apt-retry.sh (~25m worst case). Leave time for the full suite

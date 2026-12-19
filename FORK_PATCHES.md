@@ -20217,3 +20217,43 @@ Record datastore route and typed errors while preserving existing client respons
 New module: `false`.
 
 - Verify: `cargo test --locked -p buzz-db`
+
+## `admin-web/package.json`
+
+Keep legacy Desktop and web browser tests on the upstream Playwright release with the fork’s supported Linux runner.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `desktop/package.json`
+
+Keep legacy Desktop and web browser tests on the upstream Playwright release with the fork’s supported Linux runner.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `desktop/tests/e2e/doctor-states.spec.ts`
+
+Keep legacy Desktop and web browser tests on the upstream Playwright release with the fork’s supported Linux runner.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `desktop/tests/e2e/profile.spec.ts`
+
+Keep legacy Desktop and web browser tests on the upstream Playwright release with the fork’s supported Linux runner.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `web/package.json`
+
+Keep legacy Desktop and web browser tests on the upstream Playwright release with the fork’s supported Linux runner.
+
+New module: `false`.
+
+- Verify: `just ci`
