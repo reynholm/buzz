@@ -19393,3 +19393,11 @@ Adapt independent OpenSearch indexing and runtime controls while preserving Post
 New module: `true`.
 
 - Verify: `cargo test --locked -p buzz-search`
+
+## `crates/buzz-feature-flags/Cargo.toml`
+
+Keep LaunchDarkly test provider selection consistent when compiling relay and feature flags together.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-feature-flags`

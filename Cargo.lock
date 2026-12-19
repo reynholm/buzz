@@ -1729,6 +1729,7 @@ dependencies = [
  "buzz-core",
  "http",
  "launchdarkly-server-sdk",
+ "rustls",
  "serde_json",
  "thiserror 2.0.18",
  "tokio",

@@ -26884,6 +26884,16 @@
       "verification_commands": [
         "cargo test --locked -p buzz-search"
       ]
+    },
+    {
+      "path": "crates/buzz-feature-flags/Cargo.toml",
+      "responsibility": "Keep LaunchDarkly test provider selection consistent when compiling relay and feature flags together.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-feature-flags"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

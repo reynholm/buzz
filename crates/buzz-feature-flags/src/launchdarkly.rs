@@ -305,6 +305,12 @@ mod tests {
         Config, Flag, FlagBuilder, FlagValue, Kind, NullEventProcessorBuilder, TestData,
     };
 
+    fn install_test_tls_provider() {
+        // The application selects this provider before it creates the SDK client.
+        // Tests may share a process with another test that already installed it.
+        let _ = rustls::crypto::ring::default_provider().install_default();
+    }
+
     fn community(id: &str) -> CommunityId {
         CommunityId::from_uuid(id.parse().expect("valid community UUID"))
     }
@@ -380,6 +386,7 @@ mod tests {
 
     #[test]
     fn launchdarkly_test_config_uses_null_event_processor() {
+        install_test_tls_provider();
         let test_data = TestData::new();
         let config = test_config(&test_data);
         let default_config = default_test_config(&test_data);
@@ -510,6 +517,7 @@ mod tests {
 
     #[test]
     fn relay_proxy_endpoint_accepts_absolute_http_and_https_uris() {
+        install_test_tls_provider();
         let valid_cases = [
             "http://relay.internal:8030",
             "https://relay.internal",
