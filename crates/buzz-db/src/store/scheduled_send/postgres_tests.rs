@@ -738,11 +738,7 @@ async fn fenced_community_does_not_starve_statuses_and_retention_keeps_unpublish
     for i in 1..=6u128 {
         seed_cancelled(f.community, i as i64, Uuid::from_u128(i)).await;
     }
-    sqlx::query("UPDATE communities SET deletion_state = 'quiescing' WHERE id = $1")
-        .bind(f.community.as_uuid())
-        .execute(f.db.pool())
-        .await
-        .expect("fence community");
+    crate::test_support::set_deletion_state(f.db.pool(), *f.community.as_uuid(), "quiescing").await;
 
     // Seed one unpublished and one published cancellation in `active` (older than `T`).
     let active_sched = seed_cancelled(active, 10, Uuid::from_u128(8)).await;

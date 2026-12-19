@@ -1235,10 +1235,10 @@ async fn leader_poll_wakes_on_nudge_and_fails_over_to_standby() {
 
     // Trigger graceful shutdown on the active leader: it must exit cleanly and
     // resign the session lock immediately so standby takes over.
-    first_state.begin_shutdown();
+    first_state.scheduled_release_cancel.cancel();
     tokio::time::timeout(Duration::from_secs(2), first)
         .await
-        .expect("leader must resign promptly on begin_shutdown()")
+        .expect("leader must resign promptly on cancellation")
         .expect("leader task must exit cleanly");
 
     let due2 = chrono::Utc::now().timestamp();
@@ -1255,10 +1255,10 @@ async fn leader_poll_wakes_on_nudge_and_fails_over_to_standby() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
 
-    standby_state.begin_shutdown();
+    standby_state.scheduled_release_cancel.cancel();
     tokio::time::timeout(Duration::from_secs(2), standby)
         .await
-        .expect("standby must resign promptly on begin_shutdown()")
+        .expect("standby must resign promptly on cancellation")
         .expect("standby task must exit cleanly");
 }
 
