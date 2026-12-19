@@ -4498,8 +4498,6 @@ mod track_c_tests {
         pool.close().await;
     }
 
-    #[tokio::test]
-    #[ignore = "requires Postgres"]
     async fn governed_push_notice_failure_releases_lease() {
         use crate::api::git::manifest_event::notice_hooks;
         let (state, pool) = finalize_test_state(true).await;
@@ -5332,6 +5330,12 @@ mod track_c_tests {
         #[ignore = "requires Postgres and MinIO"]
         async fn finalize_push_db_failure_after_cas_is_not_success_and_releases_lease() {
             super::finalize_push_db_failure_after_cas_is_not_success_and_releases_lease().await;
+        }
+
+        #[tokio::test]
+        #[ignore = "requires Postgres and MinIO"]
+        async fn governed_push_notice_failure_releases_lease() {
+            super::governed_push_notice_failure_releases_lease().await;
         }
 
         #[tokio::test]
