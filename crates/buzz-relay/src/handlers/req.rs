@@ -1041,6 +1041,7 @@ async fn handle_search_req(
                 mode: buzz_search::SearchMode::FullText,
                 sort: buzz_search::SearchSort::Relevance,
                 from: None,
+                has: Vec::new(),
             };
 
             let search_result = match state.search.search(&search_query).await {

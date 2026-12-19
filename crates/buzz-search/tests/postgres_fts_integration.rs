@@ -113,6 +113,7 @@ async fn search_finds_event_in_same_community() {
     let svc = SearchService::new(pool.clone());
     let result = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c_a,
             q: "wonderland".into(),
             channel_scope: ChannelScope::Any,
@@ -163,6 +164,7 @@ async fn search_does_not_return_other_community_events() {
     let svc = SearchService::new(pool.clone());
     let result_a = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c_a,
             q: "unique-token-xyz".into(),
             channel_scope: ChannelScope::Any,
@@ -182,6 +184,7 @@ async fn search_does_not_return_other_community_events() {
 
     let result_b = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c_b,
             q: "unique-token-xyz".into(),
             channel_scope: ChannelScope::Any,
@@ -228,6 +231,7 @@ async fn kind0_search_by_display_name_works_without_flattening() {
     for q in ["wonderland", "alice", "alice@buzz.app"] {
         let r = svc
             .search(&SearchQuery {
+                has: Vec::new(),
                 community: c,
                 q: q.to_string(),
                 channel_scope: ChannelScope::Any,
@@ -290,6 +294,7 @@ async fn short_kind0_prefix_prioritizes_exact_lexeme_on_a_noisy_page() {
     let svc = SearchService::new(pool.clone());
     let first_page = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c,
             q: "jm".into(),
             channel_scope: ChannelScope::Any,
@@ -396,6 +401,7 @@ async fn prefix_mode_matches_final_token_prefix_without_changing_full_text() {
     let svc = SearchService::new(pool.clone());
     let full_text = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c,
             q: "pro".into(),
             channel_scope: ChannelScope::Any,
@@ -423,6 +429,7 @@ async fn prefix_mode_matches_final_token_prefix_without_changing_full_text() {
 
     let prefix = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c,
             q: "pro".into(),
             channel_scope: ChannelScope::Any,
@@ -554,6 +561,7 @@ async fn prefix_mode_matches_final_token_prefix_without_changing_full_text() {
     ] {
         let result = svc
             .search(&SearchQuery {
+                has: Vec::new(),
                 community: c,
                 q: q.into(),
                 channel_scope: ChannelScope::Any,
@@ -579,6 +587,7 @@ async fn prefix_mode_matches_final_token_prefix_without_changing_full_text() {
     // matches the contraction exactly.
     let full_text_contraction = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c,
             q: "don't".into(),
             channel_scope: ChannelScope::Any,
@@ -605,6 +614,7 @@ async fn prefix_mode_matches_final_token_prefix_without_changing_full_text() {
 
     let multi_token_prefix = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c,
             q: "project pla".into(),
             channel_scope: ChannelScope::Any,
@@ -625,6 +635,7 @@ async fn prefix_mode_matches_final_token_prefix_without_changing_full_text() {
 
     let completed_token_is_exact = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c,
             q: "project plan".into(),
             channel_scope: ChannelScope::Any,
@@ -676,6 +687,7 @@ async fn prefix_mode_handles_tsquery_boundary_punctuation() {
     let svc = SearchService::new(pool.clone());
     let result = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c,
             q: "operators ' : & | ( ) ! alpha bet".into(),
             channel_scope: ChannelScope::Any,
@@ -736,6 +748,7 @@ async fn prefix_mode_preserves_storage_level_privacy_exclusions() {
     let svc = SearchService::new(pool.clone());
     let result = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c,
             q: "prefixpriv".into(),
             channel_scope: ChannelScope::Any,
@@ -797,6 +810,7 @@ async fn prefix_relevance_ranks_only_the_newest_matches() {
 
     let svc = SearchService::new(pool.clone());
     let query = |q: &str, mode, page| SearchQuery {
+        has: Vec::new(),
         community: c,
         q: q.into(),
         channel_scope: ChannelScope::Any,
@@ -914,6 +928,7 @@ async fn channel_scope_restricts_results() {
     // restrict to ch_a, exclude global
     let r = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c,
             q: "shared-token".into(),
             channel_scope: ChannelScope::Channels(vec![ch_a]),
@@ -935,6 +950,7 @@ async fn channel_scope_restricts_results() {
     // restrict to ch_a + include global
     let r = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c,
             q: "shared-token".into(),
             channel_scope: ChannelScope::ChannelsOrChannelLess(vec![ch_a]),
@@ -955,6 +971,7 @@ async fn channel_scope_restricts_results() {
     // no channel constraint
     let r = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c,
             q: "shared-token".into(),
             channel_scope: ChannelScope::Any,
@@ -975,6 +992,7 @@ async fn channel_scope_restricts_results() {
     // empty accessible channels + exclude global = zero
     let r = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c,
             q: "shared-token".into(),
             channel_scope: ChannelScope::Channels(vec![]),
@@ -1016,6 +1034,7 @@ async fn deleted_events_are_excluded() {
     let svc = SearchService::new(pool.clone());
     let r = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c,
             q: "deleted-token-q".into(),
             channel_scope: ChannelScope::Any,
@@ -1049,6 +1068,7 @@ async fn empty_query_returns_empty_result_no_roundtrip() {
     for q in ["", "   "] {
         let r = svc
             .search(&SearchQuery {
+                has: Vec::new(),
                 community: c,
                 q: q.into(),
                 channel_scope: ChannelScope::Any,
@@ -1118,6 +1138,7 @@ async fn since_until_filters() {
 
     let r = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c,
             q: "time-token-zz".into(),
             channel_scope: ChannelScope::Any,
@@ -1164,6 +1185,7 @@ async fn pagination_works() {
 
     let r = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c,
             q: "page-token-qq".into(),
             channel_scope: ChannelScope::Any,
@@ -1183,6 +1205,7 @@ async fn pagination_works() {
 
     let r2 = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c,
             q: "page-token-qq".into(),
             channel_scope: ChannelScope::Any,
@@ -1250,6 +1273,7 @@ async fn newest_sort_pages_by_time_then_id_within_scope() {
         let svc = svc.clone();
         async move {
             svc.search(&SearchQuery {
+                has: Vec::new(),
                 community: c,
                 q: "sortword".into(),
                 channel_scope: ChannelScope::Channels(vec![channel]),
@@ -1357,6 +1381,7 @@ async fn channel_less_only_excludes_per_channel_events() {
 
     let r = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c,
             q: "fence-token".into(),
             channel_scope: ChannelScope::ChannelLessOnly,
@@ -1407,6 +1432,7 @@ async fn nul_bytes_in_query_are_sanitized() {
     let svc = SearchService::new(pool.clone());
     let result = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c,
             q: "foo\0bar".into(),
             channel_scope: ChannelScope::Any,
@@ -1452,6 +1478,7 @@ async fn enormous_page_number_is_clamped() {
     let svc = SearchService::new(pool.clone());
     let result = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c,
             q: "clamp-token".into(),
             channel_scope: ChannelScope::Any,
@@ -1483,6 +1510,7 @@ async fn very_long_query_is_bounded_before_pg_parse() {
     let svc = SearchService::new(pool.clone());
     let result = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c,
             q: "x".repeat(10_000),
             channel_scope: ChannelScope::Any,
@@ -1626,6 +1654,7 @@ async fn excluded_kinds_are_storage_level_unsearchable() {
     let svc = SearchService::new(pool.clone());
     let result = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c,
             q: token.into(),
             channel_scope: ChannelScope::Any,
@@ -1724,6 +1753,7 @@ async fn author_only_kinds_are_storage_level_unsearchable() {
     let svc = SearchService::new(pool.clone());
     let result = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c,
             q: token.into(),
             channel_scope: ChannelScope::Any,
@@ -1833,6 +1863,7 @@ async fn p_gated_persistent_kinds_have_storage_null_tsvector() {
     let svc = SearchService::new(pool.clone());
     let result = svc
         .search(&SearchQuery {
+            has: Vec::new(),
             community: c,
             q: token.into(),
             channel_scope: ChannelScope::Any,
@@ -1910,6 +1941,7 @@ async fn artifact_search_uses_only_live_current_head() {
         .bind(community.as_uuid()).bind(artifact).bind(head.as_slice()).bind(Uuid::new_v4()).execute(&pool).await.unwrap();
     let svc = SearchService::new(pool.clone());
     let query = SearchQuery {
+        has: Vec::new(),
         community,
         q: "artifactneedle".into(),
         channel_scope: ChannelScope::Any,
@@ -2565,6 +2597,7 @@ async fn abandoned_search_cancels_its_statement() {
         mode: buzz_search::SearchMode::Prefix,
         sort: buzz_search::SearchSort::Relevance,
         from: None,
+        has: Vec::new(),
     };
     abandon_under_lock(&pool, "search", || svc.search(&message_query)).await;
     abandon_under_lock(&pool, "search_profile_names", || {

@@ -700,6 +700,10 @@ To move from version N-1 to N:
 in `crates/buzz-search/src/opensearch.rs`. Its comments describe the document
 changes, including when the index began storing full message text. The
 mapping module lists the versions each release can read and write.
+Mapping 6 stores content and attachment facets. Versions 4 and 5 remain
+readable and writable during the upgrade. The relay advertises
+`buzz-search-has` while OpenSearch serves queries from a mapping that
+stores those facets.
 `buzz-admin search-index list` shows each deployed generation's mapping.
 A release upgrade leaves the active generation in service until an operator
 promotes the replacement. Review [Security](#security) before promoting a

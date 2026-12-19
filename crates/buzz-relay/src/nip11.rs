@@ -212,6 +212,10 @@ pub(crate) struct RelayCapabilityFlags {
     pub advertise_nip43: bool,
     /// Whether NIP-FI (federated identity) is advertised.
     pub advertise_fi: bool,
+    /// Whether `buzz-search-has` (`search_has` bridge extension) is advertised.
+    /// True only when OpenSearch is the active serving backend and its active
+    /// generation supports the `has` field (mapping version 6+).
+    pub advertise_search_has: bool,
 }
 
 /// The build's source SHA as NIP-11 advertises it: `None` unless the build
@@ -262,6 +266,7 @@ impl RelayInfo {
         let RelayCapabilityFlags {
             advertise_nip43,
             advertise_fi,
+            advertise_search_has,
         } = flags;
         debug_assert!(
             !advertise_nip43 || relay_self.is_some(),
@@ -297,6 +302,11 @@ impl RelayInfo {
             // kind:9050 edits an existing Solo member's access.
             "buzz-solo-member-role".to_string(),
         ];
+        if advertise_search_has {
+            // Bridge `/query` search accepts `search_has: ["link" | "media" |
+            // "image" | "video" | "file" | "code"]` (OpenSearch only).
+            supported_extensions.push("buzz-search-has".to_string());
+        }
         let gif = gif_provider.map(|provider| {
             supported_extensions.push("buzz-gif".to_string());
             GifDescriptor {
@@ -504,12 +514,14 @@ pub(crate) async fn nip11_document(
     };
     let admin_api = admin_api_advertisement(state.config.admin.as_ref());
     let advertise_fi = state.config.nip_fi.mode.evaluates() || policy.required;
+    let advertise_search_has = state.search.supports_search_has().await;
     let mut info = RelayInfo::build(
         relay_self.as_deref(),
         icon.as_deref(),
         RelayCapabilityFlags {
             advertise_nip43,
             advertise_fi,
+            advertise_search_has,
         },
         state.config.max_frame_bytes,
         state.config.pairing_relay_url.as_deref(),
@@ -973,6 +985,26 @@ mod tests {
         assert!(extensions.contains(&"nip-cl".to_string()));
         assert!(extensions.contains(&"buzz-search-sort".to_string()));
         assert!(extensions.contains(&"buzz-search-from".to_string()));
+        assert!(
+            !extensions.contains(&"buzz-search-has".to_string()),
+            "buzz-search-has must not be advertised by default (Postgres)"
+        );
+        let with_has = RelayInfo::build(
+            None,
+            None,
+            RelayCapabilityFlags {
+                advertise_search_has: true,
+                ..RelayCapabilityFlags::default()
+            },
+            DEFAULT_MAX_FRAME_BYTES,
+            None,
+            None,
+            None,
+        );
+        assert!(with_has
+            .supported_extensions
+            .expect("extensions")
+            .contains(&"buzz-search-has".to_string()));
         assert!(extensions.contains(&"buzz-unlisted-channels".to_string()));
         assert!(extensions.contains(&"buzz-admin-adds".to_string()));
         assert!(extensions.contains(&"buzz-dm-agents".to_string()));
@@ -1114,7 +1146,7 @@ mod tests {
             None,
             RelayCapabilityFlags {
                 advertise_nip43: true,
-                advertise_fi: false,
+                ..RelayCapabilityFlags::default()
             },
             DEFAULT_MAX_FRAME_BYTES,
             None,
@@ -1136,7 +1168,7 @@ mod tests {
             None,
             RelayCapabilityFlags {
                 advertise_nip43: true,
-                advertise_fi: false,
+                ..RelayCapabilityFlags::default()
             },
             DEFAULT_MAX_FRAME_BYTES,
             None,

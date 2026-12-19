@@ -277,6 +277,7 @@ pub async fn search_finds_event_in_same_community(backend: Backend) {
             mode: buzz_search::SearchMode::FullText,
             sort: buzz_search::SearchSort::Relevance,
             from: None,
+            has: Vec::new(),
         })
         .await
         .expect("search ok");
@@ -325,6 +326,7 @@ pub async fn search_does_not_return_other_community_events(backend: Backend) {
             mode: buzz_search::SearchMode::FullText,
             sort: buzz_search::SearchSort::Relevance,
             from: None,
+            has: Vec::new(),
         })
         .await
         .unwrap();
@@ -344,6 +346,7 @@ pub async fn search_does_not_return_other_community_events(backend: Backend) {
             mode: buzz_search::SearchMode::FullText,
             sort: buzz_search::SearchSort::Relevance,
             from: None,
+            has: Vec::new(),
         })
         .await
         .unwrap();
@@ -388,6 +391,7 @@ pub async fn kind0_search_by_display_name_works_without_flattening(backend: Back
                 mode: buzz_search::SearchMode::FullText,
                 sort: buzz_search::SearchSort::Relevance,
                 from: None,
+                has: Vec::new(),
             })
             .await
             .unwrap();
@@ -448,6 +452,7 @@ pub async fn short_kind0_prefix_prioritizes_exact_lexeme_on_a_noisy_page(backend
             mode: buzz_search::SearchMode::Prefix,
             sort: buzz_search::SearchSort::Relevance,
             from: None,
+            has: Vec::new(),
         })
         .await
         .expect("short profile prefix search ok");
@@ -552,6 +557,7 @@ pub async fn prefix_mode_matches_final_token_prefix_without_changing_full_text(b
             mode: buzz_search::SearchMode::FullText,
             sort: buzz_search::SearchSort::Relevance,
             from: None,
+            has: Vec::new(),
         })
         .await
         .expect("full text search ok");
@@ -579,6 +585,7 @@ pub async fn prefix_mode_matches_final_token_prefix_without_changing_full_text(b
             mode: buzz_search::SearchMode::Prefix,
             sort: buzz_search::SearchSort::Relevance,
             from: None,
+            has: Vec::new(),
         })
         .await
         .expect("prefix search ok");
@@ -710,6 +717,7 @@ pub async fn prefix_mode_matches_final_token_prefix_without_changing_full_text(b
                 mode: buzz_search::SearchMode::Prefix,
                 sort,
                 from: None,
+                has: Vec::new(),
             })
             .await
             .expect("prefix search ok");
@@ -735,6 +743,7 @@ pub async fn prefix_mode_matches_final_token_prefix_without_changing_full_text(b
             mode: buzz_search::SearchMode::FullText,
             sort: buzz_search::SearchSort::Relevance,
             from: None,
+            has: Vec::new(),
         })
         .await
         .expect("full text search ok");
@@ -761,6 +770,7 @@ pub async fn prefix_mode_matches_final_token_prefix_without_changing_full_text(b
             mode: buzz_search::SearchMode::Prefix,
             sort: buzz_search::SearchSort::Relevance,
             from: None,
+            has: Vec::new(),
         })
         .await
         .expect("multi-token prefix search ok");
@@ -781,6 +791,7 @@ pub async fn prefix_mode_matches_final_token_prefix_without_changing_full_text(b
             mode: buzz_search::SearchMode::Prefix,
             sort: buzz_search::SearchSort::Relevance,
             from: None,
+            has: Vec::new(),
         })
         .await
         .expect("completed-token exact + trailing-prefix search ok");
@@ -830,6 +841,7 @@ pub async fn prefix_mode_handles_tsquery_boundary_punctuation(backend: Backend) 
             mode: buzz_search::SearchMode::Prefix,
             sort: buzz_search::SearchSort::Relevance,
             from: None,
+            has: Vec::new(),
         })
         .await
         .expect("prefix punctuation search ok");
@@ -893,6 +905,7 @@ pub async fn prefix_mode_preserves_storage_level_privacy_exclusions(backend: Bac
             mode: buzz_search::SearchMode::Prefix,
             sort: buzz_search::SearchSort::Relevance,
             from: None,
+            has: Vec::new(),
         })
         .await
         .expect("prefix privacy search ok");
@@ -952,6 +965,7 @@ pub async fn prefix_relevance_ranks_only_the_newest_matches(backend: Backend) {
         mode,
         sort: buzz_search::SearchSort::Relevance,
         from: None,
+        has: Vec::new(),
     };
     let ids = |r: buzz_search::SearchResult| r.hits.iter().map(|h| h.event_id).collect::<Vec<_>>();
 
@@ -1054,6 +1068,7 @@ pub async fn authors_filter_restricts_results(backend: Backend) {
             mode: buzz_search::SearchMode::FullText,
             sort: buzz_search::SearchSort::Newest,
             from: None,
+            has: Vec::new(),
         };
         async move {
             svc.search(&query)
@@ -1140,6 +1155,7 @@ pub async fn author_kind_filter_keeps_people_or_agents(backend: Backend) {
             mode,
             sort,
             from: kind.map(|kind| AuthorFilter { kind, relay }),
+            has: Vec::new(),
         };
         async move {
             svc.search(&query)
@@ -1260,6 +1276,7 @@ pub async fn channel_scope_restricts_results(backend: Backend) {
             mode: buzz_search::SearchMode::FullText,
             sort: buzz_search::SearchSort::Relevance,
             from: None,
+            has: Vec::new(),
         })
         .await
         .unwrap();
@@ -1281,6 +1298,7 @@ pub async fn channel_scope_restricts_results(backend: Backend) {
             mode: buzz_search::SearchMode::FullText,
             sort: buzz_search::SearchSort::Relevance,
             from: None,
+            has: Vec::new(),
         })
         .await
         .unwrap();
@@ -1301,6 +1319,7 @@ pub async fn channel_scope_restricts_results(backend: Backend) {
             mode: buzz_search::SearchMode::FullText,
             sort: buzz_search::SearchSort::Relevance,
             from: None,
+            has: Vec::new(),
         })
         .await
         .unwrap();
@@ -1321,6 +1340,7 @@ pub async fn channel_scope_restricts_results(backend: Backend) {
             mode: buzz_search::SearchMode::FullText,
             sort: buzz_search::SearchSort::Relevance,
             from: None,
+            has: Vec::new(),
         })
         .await
         .unwrap();
@@ -1360,6 +1380,7 @@ pub async fn deleted_events_are_excluded(backend: Backend) {
             mode: buzz_search::SearchMode::FullText,
             sort: buzz_search::SearchSort::Relevance,
             from: None,
+            has: Vec::new(),
         })
         .await
         .unwrap();
@@ -1391,6 +1412,7 @@ pub async fn empty_query_returns_empty_result_no_roundtrip(backend: Backend) {
                 mode: buzz_search::SearchMode::FullText,
                 sort: buzz_search::SearchSort::Relevance,
                 from: None,
+                has: Vec::new(),
             })
             .await
             .unwrap();
@@ -1458,6 +1480,7 @@ pub async fn since_until_filters(backend: Backend) {
             mode: buzz_search::SearchMode::FullText,
             sort: buzz_search::SearchSort::Relevance,
             from: None,
+            has: Vec::new(),
         })
         .await
         .unwrap();
@@ -1502,6 +1525,7 @@ pub async fn pagination_works(backend: Backend) {
             mode: buzz_search::SearchMode::FullText,
             sort: buzz_search::SearchSort::Relevance,
             from: None,
+            has: Vec::new(),
         })
         .await
         .unwrap();
@@ -1521,6 +1545,7 @@ pub async fn pagination_works(backend: Backend) {
             mode: buzz_search::SearchMode::FullText,
             sort: buzz_search::SearchSort::Relevance,
             from: None,
+            has: Vec::new(),
         })
         .await
         .unwrap();
@@ -1584,6 +1609,7 @@ pub async fn newest_sort_pages_by_time_then_id_within_scope(backend: Backend) {
             mode: buzz_search::SearchMode::FullText,
             sort,
             from: None,
+            has: Vec::new(),
         })
         .await
         .unwrap()
@@ -1657,6 +1683,7 @@ pub async fn channel_scope_of_thousands_of_channels(backend: Backend) {
             mode: buzz_search::SearchMode::FullText,
             sort: buzz_search::SearchSort::Relevance,
             from: None,
+            has: Vec::new(),
         })
         .await
         .expect("search");
@@ -1746,6 +1773,7 @@ pub async fn channel_less_only_excludes_per_channel_events(backend: Backend) {
             mode: buzz_search::SearchMode::FullText,
             sort: buzz_search::SearchSort::Relevance,
             from: None,
+            has: Vec::new(),
         })
         .await
         .unwrap();
@@ -1794,6 +1822,7 @@ pub async fn nul_bytes_in_query_are_sanitized(backend: Backend) {
             mode: buzz_search::SearchMode::FullText,
             sort: buzz_search::SearchSort::Relevance,
             from: None,
+            has: Vec::new(),
         })
         .await
         .expect("NUL-containing search query should not bubble a Postgres error");
@@ -1837,6 +1866,7 @@ pub async fn enormous_page_number_is_clamped(backend: Backend) {
             mode: buzz_search::SearchMode::FullText,
             sort: buzz_search::SearchSort::Relevance,
             from: None,
+            has: Vec::new(),
         })
         .await
         .expect("huge page number should be bounded, not error");
@@ -1880,6 +1910,7 @@ pub async fn very_long_query_is_bounded_before_pg_parse(backend: Backend) {
                     mode,
                     sort: buzz_search::SearchSort::Relevance,
                     from: None,
+                    has: Vec::new(),
                 })
                 .await
                 .expect("a long search query is bounded before the backend parses it");
@@ -2022,6 +2053,7 @@ pub async fn excluded_kinds_are_storage_level_unsearchable(backend: Backend) {
             mode: buzz_search::SearchMode::FullText,
             sort: buzz_search::SearchSort::Relevance,
             from: None,
+            has: Vec::new(),
         })
         .await
         .expect("search ok");
@@ -2118,6 +2150,7 @@ pub async fn author_only_kinds_are_storage_level_unsearchable(backend: Backend) 
             mode: buzz_search::SearchMode::FullText,
             sort: buzz_search::SearchSort::Relevance,
             from: None,
+            has: Vec::new(),
         })
         .await
         .expect("search ok");
@@ -2225,6 +2258,7 @@ pub async fn p_gated_persistent_kinds_have_storage_null_tsvector(backend: Backen
             mode: buzz_search::SearchMode::FullText,
             sort: buzz_search::SearchSort::Relevance,
             from: None,
+            has: Vec::new(),
         })
         .await
         .expect("search ok");
@@ -2300,6 +2334,7 @@ pub async fn artifact_search_uses_only_live_current_head(backend: Backend) {
         mode: buzz_search::SearchMode::FullText,
         sort: buzz_search::SearchSort::Relevance,
         from: None,
+        has: Vec::new(),
     };
     let result = svc.search(&query).await.unwrap();
     assert_eq!(result.hits.len(), 1);

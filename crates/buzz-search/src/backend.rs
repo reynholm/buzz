@@ -217,30 +217,60 @@ impl OpenSearchBackend {
         self.index = IndexTarget::recorded(self.index.base().clone(), store);
     }
 
+    /// Whether the relay's current setting routes message searches to OpenSearch.
+    pub(crate) fn is_opensearch_serving(&self) -> bool {
+        self.selection.setting() == BackendSetting::OpenSearch
+    }
+
+    /// The target index this backend searches.
+    pub(crate) fn target(&self) -> &IndexTarget {
+        &self.index
+    }
+
     /// The index serving `query`, if the setting is OpenSearch and the
-    /// index can serve it.
-    pub(crate) fn serving(&self, query: &SearchQuery) -> Option<&IndexTarget> {
-        (self.selection.setting() == BackendSetting::OpenSearch && postgres_only(query).is_none())
-            .then_some(&self.index)
+    /// index can serve it. Rejects `has:` queries in the same setting read so
+    /// a concurrent switch flip can never route a `has:` query to Postgres.
+    pub(crate) fn serving(&self, query: &SearchQuery) -> Result<Option<&IndexTarget>, SearchError> {
+        let setting = self.selection.setting();
+        if !query.has.is_empty() {
+            if setting != BackendSetting::OpenSearch {
+                return Err(SearchError::Unsupported("search_has requires OpenSearch"));
+            }
+            validate_search_has_filter(query.kinds.as_deref(), &query.q, query.mode)?;
+            return Ok(Some(&self.index));
+        }
+        Ok(
+            (setting == BackendSetting::OpenSearch && postgres_only(query).is_none())
+                .then_some(&self.index),
+        )
     }
 
     /// Decide where `query` runs, starting the shadow search if it gets one.
-    pub(crate) fn route(&self, query: &SearchQuery) -> Route<'_> {
+    /// Reads the backend setting once and rejects `has:` queries before any
+    /// Postgres or shadow fallback.
+    pub(crate) fn route(&self, query: &SearchQuery) -> Result<Route<'_>, SearchError> {
         let setting = self.selection.setting();
+        if !query.has.is_empty() {
+            if setting != BackendSetting::OpenSearch {
+                return Err(SearchError::Unsupported("search_has requires OpenSearch"));
+            }
+            validate_search_has_filter(query.kinds.as_deref(), &query.q, query.mode)?;
+            return Ok(Route::OpenSearch(&self.index));
+        }
         if setting == BackendSetting::Postgres {
-            return Route::Postgres;
+            return Ok(Route::Postgres);
         }
         if let Some(reason) = postgres_only(query) {
             skipped(setting, reason);
-            return Route::Postgres;
+            return Ok(Route::Postgres);
         }
         if setting == BackendSetting::OpenSearch {
-            return Route::OpenSearch(&self.index);
+            return Ok(Route::OpenSearch(&self.index));
         }
         // One comparison per search: later pages of the same query would
         // multiply the shadow's load without saying much more.
         if query.page > 1 {
-            return Route::Postgres;
+            return Ok(Route::Postgres);
         }
         // Sample before taking a slot, so a search sampled out never holds
         // one or counts as `shadow_busy`.
@@ -249,11 +279,11 @@ impl OpenSearchBackend {
             rand::random_range(0..100),
         ) {
             skipped(setting, "shadow_sampled_out");
-            return Route::Postgres;
+            return Ok(Route::Postgres);
         }
         let Ok(permit) = Arc::clone(&self.shadow_slots).try_acquire_owned() else {
             skipped(setting, "shadow_busy");
-            return Route::Postgres;
+            return Ok(Route::Postgres);
         };
         let (postgres_tx, postgres_rx) = oneshot::channel();
         tokio::spawn(shadow(
@@ -263,15 +293,38 @@ impl OpenSearchBackend {
             postgres_rx,
             permit,
         ));
-        Route::Shadow(postgres_tx)
+        Ok(Route::Shadow(postgres_tx))
+    }
+}
+
+/// Validate that a filter with `search_has` does not combine `has:` with
+/// unindexed kinds or Postgres-only search syntax (`"`, `-word`, `OR`).
+pub fn validate_search_has_filter(
+    kinds: Option<&[i32]>,
+    q: &str,
+    mode: SearchMode,
+) -> Result<(), SearchError> {
+    match postgres_only_parts(kinds, q, mode) {
+        Some("unindexed_kinds") => Err(SearchError::Unsupported(
+            "search_has is only supported for searchable message kinds",
+        )),
+        Some("unsupported_syntax") => Err(SearchError::Unsupported(
+            "search_has cannot be combined with phrase, exclusion, or OR syntax",
+        )),
+        Some(_) => Err(SearchError::Unsupported("search_has requires OpenSearch")),
+        None => Ok(()),
     }
 }
 
 /// Why `query` must run on Postgres whatever the setting, if it must.
 fn postgres_only(query: &SearchQuery) -> Option<&'static str> {
-    if !index_holds_kinds(query) {
+    postgres_only_parts(query.kinds.as_deref(), &query.q, query.mode)
+}
+
+fn postgres_only_parts(kinds: Option<&[i32]>, q: &str, mode: SearchMode) -> Option<&'static str> {
+    if !index_holds_kinds_slice(kinds) {
         Some("unindexed_kinds")
-    } else if query.mode == SearchMode::FullText && uses_search_syntax(&query.q) {
+    } else if mode == SearchMode::FullText && uses_search_syntax(q) {
         Some("unsupported_syntax")
     } else {
         None
@@ -292,10 +345,15 @@ fn uses_search_syntax(text: &str) -> bool {
             .any(|word| word.starts_with('-') || word.eq_ignore_ascii_case("or"))
 }
 
-/// Whether the index holds every kind `query` can return: it names kinds,
-/// and all of them are indexed. No kinds means every kind.
+#[cfg(test)]
 fn index_holds_kinds(query: &SearchQuery) -> bool {
-    query.kinds.as_ref().is_some_and(|kinds| {
+    index_holds_kinds_slice(query.kinds.as_deref())
+}
+
+/// Whether the index holds every kind `kinds` can return: it names kinds,
+/// and all of them are indexed. No kinds means every kind.
+fn index_holds_kinds_slice(kinds: Option<&[i32]>) -> bool {
+    kinds.is_some_and(|kinds| {
         !kinds.is_empty() && kinds.iter().all(|kind| SEARCHABLE_KINDS.contains(kind))
     })
 }
@@ -709,6 +767,7 @@ mod tests {
             mode: crate::SearchMode::FullText,
             sort: crate::SearchSort::Relevance,
             from: None,
+            has: Vec::new(),
         };
         for (kinds, indexed) in [
             (Some(vec![9]), true),
@@ -862,6 +921,7 @@ mod tests {
             mode: SearchMode::FullText,
             sort: SearchSort::Relevance,
             from: None,
+            has: Vec::new(),
         };
 
         let route = backend.route(&query);
@@ -925,6 +985,7 @@ mod tests {
             mode: SearchMode::FullText,
             sort: SearchSort::Relevance,
             from: None,
+            has: Vec::new(),
         };
 
         let all_slots = u32::try_from(SHADOW_MAX_IN_FLIGHT).expect("slot count fits u32");
@@ -937,7 +998,7 @@ mod tests {
                 .shadow_slots
                 .try_acquire_many(all_slots)
                 .expect("every slot is free");
-            matches!(backend.route(&query), Route::Postgres)
+            matches!(backend.route(&query), Ok(Route::Postgres))
         };
 
         assert!(route_with_full_slots(0));
@@ -951,5 +1012,76 @@ mod tests {
             (skipped("shadow_sampled_out"), skipped("shadow_busy")),
             (1, 1)
         );
+    }
+
+    #[test]
+    fn has_query_reads_backend_setting_once_and_never_routes_to_postgres() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct FlippingBackend(Arc<AtomicUsize>);
+
+        impl FlagEvaluator for FlippingBackend {
+            fn evaluate_bool(
+                &self,
+                flag: buzz_feature_flags::BooleanFlag,
+                _: &EvaluationContext,
+            ) -> bool {
+                flag.default()
+            }
+
+            fn evaluate_int(&self, flag: IntegerFlag, _: &EvaluationContext) -> i64 {
+                assert_eq!(flag, SEARCH_BACKEND_FLAG);
+                if self.0.fetch_add(1, Ordering::SeqCst) == 0 {
+                    2
+                } else {
+                    0
+                }
+            }
+        }
+
+        let flipping = |reads| Selection::Flag(Arc::new(FlippingBackend(reads)));
+
+        let index = SearchIndex::new(&crate::opensearch::OpenSearchConfig {
+            url: "http://127.0.0.1:9200".into(),
+            basic_auth: None,
+            aws_sigv4: None,
+            index_prefix: "test-".into(),
+            index_settings: Default::default(),
+        })
+        .expect("client");
+
+        let query = SearchQuery {
+            community: buzz_core::CommunityId::from_uuid(uuid::Uuid::nil()),
+            q: "hello".into(),
+            channel_scope: crate::ChannelScope::Any,
+            kinds: Some(vec![9]),
+            authors: None,
+            since: None,
+            until: None,
+            page: 1,
+            per_page: 20,
+            mode: SearchMode::FullText,
+            sort: crate::SearchSort::Relevance,
+            from: None,
+            has: vec![crate::SearchHas::Link],
+        };
+
+        let reads = Arc::new(AtomicUsize::new(0));
+        let backend = OpenSearchBackend::new(index.clone(), flipping(Arc::clone(&reads)));
+        assert!(matches!(backend.route(&query), Ok(Route::OpenSearch(_))));
+        assert_eq!(reads.load(Ordering::SeqCst), 1);
+        assert!(matches!(
+            backend.route(&query),
+            Err(SearchError::Unsupported(_))
+        ));
+
+        let reads_scored = Arc::new(AtomicUsize::new(0));
+        let backend_scored = OpenSearchBackend::new(index, flipping(Arc::clone(&reads_scored)));
+        assert!(matches!(backend_scored.serving(&query), Ok(Some(_))));
+        assert_eq!(reads_scored.load(Ordering::SeqCst), 1);
+        assert!(matches!(
+            backend_scored.serving(&query),
+            Err(SearchError::Unsupported(_))
+        ));
     }
 }
