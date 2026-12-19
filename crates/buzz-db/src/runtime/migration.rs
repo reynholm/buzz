@@ -3458,6 +3458,8 @@ mod postgres_tests {
             "media_backfill_requests",
             "channel_heads",
             "thread_heads",
+            "user_mentions",
+            "user_mentions_activation",
             "workflow_runs",
             "workflow_approvals",
             "scheduled_workflow_fires",

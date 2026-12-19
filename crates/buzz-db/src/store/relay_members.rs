@@ -1452,17 +1452,19 @@ pub(crate) async fn write_nip43_membership_snapshot(
     let d_tag = crate::event::extract_d_tag(&event);
 
     // The relay is authoritative: retire every prior list unconditionally.
-    sqlx::query(
+    let retired = sqlx::query_as(superseded_with_mentions_sql!(
         "UPDATE events SET deleted_at = NOW() \
          WHERE community_id = $1 AND kind = $2 AND pubkey = $3 \
          AND (channel_id IS NULL OR channel_id = '00000000-0000-0000-0000-000000000000'::uuid) \
-         AND deleted_at IS NULL",
-    )
+         AND deleted_at IS NULL"
+    ))
     .bind(community_id.as_uuid())
     .bind(kind_i32)
     .bind(pubkey_bytes.as_slice())
-    .execute(tx.conn())
+    .fetch_all(tx.conn())
     .await?;
+    crate::user_mentions::stage_removed(tx, &crate::user_mentions::removed_from_rows(retired))
+        .await?;
     sqlx::query(
         "INSERT INTO events (community_id, id, pubkey, created_at, kind, tags, content, sig, received_at, channel_id, d_tag) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NULL, $10)",

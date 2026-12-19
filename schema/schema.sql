@@ -90,6 +90,8 @@ CREATE EXTENSION IF NOT EXISTS pgcrypto;
 \i tables/public/event_mentions.sql
 \i tables/public/subscriptions.sql
 \i tables/public/delivery_log.sql
+\i tables/public/user_mentions.sql
+\i tables/public/user_mentions_activation.sql
 \i tables/public/workflows.sql
 \i tables/public/workflow_runs.sql
 \i tables/public/workflow_approvals.sql
@@ -228,6 +230,7 @@ CREATE EXTENSION IF NOT EXISTS pgcrypto;
 \i tables/public/community_auth_upgrades.sql
 \i seeds/community_auth_upgrades.sql
 \i seeds/search_index_generations.sql
+\i seeds/user_mentions_activation.sql
 
 \i tables/public/media_uploaders.sql
 \i tables/public/media_backfill_requests.sql

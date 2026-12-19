@@ -20763,3 +20763,107 @@ New module: `true`.
 - Required symbol: `pub struct PostgresCommandReplayGuard`
 - Required symbol: `pub async fn run_nip_fi_store_pruner`
 - Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-db/src/store/user_deletion/account_batches/mentions.rs`
+
+Stage the per-user mentions index behind durable activation with fork-compatible event history and deletion ownership.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/user_deletion/account_batches/mentions_postgres_tests.rs`
+
+Stage the per-user mentions index behind durable activation with fork-compatible event history and deletion ownership.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/user_mentions_postgres_tests.rs`
+
+Stage the per-user mentions index behind durable activation with fork-compatible event history and deletion ownership.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/user_deletion_fences.rs`
+
+Stage the per-user mentions index behind durable activation with fork-compatible event history and deletion ownership.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/user_mentions.rs`
+
+Stage the per-user mentions index behind durable activation with fork-compatible event history and deletion ownership.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/user_mentions_activation_postgres_tests.rs`
+
+Stage the per-user mentions index behind durable activation with fork-compatible event history and deletion ownership.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/user_mentions_postgres_tests.rs`
+
+Stage the per-user mentions index behind durable activation with fork-compatible event history and deletion ownership.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/tests/user_mentions_source.rs`
+
+Stage the per-user mentions index behind durable activation with fork-compatible event history and deletion ownership.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-relay/src/user_mentions_index.rs`
+
+Stage the per-user mentions index behind durable activation with fork-compatible event history and deletion ownership.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `migrations/20261219074017_user_mentions.sql`
+
+Stage the per-user mentions index behind durable activation with fork-compatible event history and deletion ownership.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `schema/seeds/user_mentions_activation.sql`
+
+Stage the per-user mentions index behind durable activation with fork-compatible event history and deletion ownership.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `schema/tables/public/user_mentions.sql`
+
+Stage the per-user mentions index behind durable activation with fork-compatible event history and deletion ownership.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `schema/tables/public/user_mentions_activation.sql`
+
+Stage the per-user mentions index behind durable activation with fork-compatible event history and deletion ownership.
+
+New module: `true`.
+
+- Verify: `just migration-lint`

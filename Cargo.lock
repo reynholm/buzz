@@ -1658,6 +1658,7 @@ version = "0.1.0"
 dependencies = [
  "buzz-core",
  "buzz-datastore-tracing",
+ "buzz-scope-lint",
  "chrono",
  "futures-util",
  "hex",
@@ -1958,6 +1959,7 @@ dependencies = [
  "buzz-deletion",
  "buzz-feature-flags",
  "buzz-media",
+ "buzz-outbox",
  "buzz-pubsub",
  "buzz-relay-mesh",
  "buzz-sdk",

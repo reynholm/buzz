@@ -528,14 +528,16 @@ pub(crate) async fn replace_addressable_event_under_lock(
         .await?;
 
     // Soft-delete the old event (if any).
-    let mut supersede = sqlx::query(supersede_sql)
+    let mut supersede = sqlx::query_as(supersede_sql)
         .bind(community_id.as_uuid())
         .bind(kind_i32)
         .bind(pubkey_bytes.as_slice());
     if let Some(channel_id) = channel_id {
         supersede = supersede.bind(channel_id);
     }
-    supersede.execute(tx.conn()).await?;
+    let retired = supersede.fetch_all(tx.conn()).await?;
+    crate::user_mentions::stage_removed(tx, &crate::user_mentions::removed_from_rows(retired))
+        .await?;
 
     // Insert the new event inside the same transaction.
     let sig_bytes = event.sig.serialize();

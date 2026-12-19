@@ -100,7 +100,7 @@ impl AdmittedTx {
         Self::admit_scoped(tx, store, community.into()).await
     }
 
-    pub(super) async fn admit_scoped(
+    pub(crate) async fn admit_scoped(
         mut tx: Transaction<'static, Postgres>,
         store: &DeletionStore,
         scope: super::WriteScope,

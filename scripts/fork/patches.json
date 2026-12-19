@@ -28597,6 +28597,136 @@
       "verification_commands": [
         "cargo test --locked -p buzz-relay"
       ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/account_batches/mentions.rs",
+      "responsibility": "Stage the per-user mentions index behind durable activation with fork-compatible event history and deletion ownership.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/account_batches/mentions_postgres_tests.rs",
+      "responsibility": "Stage the per-user mentions index behind durable activation with fork-compatible event history and deletion ownership.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion/content_batches/user_mentions_postgres_tests.rs",
+      "responsibility": "Stage the per-user mentions index behind durable activation with fork-compatible event history and deletion ownership.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_deletion_fences.rs",
+      "responsibility": "Stage the per-user mentions index behind durable activation with fork-compatible event history and deletion ownership.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_mentions.rs",
+      "responsibility": "Stage the per-user mentions index behind durable activation with fork-compatible event history and deletion ownership.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_mentions_activation_postgres_tests.rs",
+      "responsibility": "Stage the per-user mentions index behind durable activation with fork-compatible event history and deletion ownership.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/user_mentions_postgres_tests.rs",
+      "responsibility": "Stage the per-user mentions index behind durable activation with fork-compatible event history and deletion ownership.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/tests/user_mentions_source.rs",
+      "responsibility": "Stage the per-user mentions index behind durable activation with fork-compatible event history and deletion ownership.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/user_mentions_index.rs",
+      "responsibility": "Stage the per-user mentions index behind durable activation with fork-compatible event history and deletion ownership.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay"
+      ]
+    },
+    {
+      "path": "migrations/20261219074017_user_mentions.sql",
+      "responsibility": "Stage the per-user mentions index behind durable activation with fork-compatible event history and deletion ownership.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
+    },
+    {
+      "path": "schema/seeds/user_mentions_activation.sql",
+      "responsibility": "Stage the per-user mentions index behind durable activation with fork-compatible event history and deletion ownership.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
+    },
+    {
+      "path": "schema/tables/public/user_mentions.sql",
+      "responsibility": "Stage the per-user mentions index behind durable activation with fork-compatible event history and deletion ownership.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
+    },
+    {
+      "path": "schema/tables/public/user_mentions_activation.sql",
+      "responsibility": "Stage the per-user mentions index behind durable activation with fork-compatible event history and deletion ownership.",
+      "is_new": true,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "just migration-lint"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"

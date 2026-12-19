@@ -1378,6 +1378,12 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
         Arc::clone(&state),
     ));
 
+    let user_mentions_shutdown = CancellationToken::new();
+    let user_mentions_worker = tokio::spawn(buzz_relay::user_mentions_index::run(
+        Arc::clone(&state),
+        user_mentions_shutdown.clone(),
+    ));
+
     // NIP-AR Sync: a possible loss on the Redis link resyncs every sync.
     runtime_dependencies.spawn_reader(buzz_relay::handlers::artifact_sync::watch_link(Arc::clone(
         &state,
@@ -1703,12 +1709,16 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
     .await?;
     state.push_cancel.cancel();
     state.scheduled_release_cancel.cancel();
+    user_mentions_shutdown.cancel();
     if let Some((matcher, delivery)) = push_workers {
         for result in [matcher.await, delivery.await] {
             if let Err(error) = result {
                 tracing::warn!(%error, "push worker failed during shutdown");
             }
         }
+    }
+    if let Err(error) = user_mentions_worker.await {
+        tracing::warn!(%error, "user mentions index worker failed during shutdown");
     }
     match tokio::time::timeout(
         std::time::Duration::from_secs(10),

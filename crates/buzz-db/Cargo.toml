@@ -31,6 +31,7 @@ metrics     = { workspace = true }
 test-support = []
 
 [dev-dependencies]
+buzz-scope-lint = { path = "../buzz-scope-lint" }
 tracing-subscriber = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 metrics-util = { workspace = true }
