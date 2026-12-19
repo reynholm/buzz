@@ -410,16 +410,7 @@ pub fn save_personas<R: tauri::Runtime>(
     app: &AppHandle<R>,
     records: &[AgentDefinition],
 ) -> Result<(), String> {
-    let mut sorted = records.to_vec();
-    sort_personas(&mut sorted);
-
-    // Post-fold: persona saves write key-less definition records into the
-    // unified agent store (instances preserved by `save_agent_definitions`).
-    let definitions: Vec<_> = sorted
-        .into_iter()
-        .map(|persona| persona.into_agent_record())
-        .collect();
-    crate::managed_agents::storage::save_agent_definitions(app, &definitions)
+    save_personas_with_instances(app, records, &[])
 }
 
 /// [`save_personas`] plus updates to linked instance rows, persisted in a
@@ -432,6 +423,9 @@ pub fn save_personas_with_instances<R: tauri::Runtime>(
 ) -> Result<(), String> {
     let mut sorted = records.to_vec();
     sort_personas(&mut sorted);
+    // Post-fold: persona saves write key-less definition records into the
+    // unified agent store; instance rows are kept and only `instance_updates`
+    // change.
     let definitions: Vec<_> = sorted
         .into_iter()
         .map(|persona| persona.into_agent_record())

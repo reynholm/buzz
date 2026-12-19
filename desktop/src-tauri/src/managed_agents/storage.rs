@@ -380,7 +380,8 @@ pub(crate) fn hydrate_keys_with(store: &impl KeyStore, records: &mut [ManagedAge
 /// share the unified store: callers pass exactly the records they loaded via
 /// [`load_managed_agents`], and this re-reads the definition half from disk
 /// before the wholesale rewrite so a definition is never dropped by an
-/// instance-side save (and vice versa via [`save_agent_definitions`]).
+/// instance-side save (and vice versa via
+/// [`save_definitions_with_instance_updates`]).
 pub fn save_managed_agents<R: tauri::Runtime>(
     app: &AppHandle<R>,
     records: &[ManagedAgentRecord],
@@ -453,7 +454,9 @@ fn apply_restore_updates(
 /// write, so a definition edit and the instance values propagated from it
 /// reach disk together or not at all. Instance rows are updated as in
 /// [`save_restore_records_with`] (no key targets): unmatched rows and inline
-/// secrets are untouched.
+/// secrets are untouched. With no updates it saves the key-less definitions
+/// alone, preserving the keyed instances — the definition-side mirror of
+/// [`save_managed_agents`].
 pub(crate) fn save_definitions_with_instance_updates<R: tauri::Runtime>(
     app: &AppHandle<R>,
     definitions: &[ManagedAgentRecord],
@@ -467,19 +470,6 @@ pub(crate) fn save_definitions_with_instance_updates<R: tauri::Runtime>(
         &std::collections::HashSet::new(),
         |_| {},
     );
-    let mut definitions = definitions.to_vec();
-    definitions.retain(|record| record.pubkey.is_empty());
-    write_agent_store(app, definitions, instances)
-}
-
-/// Save the key-less agent *definitions*, preserving the keyed instances —
-/// the definition-side mirror of [`save_managed_agents`].
-pub(crate) fn save_agent_definitions<R: tauri::Runtime>(
-    app: &AppHandle<R>,
-    definitions: &[ManagedAgentRecord],
-) -> Result<(), String> {
-    let mut instances = load_agent_store(app)?;
-    instances.retain(|record| !record.pubkey.is_empty());
     let mut definitions = definitions.to_vec();
     definitions.retain(|record| record.pubkey.is_empty());
     write_agent_store(app, definitions, instances)

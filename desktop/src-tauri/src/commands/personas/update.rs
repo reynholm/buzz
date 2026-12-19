@@ -614,22 +614,26 @@ fn update_persona_locked_with<R: tauri::Runtime, T>(
             // The runtime moved: save the definition alone, as before.
             None
         } else {
+            use crate::managed_agents::device_authority::{
+                authorize_instance_authority, InstanceAuthorityAction,
+            };
             let authorized: std::collections::HashSet<_> = records
-            .iter()
-            .filter(|record| {
-                record.persona_id.as_deref() == Some(result.id.as_str())
-                    && (result.share_across_devices == Some(true)
-                        || c.as_ref().is_some_and(|context| {
-                            crate::managed_agents::device_authority::authorize_instance_authority(
-                                record,
-                                Some(&result),
-                                context,
-                                crate::managed_agents::device_authority::InstanceAuthorityAction::Update,
-                            ).is_ok()
-                        }))
-            })
-            .map(|record| record.pubkey.clone())
-            .collect();
+                .iter()
+                .filter(|record| {
+                    record.persona_id.as_deref() == Some(result.id.as_str())
+                        && (result.share_across_devices == Some(true)
+                            || c.as_ref().is_some_and(|context| {
+                                authorize_instance_authority(
+                                    record,
+                                    Some(&result),
+                                    context,
+                                    InstanceAuthorityAction::Update,
+                                )
+                                .is_ok()
+                            }))
+                })
+                .map(|record| record.pubkey.clone())
+                .collect();
             records.retain(|r| authorized.contains(&r.pubkey));
             let mut params: ProfileSyncParams = Vec::new();
             let mut agents_modified = false;

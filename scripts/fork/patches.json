@@ -2967,7 +2967,7 @@
         {
           "caller_path": "desktop/src-tauri/src/commands/personas/update.rs",
           "callee_symbol": "authorize_instance_authority",
-          "invocation": "crate::managed_agents::device_authority::authorize_instance_authority(\n                                record,",
+          "invocation": "authorize_instance_authority(\n                                    record,",
           "behavior_test": "remote_definition_rename_does_not_publish_copied_instance",
           "verification_command": "cargo test --manifest-path desktop/src-tauri/Cargo.toml --lib remote_definition_rename_does_not_publish_copied_instance",
           "coverage": "Task7 actual native generic adapter with isolated MockRuntime and injected effects; Wry command wiring compiled and fingerprinted; native app/two-device acceptance remains outstanding"
