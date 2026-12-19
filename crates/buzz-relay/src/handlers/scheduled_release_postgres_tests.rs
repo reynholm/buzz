@@ -1731,8 +1731,8 @@ async fn release_page_cap_cursor_deferrals_and_ttl_lock_order() {
         "healthy standby must deliver before T + RELEASE_WINDOW"
     );
 
-    degraded_state.begin_shutdown();
-    healthy_state.begin_shutdown();
+    degraded_state.scheduled_release_cancel.cancel();
+    healthy_state.scheduled_release_cancel.cancel();
     tokio::time::timeout(Duration::from_secs(2), degraded)
         .await
         .expect("degraded loop exits")

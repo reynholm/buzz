@@ -33,9 +33,9 @@ pub(super) async fn plan(
         NULL::text AS warning FROM push_leases WHERE community_id=$1 AND author=ANY($2::bytea[])",
         targets, &reason, "would_delete").await?;
     // Status mentions go before the status event (`events` deletion rejects
-    // events that still have `event_mentions`), and the status goes before its
-    // schedule: the schedule row is the only pointer to both, so an interrupted
-    // run still finds every mention and status that is left.
+    // events that still have `event_mentions`). Select the instruction and
+    // status before the schedule row so interrupted runs retain the pointers
+    // until both events are gone.
     rows(
         conn,
         output,
@@ -55,14 +55,14 @@ pub(super) async fn plan(
         "events",
         "SELECT jsonb_build_object('id',encode(e.id,'hex'),'created_at',e.created_at) AS row_key,
         NULL::text AS warning FROM scheduled_sends s JOIN events e ON e.community_id=s.community_id
-            AND e.id=s.status_id AND e.created_at=to_timestamp(s.status_created_at)
+            AND ((e.id=s.status_id AND e.created_at=to_timestamp(s.status_created_at))
+              OR (e.id=s.instruction_id AND e.created_at=to_timestamp(s.instruction_created_at)))
         WHERE s.community_id=$1 AND s.author=ANY($2::bytea[])",
         targets,
         &reason,
         "would_delete",
     )
     .await?;
-    // The instructions are events of the author and are selected with them.
     rows(conn, output, "scheduled_sends", "SELECT jsonb_build_object('author',encode(author,'hex'),'schedule_id',schedule_id) AS row_key,
         NULL::text AS warning FROM scheduled_sends WHERE community_id=$1 AND author=ANY($2::bytea[])",
         targets, &reason, "would_delete").await?;

@@ -128,18 +128,25 @@ async fn schedules_of_a_user_and_their_agents_are_removed_with_their_events() {
     assert_eq!(left(&db, c).await, (6, 6, 3, 3));
 
     let mut interrupted = 0;
-    while store
-        .run_message_batches(
-            &opts,
-            ExecutionMode::Delete,
-            None,
-            &mut InterruptAfterCommit(Vec::new()),
-        )
-        .await
-        .is_err()
-    {
-        interrupted += 1;
-        assert!(interrupted <= 12, "a repeated run must finish");
+    loop {
+        match store
+            .run_message_batches(
+                &opts,
+                ExecutionMode::Delete,
+                None,
+                &mut InterruptAfterCommit(Vec::new()),
+            )
+            .await
+        {
+            Ok(_) => break,
+            Err(crate::DbError::DeletionSafety(message))
+                if message == "preview output failed: simulated lost output after commit" =>
+            {
+                interrupted += 1;
+                assert!(interrupted <= 12, "a repeated run must finish");
+            }
+            Err(error) => panic!("unexpected deletion error: {error}"),
+        }
     }
     assert_eq!(interrupted, 12);
     assert_eq!(left(&db, c).await, (2, 2, 1, 1));
