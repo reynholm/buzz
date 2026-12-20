@@ -102,10 +102,8 @@ pub(crate) fn finish(
     pool.task_map_mut()
         .retain(|_, meta| meta.agent_index != index);
     ctx.session_controls.finish_status(&result.job);
+    // A stale dispatch retires only the status output; the session stays.
     if let Some(dispatch) = result.agent.state.control_dispatch.take() {
-        if !dispatch.current() {
-            result.agent.state.invalidate_scope(&result.job.saved.scope);
-        }
         dispatch.finish();
     }
     for channel in removed {
@@ -115,10 +113,6 @@ pub(crate) fn finish(
     if pool.needs_retirement(&result.agent) {
         pool.return_for_retirement(result.agent);
     } else if result.transport_failed {
-        result
-            .agent
-            .state
-            .depart_all(session_store::Departure::WorkerCrash);
         pool.clear_runtime_hold(index);
         spawn_respawn_task(
             result.agent,
@@ -127,6 +121,7 @@ pub(crate) fn finish(
             respawn_tx,
             tasks,
             observer,
+            session_store::Departure::WorkerCrash,
         );
     } else {
         pool.return_agent(result.agent);

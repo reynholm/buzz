@@ -31,9 +31,6 @@ fn owned_worker(index: usize, acp: AcpClient) -> OwnedAgent {
         state: SessionState::default(),
         model_capabilities: None,
         desired_model: None,
-        model_overridden: false,
-        desired_model_request_id: None,
-        desired_model_pending_ack: false,
         startup_effort: None,
         agent_name: "background-test".into(),
         goose_system_prompt_supported: None,
@@ -340,7 +337,7 @@ async fn background_completion_uses_dispatch_queue_and_original_session_before_r
         .unwrap()
         .state
         .background_rotation_pending
-        .contains(&scope));
+        .contains_key(&scope));
     assert_eq!(
         pool.agents[0].as_ref().unwrap().state.sessions[&scope],
         "original-session"
@@ -436,7 +433,10 @@ async fn background_completion_uses_dispatch_queue_and_original_session_before_r
 #[tokio::test]
 async fn explicit_background_rotation_keeps_live_child_but_never_resumes_stale_session() {
     let (mut pool, mut queue, scope, dir, _) = started_background_turn(0).await;
-    assert_eq!(pool.invalidate_scope_session(&scope), 1);
+    assert_eq!(
+        pool.invalidate_scope_session(&scope, DiscardCause::UserRestart),
+        1
+    );
     assert!(
         pool.has_runtime_hold(),
         "rotation must not kill existing work"
@@ -1179,5 +1179,178 @@ async fn background_observer_cancel_after_ordinary_control_never_resumes_collect
     }
 }
 
+#[tokio::test]
+async fn explicit_stop_revokes_checked_out_collection_but_keeps_the_session() {
+    let scope = scope();
+    let mut pool = AgentPool::from_slots(vec![Some(worker(0).await)]);
+    bind(&mut pool, &scope, 0);
+    let agent = pool.agents[0].as_mut().unwrap();
+    let session = agent.state.sessions[&scope].clone();
+    agent.remember_background_context(&PromptSource::Channel(scope.clone()), None, &session);
+    let mut hold = agent.background_context.take().unwrap();
+    hold.blocking_pids.insert(u32::MAX);
+    pool.set_runtime_hold(0, hold);
+    // The owner is busy on an ordinary turn whose one-shot control was
+    // already consumed, so only the pool can revoke its collection.
+    let mut agent = pool.try_claim(Some(&scope)).unwrap();
+    assert!(agent.has_background_collection());
+    let mut queue = EventQueue::new(DedupMode::Queue);
+    assert!(crate::cancel_background_collection_for_scope(
+        &mut pool, &mut queue, &scope
+    ));
+    agent.acp.return_children = Some(Some(HashSet::from([u32::MAX])));
+    pool.return_agent(agent);
+
+    assert_eq!(
+        pool.agents[0].as_ref().unwrap().state.sessions.get(&scope),
+        Some(&session),
+        "Stop keeps the owner's session"
+    );
+    assert!(pool.has_session_for(&scope));
+    assert!(
+        pool.runtime_holds[&0].continuation.is_none(),
+        "a revoked collection must not come back with its worker"
+    );
+    assert!(!pool.has_background_collection_for_scope(&scope));
+}
+
 #[path = "background_uncertainty_tests.rs"]
 mod uncertainty_tests;
+
+/// End one turn on `scope` the way Steer, Cancel and errors do: collection is
+/// finished, the session is optionally invalidated and the return-time process
+/// snapshot is unknown. Returns the worker index that ran the turn.
+fn uncertain_return(pool: &mut AgentPool, scope: &SessionScope, keep_session: bool) -> usize {
+    let mut agent = pool
+        .try_claim(Some(scope))
+        .expect("an idle worker must be claimable for the scope");
+    let index = agent.index;
+    let generation = pool.record_scope_owner(scope.clone(), index);
+    agent
+        .state
+        .sessions
+        .insert(scope.clone(), format!("session-{index}"));
+    agent
+        .state
+        .set_scope_owner_generation(scope.clone(), generation);
+    let source = PromptSource::Channel(scope.clone());
+    let session = agent.state.sessions[scope].clone();
+    agent.remember_background_context(&source, None, &session);
+    if !keep_session {
+        agent.state.invalidate(&source, DiscardCause::UserRestart);
+    }
+    agent.finish_background_collection();
+    agent.acp.background_child_snapshots.push_back(None);
+    agent.prepare_background_return();
+    pool.return_agent(agent);
+    index
+}
+
+#[tokio::test]
+async fn uncertain_return_without_scope_ownership_installs_no_hold() {
+    let original = scope();
+    let mut pool = AgentPool::from_slots(vec![Some(worker(0).await)]);
+    uncertain_return(&mut pool, &original, false);
+    assert!(
+        !pool.has_runtime_hold(),
+        "a reasonless hold on a scope the worker no longer owns blocks that scope"
+    );
+    assert!(pool.try_claim(Some(&original)).is_some());
+}
+
+#[tokio::test]
+async fn uncertain_return_with_scope_ownership_keeps_hold() {
+    let original = scope();
+    let mut pool = AgentPool::from_slots(vec![Some(worker(0).await)]);
+    uncertain_return(&mut pool, &original, true);
+    assert!(
+        pool.has_runtime_hold(),
+        "unknown process state of an owned session must still protect it"
+    );
+    assert!(pool.try_claim(Some(&scope())).is_none());
+    assert!(pool.try_claim(Some(&original)).is_some());
+}
+
+#[tokio::test]
+async fn repeated_uncertain_returns_on_one_scope_do_not_take_every_worker() {
+    let original = scope();
+    let mut pool = AgentPool::from_slots(vec![
+        Some(worker(0).await),
+        Some(worker(1).await),
+        Some(worker(2).await),
+    ]);
+    for _ in 0..6 {
+        uncertain_return(&mut pool, &original, false);
+    }
+    assert!(!pool.has_runtime_hold());
+    assert!(pool.any_idle());
+}
+
+#[tokio::test(start_paused = true)]
+async fn stale_reasonless_hold_is_released_and_worker_claimable_again() {
+    let original = scope();
+    let mut pool = AgentPool::from_slots(vec![Some(worker(0).await)]);
+    uncertain_return(&mut pool, &original, true);
+    tokio::time::advance(background_work::HOLD_STALE_AFTER - Duration::from_secs(1)).await;
+    pool.reap_stale_holds(tokio::time::Instant::now());
+    assert!(pool.has_runtime_hold(), "a young uncertainty hold stays");
+    assert!(pool.try_claim(Some(&scope())).is_none());
+
+    tokio::time::advance(Duration::from_secs(2)).await;
+    pool.reap_stale_holds(tokio::time::Instant::now());
+    assert!(!pool.has_runtime_hold());
+    assert!(pool.try_claim(Some(&scope())).is_some());
+}
+
+#[tokio::test(start_paused = true)]
+async fn reaper_keeps_holds_with_live_processes_collection_or_continuation() {
+    let original = scope();
+    let mut pool = AgentPool::from_slots(vec![
+        Some(worker(0).await),
+        Some(worker(1).await),
+        Some(worker(2).await),
+    ]);
+    pool.set_runtime_hold(
+        0,
+        RuntimeHold {
+            scope: original.clone(),
+            blocking_pids: HashSet::from([42]),
+            continuation: None,
+            collection_pending: false,
+        },
+    );
+    pool.set_runtime_hold(
+        1,
+        RuntimeHold {
+            scope: original.clone(),
+            blocking_pids: HashSet::new(),
+            continuation: None,
+            collection_pending: true,
+        },
+    );
+    bind(&mut pool, &original, 2);
+    let agent = pool.agents[2].as_mut().unwrap();
+    let session = agent.state.sessions[&original].clone();
+    agent.remember_background_context(&PromptSource::Channel(original.clone()), None, &session);
+    let continuation = agent.background_context.take().unwrap();
+    assert!(continuation.continuation.is_some());
+    pool.set_runtime_hold(2, continuation);
+
+    tokio::time::advance(Duration::from_secs(600)).await;
+    pool.reap_stale_holds(tokio::time::Instant::now());
+    assert_eq!(pool.runtime_holds.len(), 3);
+}
+
+#[tokio::test(start_paused = true)]
+async fn reaper_leaves_checked_out_worker_hold_to_its_return() {
+    let original = scope();
+    let mut pool = AgentPool::from_slots(vec![Some(worker(0).await)]);
+    uncertain_return(&mut pool, &original, true);
+    let running = pool.try_claim(Some(&original)).unwrap();
+    tokio::time::advance(Duration::from_secs(600)).await;
+    pool.reap_stale_holds(tokio::time::Instant::now());
+    assert!(
+        pool.runtime_holds.contains_key(&running.index),
+        "the return of a running turn decides its hold"
+    );
+}

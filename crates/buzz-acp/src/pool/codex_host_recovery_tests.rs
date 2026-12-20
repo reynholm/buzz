@@ -124,9 +124,6 @@ fn worker(acp: AcpClient, protocol_version: u32, agent_name: String) -> OwnedAge
         state: SessionState::default(),
         model_capabilities: None,
         desired_model: None,
-        model_overridden: false,
-        desired_model_request_id: None,
-        desired_model_pending_ack: false,
         startup_effort: None,
         agent_name,
         goose_system_prompt_supported: None,
@@ -531,8 +528,9 @@ async fn codex_host_warning_during_interrupt_preserves_earlier_collection() {
         ));
         let result = fixture.result().await;
         assert_eq!(
-            result.agent.state.sessions.get(&fixture.scope) == Some(&session),
-            preserve
+            result.agent.state.sessions.get(&fixture.scope),
+            Some(&session),
+            "neither interrupt nor stop ends the provider session"
         );
         fixture.apply(result);
         assert!(

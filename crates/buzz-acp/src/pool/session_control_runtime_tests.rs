@@ -1229,7 +1229,7 @@ async fn retired_worker_health_is_preserved(mode: &str) {
     assert!(ctx.session_controls.restart(job).unwrap());
     crate::pool::session_visibility::retire_scope(Some(&status), &scope);
     let intent = ctx.session_controls.restart_intent(&scope).unwrap();
-    pool.invalidate_scope_session(&scope);
+    pool.invalidate_scope_session(&scope, DiscardCause::UserRestart);
     if mode == "cancel_drain" {
         assert!(crate::signal_in_flight_task_for_scope(
             &mut pool,

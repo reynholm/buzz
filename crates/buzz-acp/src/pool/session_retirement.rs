@@ -82,7 +82,7 @@ impl AgentPool {
     /// Forget only the retired process's ownership; durable provider state stays.
     pub(crate) fn finish_worker_retirement(&mut self, index: usize) {
         self.retire_on_return.remove(&index);
-        self.runtime_holds.remove(&index);
+        self.clear_runtime_hold(index);
         self.session_owners
             .retain(|_, owner| owner.agent_index != index);
         self.scope_workers.retain(|_, workers| {
@@ -93,19 +93,63 @@ impl AgentPool {
 }
 
 impl OwnedAgent {
+    /// Mark every session this worker still owns departed, including scopes
+    /// whose memory was already released. Call only once its adapter process
+    /// has stopped: a departed record may be resumed by any worker.
+    pub(crate) fn depart_after_stop(&mut self, departure: crate::session_store::Departure) {
+        if !self.state.leases.is_empty() {
+            tracing::warn!(
+                target: "pool::session",
+                agent = self.index,
+                sessions = self.state.leases.len(),
+                ?departure,
+                "worker process stopped; marking its sessions departed"
+            );
+        }
+        self.state.depart_durable_all(departure);
+    }
+
+    /// Stop the process of a worker that is being replaced, then mark its
+    /// sessions departed once the process was confirmed reaped.
+    ///
+    /// Returns the worker when its process could not be confirmed reaped: it
+    /// may still hold its provider sessions, so they stay live and leased,
+    /// and the caller must keep the worker and its slot retained instead of
+    /// starting a replacement process there.
+    #[must_use = "an unconfirmed worker must stay retained"]
+    pub(crate) async fn shut_down_and_depart(
+        mut self,
+        departure: crate::session_store::Departure,
+    ) -> Option<Self> {
+        if !self.acp.shutdown().await {
+            tracing::error!(
+                target: "pool::session",
+                agent = self.index,
+                sessions = self.state.leases.len(),
+                "worker process stop unconfirmed; its sessions stay pinned to its slot"
+            );
+            return Some(self);
+        }
+        self.depart_after_stop(departure);
+        None
+    }
+
     /// Publish neighbor departure only after the old process was verified stopped.
+    /// Scopes released from memory still have their lease and depart too.
     /// A newer owner is deliberately left untouched by the lease CAS.
     pub(crate) fn prepare_retired_neighbors(
         &mut self,
         scopes: &HashSet<SessionScope>,
         controls: &crate::session_controls::SessionControlRuntime,
     ) -> Result<(), crate::session_store::StoreError> {
-        for scope in self
+        let neighbors: HashSet<&SessionScope> = self
             .state
             .sessions
             .keys()
+            .chain(self.state.leases.keys())
             .filter(|scope| !scopes.contains(*scope))
-        {
+            .collect();
+        for scope in neighbors {
             if let Some(store) = &self.state.store {
                 if let Some(lease) = self.state.leases.get(scope) {
                     match store.mark_departed(

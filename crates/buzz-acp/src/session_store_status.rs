@@ -171,7 +171,7 @@ impl SessionStore {
         {
             return Err(StoreError::Conflict);
         }
-        self.update_with_quarantine(
+        self.update_with_failure(
             &self.record_path(&expected.scope),
             |current| {
                 let mut record = current.cloned().ok_or(StoreError::Conflict)?;
@@ -189,7 +189,7 @@ impl SessionStore {
                 }
                 Ok(record)
             },
-            false,
+            WriteFailure::KeepPrevious,
         )
     }
 }

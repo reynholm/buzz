@@ -149,6 +149,55 @@ async fn compact_waits_for_exact_busy_owner_without_cancel_or_fork() {
 }
 
 #[tokio::test]
+async fn stale_compaction_result_keeps_the_provider_session() {
+    let (fixture, ctx, mut pool, human, server) = setup().await;
+    enqueue(&ctx, &pool, &human, &scope()).await;
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    crate::control_tasks::dispatch(&mut pool, &ctx, &tx);
+    let result = tokio::time::timeout(Duration::from_secs(5), rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(result.agent.state.sessions[&scope()], "old-1");
+    ctx.session_controls.fence_dispatches(&scope());
+    assert!(!result.job.dispatch.current());
+    let config = crate::error_outcome_emission_tests::test_config();
+    let (respawn_tx, _respawn_rx) = tokio::sync::mpsc::channel(8);
+    let mut tasks = tokio::task::JoinSet::new();
+    let mut circuits = vec![crate::SlotCircuit {
+        crash_times: vec![],
+        open_until: None,
+        respawn_in_flight: false,
+    }];
+    crate::control_tasks::finish(
+        &mut pool,
+        &ctx,
+        result,
+        &Default::default(),
+        &config,
+        &mut circuits,
+        &respawn_tx,
+        &mut tasks,
+        None,
+        &mut tokio::time::Instant::now(),
+    );
+    let live = fixture
+        .record(&scope())
+        .live
+        .expect("a stale control result must not tombstone");
+    assert_eq!(live.session_id, "old-1");
+    assert!(
+        pool.has_session_for(&scope()),
+        "the owner keeps its session after a stale control result"
+    );
+    let mut returned = pool.try_claim(Some(&scope())).unwrap();
+    assert_eq!(returned.state.sessions[&scope()], "old-1");
+    returned.acp.shutdown().await;
+    pool.join_set.shutdown().await;
+    server.abort();
+}
+
+#[tokio::test]
 async fn compact_valid_admission_crosses_wire_expiry_while_waiting_for_owner() {
     let (fixture, ctx, mut pool, human, server) = setup().await;
     let owner = pool.try_claim(Some(&scope())).unwrap();
@@ -876,3 +925,81 @@ async fn compact_cached_worker_replaces_previous_observer_scope() {
 
 #[path = "compaction_resume_policy_tests.rs"]
 mod resume_policy_tests;
+
+#[tokio::test]
+async fn disk_compaction_admits_a_recorded_pick_and_applies_it_before_the_next_prompt() {
+    let fixture = Fixture::new();
+    let human = Keys::generate();
+    let (mut ctx, server) = relay_context(scope().channel_id(), vec![]).await;
+    ctx.session_policy = crate::scope::SessionPolicy::Thread;
+    ctx.context_message_limit = 0;
+    ctx.session_controls =
+        crate::session_controls::SessionControlRuntime::new(Some(fixture.store.clone()));
+    // Another worker left the scope with a live pick of `model-b`.
+    let mut live = live_session(&fixture.store, &ctx, "old-1");
+    live.model = Some("model-b".into());
+    live.model_overridden = true;
+    live.departed = Some(Departure::IdleSleep);
+    fixture
+        .store
+        .claim(&scope(), &Expect::Missing, live)
+        .unwrap();
+    let log = fixture.dir.path().join("switches.ndjson");
+    let mut agent = fixture
+        .agent(&[
+            ("RESUME_CAP", "1"),
+            ("COMPACT_STATUS", "completed"),
+            ("MODELS", "config"),
+            ("RESUME_MODELS", "1"),
+            ("SWITCHES", log.to_str().unwrap()),
+        ])
+        .await;
+    agent.desired_model = Some("model-a".into());
+    let mut pool = crate::pool::AgentPool::from_slots(vec![Some(agent)]);
+    let ctx = Arc::new(ctx);
+    enqueue(&ctx, &pool, &human, &scope()).await;
+    let job = ctx.session_controls.pending_compactions().pop().unwrap();
+    let mut agent = pool.claim_compaction(&job).unwrap().unwrap();
+    assert!(ctx.session_controls.start_compaction(&job, agent.index));
+    agent.state.control_dispatch = Some(job.dispatch.clone());
+    let (_control_tx, control_rx) = tokio::sync::oneshot::channel();
+    let result =
+        crate::pool::compaction::run_compaction_task(agent, job, ctx.clone(), control_rx).await;
+    assert!(result.outcome.is_ok(), "{:?}", result.outcome);
+    assert!(
+        switches(&log).is_empty(),
+        "compaction itself applies no model"
+    );
+
+    let mut agent = result.agent;
+    agent.state.control_dispatch = None;
+    let root = scope().root_event_id().unwrap().to_owned();
+    let trigger = mention(
+        &human,
+        scope().channel_id(),
+        Some(&root),
+        "after compaction",
+    );
+    let mut agent = run_turn(agent, &ctx, batch(&scope(), trigger)).await;
+    assert_eq!(agent.state.sessions[&scope()], "old-1");
+    let applied = switches(&log);
+    assert_eq!(applied.len(), 1, "{applied:?}");
+    assert_eq!(applied[0]["sessionId"], "old-1");
+    assert_eq!(
+        applied[0]["value"], "model-b",
+        "the recorded pick, not model-a"
+    );
+    let methods = fixture.methods();
+    let switch_at = methods
+        .iter()
+        .position(|m| m == "session/set_config_option")
+        .unwrap();
+    let last_prompt = methods.iter().rposition(|m| m == "session/prompt").unwrap();
+    assert!(switch_at < last_prompt, "{methods:?}");
+    let live = fixture.record(&scope()).live.unwrap();
+    assert_eq!(live.model.as_deref(), Some("model-b"));
+    assert!(live.model_overridden);
+    agent.acp.shutdown().await;
+    pool.join_set.shutdown().await;
+    server.abort();
+}

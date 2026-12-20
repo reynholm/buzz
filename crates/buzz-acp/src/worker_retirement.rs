@@ -6,6 +6,9 @@ pub(crate) struct RetirementReturn {
     pub report: TerminationReport,
     pub retained: Option<OwnedAgent>,
     pub crash_recovery: bool,
+    /// Set for a crashed worker kept only because its process could not be
+    /// confirmed reaped: the departure its sessions get once it is.
+    pub reap_departure: Option<crate::session_store::Departure>,
 }
 
 struct RetirementGuard {
@@ -34,6 +37,7 @@ impl RetirementGuard {
                 report,
                 retained: self.agent.take(),
                 crash_recovery: self.crash_recovery,
+                reap_departure: None,
             }),
         };
         match self.tx.try_send(message) {
@@ -58,6 +62,10 @@ impl Drop for RetirementGuard {
 
 /// Crash recovery owns the original until checked termination. A circuit-open
 /// slot still retires its old worker; it never silently drops that obligation.
+///
+/// The worker's sessions are marked `departure` only on a clean termination.
+/// An unverified one keeps them live and pinned to this slot, which is not
+/// refilled while the original stays retained.
 pub(crate) fn recover_checked(
     agent: OwnedAgent,
     config: &Config,
@@ -65,6 +73,7 @@ pub(crate) fn recover_checked(
     tx: &mpsc::Sender<RespawnResult>,
     tasks: &mut tokio::task::JoinSet<()>,
     observer: Option<observer::ObserverHandle>,
+    departure: crate::session_store::Departure,
 ) {
     let work = agent.acp.logical_work().cloned();
     if let Some(work) = &work {
@@ -97,6 +106,9 @@ pub(crate) fn recover_checked(
             );
             return;
         }
+        if let Some(agent) = guard.agent.as_mut() {
+            agent.depart_after_stop(departure);
+        }
         guard.agent.take();
         let Some(delay) = delay else {
             guard.send(Err(anyhow::anyhow!("worker crash circuit is open")), report);
@@ -122,14 +134,19 @@ pub(crate) fn replace_failed_codex_workers(
         if circuit.respawn_in_flight {
             continue;
         }
-        let Some(mut agent) = pool.take_failed_codex_worker(index) else {
+        let Some(agent) = pool.take_failed_codex_worker(index) else {
             continue;
         };
-        agent
-            .state
-            .depart_all(crate::session_store::Departure::WorkerRecycled);
         pool.finish_worker_retirement(index);
-        spawn_respawn_task(agent, config, circuit, tx, tasks, observer.clone());
+        spawn_respawn_task(
+            agent,
+            config,
+            circuit,
+            tx,
+            tasks,
+            observer.clone(),
+            crate::session_store::Departure::WorkerRecycled,
+        );
     }
 }
 
@@ -157,7 +174,7 @@ pub(crate) fn retire_finished_kimi_background(
                 work.human_required("external_effect_uncertain");
             }
         }
-        agent.state.invalidate_all();
+        agent.state.release_all();
         pool.mark_retire_on_return(index);
         circuits[index].respawn_in_flight = true;
         recover_checked(
@@ -167,6 +184,7 @@ pub(crate) fn retire_finished_kimi_background(
             tx,
             tasks,
             observer.clone(),
+            crate::session_store::Departure::WorkerCrash,
         );
     }
 }
@@ -192,6 +210,10 @@ pub(crate) fn drive(
             };
             Some(agent)
         };
+        if let Some(agent) = &agent {
+            // Its neighbours' records stay live until the process is stopped.
+            agent.state.note_departing(&scopes);
+        }
         // This is a deliberate replacement, never a circuit-breaker crash.
         circuits[index].respawn_in_flight = true;
         controls.retirement_started(index);
@@ -236,6 +258,53 @@ pub(crate) fn drive(
             guard.send(result, report);
         });
     }
+}
+
+/// Remember a crashed worker that comes back retained because its process
+/// could not be confirmed reaped. Call before [`finish`] parks it.
+pub(crate) fn note_unreaped(
+    awaiting_reap: &mut HashMap<usize, crate::session_store::Departure>,
+    result: &RespawnResult,
+) {
+    if let Some(departure) = result
+        .retirement
+        .as_ref()
+        .and_then(|retirement| retirement.reap_departure)
+    {
+        awaiting_reap.insert(result.index, departure);
+    }
+}
+
+/// Check, without blocking, whether a parked crashed worker whose stop was
+/// unconfirmed has exited since. Once its process is reaped, its sessions
+/// depart and its slot is released to the ordinary refill. A worker that a
+/// checked retirement took over is left to that retirement.
+pub(crate) fn reap_unreaped(
+    parked: &mut HashMap<usize, Option<OwnedAgent>>,
+    awaiting_reap: &mut HashMap<usize, crate::session_store::Departure>,
+    controls: &session_controls::SessionControlRuntime,
+    circuits: &mut [SlotCircuit],
+) {
+    awaiting_reap.retain(|index, departure| {
+        if controls.owns_retirement(*index) {
+            return false;
+        }
+        let Some(Some(agent)) = parked.get_mut(index) else {
+            return false;
+        };
+        if !agent.acp.try_reaped() {
+            return true;
+        }
+        if let Some(Some(mut agent)) = parked.remove(index) {
+            tracing::info!(
+                agent = *index,
+                "retained crashed worker was reaped; releasing its slot"
+            );
+            agent.depart_after_stop(*departure);
+        }
+        circuits[*index].respawn_in_flight = false;
+        false
+    });
 }
 
 pub(crate) fn finish(
@@ -346,9 +415,6 @@ mod tests {
             state: SessionState::default(),
             model_capabilities: None,
             desired_model: None,
-            model_overridden: false,
-            desired_model_request_id: None,
-            desired_model_pending_ack: false,
             startup_effort: None,
             agent_name: "probe".into(),
             goose_system_prompt_supported: None,

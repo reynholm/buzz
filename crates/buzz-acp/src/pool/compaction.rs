@@ -186,19 +186,22 @@ pub(crate) async fn acquire_existing_session_for_compaction(
             if live.lease != *lease || live.session_id != *session_id {
                 return Err(ControlFailure::StaleTarget);
             }
-            if live.adapter != agent.agent_name
-                || live.cwd != ctx.cwd
-                || live.model != agent.desired_model
-            {
+            // The same admission rule as a turn's resume: the record's model
+            // is the scope's desired model, applied before the next prompt.
+            if live.adapter != agent.agent_name || live.cwd != ctx.cwd {
                 return Err(ControlFailure::StaleTarget);
             }
             if !agent.acp.resume_supported() {
                 return Err(ControlFailure::Unsupported);
             }
+            // Like a turn's resume: a live record of this instance is held by
+            // another worker, or by a previous process of this slot whose stop
+            // was never confirmed, unless this worker's process claimed it.
             if (live.instance != store.instance() && store.instance_alive(live.instance))
                 || (live.instance == store.instance()
                     && live.departed.is_none()
-                    && live.worker_index != agent.index)
+                    && (live.worker_index != agent.index
+                        || agent.state.leases.get(scope) != Some(&live.lease)))
             {
                 return Err(ControlFailure::ScopeUnavailable);
             }
@@ -218,20 +221,37 @@ pub(crate) async fn acquire_existing_session_for_compaction(
                     .session_resume(session_id, &ctx.cwd, ctx.mcp_servers.clone(), None, None),
             )
             .await;
-            match resume {
-                Ok(Ok(_)) => {}
+            let resumed = match resume {
+                Ok(Ok(resumed)) => resumed,
                 Err(_) => return Err(ControlFailure::Timeout),
                 Ok(Err(
                     AcpError::Timeout(_) | AcpError::IdleTimeout(_) | AcpError::HardTimeout { .. },
                 )) => return Err(ControlFailure::Timeout),
                 Ok(Err(_)) => return Err(ControlFailure::ResumeFailed),
-            }
+            };
             if !job.dispatch.current() {
                 return Err(ControlFailure::Superseded);
             }
             store
                 .commit(scope, new_lease, |_| {})
                 .map_err(store_failure)?;
+            // The compaction resume applies no model: the session's desired
+            // model is switched in before its next prompt, as for a turn's
+            // resume, against the catalog the resume answered with.
+            let desired = agent.resume_model(&attached);
+            let catalog = crate::pool::response_model_catalog(&resumed.raw)
+                .or_else(|| crate::pool::cached_model_catalog(agent.model_capabilities.as_ref()))
+                .unwrap_or(serde_json::Value::Null);
+            agent.state.model_catalogs.insert(scope.clone(), catalog);
+            if let Some(desired) = desired {
+                agent.state.pending_model_switches.insert(
+                    scope.clone(),
+                    crate::pool::PendingModelSwitch {
+                        desired,
+                        revert: Some(agent.configured_record_model()),
+                    },
+                );
+            }
             agent.state.restore_delivery(scope, attached);
             agent
                 .state
