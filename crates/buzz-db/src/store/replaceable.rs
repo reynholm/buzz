@@ -44,6 +44,7 @@ pub struct ParameterizedReplaceResult {
     pub event: StoredEvent,
     /// Whether and why the coordinate accepted the event.
     pub status: ParameterizedReplaceStatus,
+    live_replay: bool,
 }
 
 impl ParameterizedReplaceResult {
@@ -61,6 +62,7 @@ impl ParameterizedReplaceResult {
                 status == ParameterizedReplaceStatus::Inserted,
             ),
             status,
+            live_replay: false,
         }
     }
 }
@@ -167,17 +169,34 @@ async fn replace_parameterized_event_in_transaction_impl(
         });
     let hard_delete_superseded = is_nip_rs || is_buzz_mesh_status;
 
-    let existing: Option<(DateTime<Utc>, Vec<u8>)> = sqlx::query_as(
-        "SELECT created_at, id FROM events \
-         WHERE community_id = $1 AND kind = $2 AND pubkey = $3 AND d_tag = $4 AND deleted_at IS NULL \
-         ORDER BY created_at DESC, id ASC LIMIT 1",
-    )
-    .bind(community_id.as_uuid())
-    .bind(kind_i32)
-    .bind(pubkey_bytes.as_slice())
-    .bind(d_tag)
-    .fetch_optional(tx.conn())
-    .await?;
+    macro_rules! live_head_sql {
+        ($suffix:literal) => {
+            concat!(
+                "SELECT created_at, id FROM events ",
+                "WHERE community_id = $1 AND kind = $2 AND pubkey = $3 AND d_tag = $4 AND deleted_at IS NULL ",
+                "ORDER BY created_at DESC, id ASC LIMIT 1",
+                $suffix
+            )
+        };
+    }
+    // An ID-based soft delete can run outside the coordinate lock. Hold the
+    // live persona row until a conditional write commits or refuses the claim.
+    let head_query = if kind_i32 == buzz_core::kind::KIND_PERSONA as i32
+        && matches!(
+            precondition,
+            ParameterizedReplacePrecondition::ExpectedRevision(_)
+        ) {
+        live_head_sql!(" FOR UPDATE")
+    } else {
+        live_head_sql!("")
+    };
+    let existing: Option<(DateTime<Utc>, Vec<u8>)> = sqlx::query_as(head_query)
+        .bind(community_id.as_uuid())
+        .bind(kind_i32)
+        .bind(pubkey_bytes.as_slice())
+        .bind(d_tag)
+        .fetch_optional(tx.conn())
+        .await?;
     let watermark: Option<(DateTime<Utc>, Vec<u8>)> = if is_nip_rs {
         sqlx::query_as(
             "SELECT created_at, event_id FROM parameterized_event_watermarks \
@@ -194,19 +213,22 @@ async fn replace_parameterized_event_in_transaction_impl(
     };
 
     let incoming_id = event.id.as_bytes().as_slice();
-    if existing
+    let live_replay = existing
         .as_ref()
-        .is_some_and(|(_, existing_id)| existing_id.as_slice() == incoming_id)
+        .is_some_and(|(_, existing_id)| existing_id.as_slice() == incoming_id);
+    if live_replay
         || watermark
             .as_ref()
             .is_some_and(|(_, event_id)| event_id.as_slice() == incoming_id)
     {
-        return Ok(ParameterizedReplaceResult::new(
+        let mut result = ParameterizedReplaceResult::new(
             event,
             received_at,
             channel_id,
             ParameterizedReplaceStatus::Duplicate,
-        ));
+        );
+        result.live_replay = live_replay;
+        return Ok(result);
     }
 
     if precondition == ParameterizedReplacePrecondition::ExactReplayOnly {
@@ -742,6 +764,62 @@ impl Db {
         d_tag: &str,
         channel_id: Option<Uuid>,
     ) -> Result<(StoredEvent, bool)> {
+        let result = self
+            .write_parameterized_event(
+                community_id,
+                event,
+                d_tag,
+                channel_id,
+                ParameterizedReplacePrecondition::Unconditional,
+                &[],
+            )
+            .await?;
+        Ok((
+            result.event,
+            result.status == ParameterizedReplaceStatus::Inserted,
+        ))
+    }
+
+    /// Replace a parameterized event only if the specified revision is live.
+    ///
+    /// Duplicate means that the submitted ID itself was the live head under
+    /// the coordinate lock. A historical ID that prevents insertion is a
+    /// conflict even if the supplied revision matches. Provided media
+    /// publication markers commit atomically with the replacement.
+    pub async fn replace_parameterized_event_if_current(
+        &self,
+        community_id: CommunityId,
+        event: &nostr::Event,
+        d_tag: &str,
+        channel_id: Option<Uuid>,
+        expected_revision: &nostr::EventId,
+        media_hashes: &[String],
+    ) -> Result<ParameterizedReplaceResult> {
+        let mut result = self
+            .write_parameterized_event(
+                community_id,
+                event,
+                d_tag,
+                channel_id,
+                ParameterizedReplacePrecondition::ExpectedRevision(expected_revision.as_bytes()),
+                media_hashes,
+            )
+            .await?;
+        if result.status == ParameterizedReplaceStatus::Duplicate && !result.live_replay {
+            result.status = ParameterizedReplaceStatus::Superseded;
+        }
+        Ok(result)
+    }
+
+    async fn write_parameterized_event(
+        &self,
+        community_id: CommunityId,
+        event: &nostr::Event,
+        d_tag: &str,
+        channel_id: Option<Uuid>,
+        precondition: ParameterizedReplacePrecondition<'_>,
+        media_hashes: &[String],
+    ) -> Result<ParameterizedReplaceResult> {
         let mut tx = crate::begin_community_event_write_transaction_with_legacy_metrics(
             &self.pool,
             community_id,
@@ -758,16 +836,17 @@ impl Db {
                         event,
                         d_tag,
                         channel_id,
-                        ParameterizedReplacePrecondition::Unconditional,
+                        precondition,
                     )
                     .await?;
-                let was_inserted = result.status == ParameterizedReplaceStatus::Inserted;
-                if was_inserted {
+                if result.status == ParameterizedReplaceStatus::Inserted {
+                    crate::media::record_media_publications_in_transaction(&mut tx, media_hashes)
+                        .await?;
                     tx.commit().await?;
                 } else {
                     tx.rollback().await?;
                 }
-                Ok((result.event, was_inserted))
+                Ok(result)
             })
             .await
     }
@@ -2179,6 +2258,174 @@ mod postgres_tests {
         .expect("caller transaction remains usable after duplicate");
         assert_eq!(live_id, old.id.as_bytes().to_vec());
         tx.rollback().await.expect("roll back caller transaction");
+    }
+
+    #[tokio::test]
+    #[ignore = "requires Postgres"]
+    async fn persona_cas_serializes_two_postgres_transactions() {
+        use nostr::{EventBuilder, Keys, Kind, Tag, Timestamp};
+        use replaceable::{ParameterizedReplacePrecondition, ParameterizedReplaceStatus};
+
+        let db = setup_db().await;
+        let community = CommunityId::from_uuid(make_community(&db.pool).await);
+        let keys = Keys::generate();
+        let d_tag = "test-persona";
+        let now = Timestamp::now().as_secs();
+        let event = |content, timestamp, mut tags: Vec<Tag>| {
+            tags.push(Tag::parse(["d", d_tag]).unwrap());
+            EventBuilder::new(Kind::Custom(buzz_core::kind::KIND_PERSONA as u16), content)
+                .tags(tags)
+                .custom_created_at(Timestamp::from(timestamp))
+                .sign_with_keys(&keys)
+                .unwrap()
+        };
+        let released = event("released", now, vec![]);
+        assert!(
+            db.replace_parameterized_event(community, &released, d_tag, None)
+                .await
+                .unwrap()
+                .1
+        );
+        let revision = Tag::parse(["expected-revision", &released.id.to_hex()]).unwrap();
+        let a = event("claim A", now + 1, vec![revision.clone()]);
+        let b = event("claim B", now + 1, vec![revision]);
+
+        let mut tx_a = db.begin_event_write_transaction(community).await.unwrap();
+        let mut tx_b = db.begin_event_write_transaction(community).await.unwrap();
+        async fn backend_pid(tx: &mut crate::AdmittedTx) -> i32 {
+            sqlx::query_scalar("SELECT pg_backend_pid()")
+                .fetch_one(tx.conn())
+                .await
+                .unwrap()
+        }
+        assert_ne!(backend_pid(&mut tx_a).await, backend_pid(&mut tx_b).await);
+
+        let precondition =
+            ParameterizedReplacePrecondition::ExpectedRevision(released.id.as_bytes());
+        let submit = |mut tx: crate::AdmittedTx, claim| {
+            let db = &db;
+            async move {
+                let outcome = db
+                    .replace_parameterized_event_in_transaction(
+                        &mut tx,
+                        claim,
+                        d_tag,
+                        None,
+                        precondition,
+                    )
+                    .await
+                    .unwrap()
+                    .status;
+                tx.commit().await.unwrap();
+                outcome
+            }
+        };
+        let (status_a, status_b) =
+            tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                tokio::join!(submit(tx_a, &a), submit(tx_b, &b))
+            })
+            .await
+            .expect("both transactions settle");
+        assert!(matches!(
+            (status_a, status_b),
+            (
+                ParameterizedReplaceStatus::Inserted,
+                ParameterizedReplaceStatus::RevisionMismatch
+            ) | (
+                ParameterizedReplaceStatus::RevisionMismatch,
+                ParameterizedReplaceStatus::Inserted
+            )
+        ));
+
+        let head = if status_a == ParameterizedReplaceStatus::Inserted {
+            &a
+        } else {
+            &b
+        };
+        let update = event("claim with media", now + 2, vec![]);
+        let stale = event("stale claim with media", now + 3, vec![]);
+        let accepted_hash = "a".repeat(64);
+        let rejected_hash = "b".repeat(64);
+        let inserted = db
+            .replace_parameterized_event_if_current(
+                community,
+                &update,
+                d_tag,
+                None,
+                &head.id,
+                std::slice::from_ref(&accepted_hash),
+            )
+            .await
+            .unwrap();
+        assert_eq!(inserted.status, ParameterizedReplaceStatus::Inserted);
+        let conflict = db
+            .replace_parameterized_event_if_current(
+                community,
+                &stale,
+                d_tag,
+                None,
+                &head.id,
+                &[rejected_hash],
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            conflict.status,
+            ParameterizedReplaceStatus::RevisionMismatch
+        );
+        let publications: Vec<String> =
+            sqlx::query_scalar("SELECT sha256 FROM media_publications WHERE community_id = $1")
+                .bind(community.as_uuid())
+                .fetch_all(&db.pool)
+                .await
+                .unwrap();
+        assert_eq!(publications, vec![accepted_hash]);
+
+        // A deletion by ID can take the live row before a CAS obtains its
+        // coordinate lock. Once that deletion commits, CAS must see no head.
+        let mut delete_tx = db.begin_event_write_transaction(community).await.unwrap();
+        let mut claim_tx = db.begin_event_write_transaction(community).await.unwrap();
+        let delete_pid = backend_pid(&mut delete_tx).await;
+        let claim_pid = backend_pid(&mut claim_tx).await;
+        sqlx::query("UPDATE events SET deleted_at = NOW() WHERE community_id = $1 AND id = $2")
+            .bind(community.as_uuid())
+            .bind(update.id.as_bytes().as_slice())
+            .execute(delete_tx.conn())
+            .await
+            .unwrap();
+
+        let finish_delete = async {
+            loop {
+                let waiting: bool = sqlx::query_scalar("SELECT $1 = ANY(pg_blocking_pids($2))")
+                    .bind(delete_pid)
+                    .bind(claim_pid)
+                    .fetch_one(&db.pool)
+                    .await
+                    .unwrap();
+                if waiting {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+            delete_tx.commit().await.unwrap();
+        };
+        let claim = db.replace_parameterized_event_in_transaction(
+            &mut claim_tx,
+            &stale,
+            d_tag,
+            None,
+            ParameterizedReplacePrecondition::ExpectedRevision(update.id.as_bytes()),
+        );
+        let (result, ()) = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            tokio::join!(claim, finish_delete)
+        })
+        .await
+        .expect("deletion and claim settle");
+        assert_eq!(
+            result.unwrap().status,
+            ParameterizedReplaceStatus::RevisionMissing
+        );
+        claim_tx.rollback().await.unwrap();
     }
 
     #[tokio::test]

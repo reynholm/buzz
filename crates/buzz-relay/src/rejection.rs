@@ -31,7 +31,7 @@ pub(crate) fn rejection_target_for(msg: &ClientMessage) -> RejectionTarget<'_> {
         | ClientMessage::ArtifactSync { sub_id, .. } => {
             RejectionTarget::Subscription(sub_id.as_str())
         }
-        ClientMessage::Event(event) => RejectionTarget::Event(event.id),
+        ClientMessage::Event { event, .. } => RejectionTarget::Event(event.id),
         _ => RejectionTarget::Connection,
     }
 }
@@ -54,7 +54,7 @@ pub(crate) async fn enforce_ws_admission(
     conn: &ConnectionState,
     state: &AppState,
 ) -> Result<(), &'static str> {
-    let is_event = matches!(msg, ClientMessage::Event(_));
+    let is_event = matches!(msg, ClientMessage::Event { .. });
     if !is_event
         && !matches!(
             msg,
@@ -89,7 +89,7 @@ pub(crate) async fn enforce_ws_admission(
     .await;
     send_admission_result(conn, state, ws_result, msg, "ws_operations").await?;
 
-    if matches!(msg, ClientMessage::Event(event) if !buzz_core::kind::is_ephemeral(event.kind.as_u16() as u32))
+    if matches!(msg, ClientMessage::Event { event, .. } if !buzz_core::kind::is_ephemeral(event.kind.as_u16() as u32))
     {
         let message_limit = if is_agent {
             crate::admission::agent_tier::agent_messages_per_min(state, &pubkey).await
@@ -187,7 +187,7 @@ async fn send_admission_result(
                 rejection_target_for(msg),
                 &reason,
             ));
-            if let ClientMessage::Event(event) = msg {
+            if let ClientMessage::Event { event, .. } = msg {
                 crate::access::WriteLog::refused(conn, event, logged, queued);
             }
         }

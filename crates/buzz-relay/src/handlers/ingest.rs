@@ -1904,6 +1904,41 @@ fn single_bounded_d_tag<'a>(event: &'a Event, label: &str) -> Result<&'a str, St
     Ok(d)
 }
 
+/// Interpret the signed revision tag only for the dedicated WebSocket frame.
+fn persona_expected_revision(
+    event: &Event,
+    conditional: bool,
+) -> Result<Option<nostr::EventId>, IngestError> {
+    let mut revisions = event.tags.iter().map(|tag| tag.as_slice()).filter(|parts| {
+        parts
+            .first()
+            .is_some_and(|name| name == "expected-revision")
+    });
+    let first = revisions.next();
+    let invalid = || IngestError::Rejected("invalid: expected-revision".into());
+    if !conditional {
+        return if first.is_some() {
+            Err(invalid())
+        } else {
+            Ok(None)
+        };
+    }
+    let Some([_, id]) = first else {
+        return Err(invalid());
+    };
+    if revisions.next().is_some()
+        || id.len() != 64
+        || !id
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+    {
+        return Err(invalid());
+    }
+    nostr::EventId::from_hex(id)
+        .map(Some)
+        .map_err(|_| invalid())
+}
+
 /// Validate the envelope of a kind:30175 persona event.
 ///
 /// Enforces the shared-gated `shared`-tag shape ([`validate_shared_tag`]) plus
@@ -2726,6 +2761,17 @@ pub(crate) async fn ingest_event_with_deferred_admission(
     auth: IngestAuth,
     deferred: Option<DeferredActionAdmission>,
 ) -> Result<IngestResult, IngestError> {
+    ingest_live_event(state, tenant, event, auth, deferred, false).await
+}
+
+pub(crate) async fn ingest_live_event(
+    state: &Arc<AppState>,
+    tenant: &TenantContext,
+    event: Event,
+    auth: IngestAuth,
+    deferred: Option<DeferredActionAdmission>,
+    conditional: bool,
+) -> Result<IngestResult, IngestError> {
     // Captured before `event` moves into the inner fn: the stored-events
     // counter below is emitted at this shared seam so WebSocket and HTTP
     // transports are counted identically.
@@ -2747,7 +2793,7 @@ pub(crate) async fn ingest_event_with_deferred_admission(
         tenant,
         event,
         auth,
-        IngestMode::Live,
+        IngestMode::Live { conditional },
         deferred.as_ref(),
     ))
     .await;
@@ -2793,7 +2839,7 @@ pub(crate) async fn ingest_event_with_deferred_admission(
 #[derive(Clone, Copy)]
 enum IngestMode<'a> {
     /// Its author submitted it to be stored now.
-    Live,
+    Live { conditional: bool },
     /// It is the message inside a schedule instruction: it meets every check
     /// a live send meets except the timestamp window, and is not stored.
     ScheduledCheck,
@@ -2948,7 +2994,16 @@ async fn ingest_event_inner(
     event: Event,
     auth: IngestAuth,
 ) -> Result<IngestResult, IngestError> {
-    ingest_event_in_mode(state, tracer, tenant, event, auth, IngestMode::Live, None).await
+    ingest_event_in_mode(
+        state,
+        tracer,
+        tenant,
+        event,
+        auth,
+        IngestMode::Live { conditional: false },
+        None,
+    )
+    .await
 }
 
 async fn ingest_event_in_mode(
@@ -3043,7 +3098,7 @@ async fn ingest_event_in_mode(
 
     // Scheduled inner messages were already verified by `open_scheduled_message`;
     // skip a second Schnorr verification on the check and release paths.
-    let event = if matches!(mode, IngestMode::Live) {
+    let event = if matches!(mode, IngestMode::Live { .. }) {
         // Share the event with the verify task via Arc instead of deep-cloning it
         // (tags + up to 256 KB of content). spawn_blocking only needs 'static, not
         // ownership; once it completes its Arc is dropped, so try_unwrap returns
@@ -3111,7 +3166,9 @@ async fn ingest_event_in_mode(
 
     let now = chrono::Utc::now().timestamp();
     let event_ts = event.created_at.as_secs() as i64;
-    if matches!(mode, IngestMode::Live) && kind_u32 != buzz_core::kind::KIND_SCHEDULE_INSTRUCTION {
+    if matches!(mode, IngestMode::Live { .. })
+        && kind_u32 != buzz_core::kind::KIND_SCHEDULE_INSTRUCTION
+    {
         timestamp::validate(&event, &auth, nostr::Timestamp::now().as_secs())?;
     }
 
@@ -3183,6 +3240,14 @@ async fn ingest_event_in_mode(
     )
     .await?;
 
+    let persona_revision = if kind_u32 == KIND_PERSONA {
+        persona_expected_revision(
+            &event,
+            matches!(mode, IngestMode::Live { conditional: true }),
+        )?
+    } else {
+        None
+    };
     let migration_write = matches!(kind_u32, KIND_NIP29_CREATE_GROUP | KIND_NIP29_PUT_USER)
         && crate::admission::migration::is_labeled(&event);
     // Outer `kind:30360` instructions defer media checks to NIP-SL check 11
@@ -3190,7 +3255,12 @@ async fn ingest_event_in_mode(
     // run in spec order. Both check-only acceptance and scheduled release
     // validate read-only here so uploader previews are not consumed before
     // `scheduled_release::store` commits `MarkSentOutcome::Sent`.
-    if kind_u32 == buzz_core::kind::KIND_SCHEDULE_INSTRUCTION {
+    let mut persona_media = Vec::new();
+    if persona_revision.is_some() {
+        // A losing claim or exact replay must not consume uploader previews.
+        persona_media =
+            super::media_access::authorize_media_references(tenant, state, &event).await?;
+    } else if kind_u32 == buzz_core::kind::KIND_SCHEDULE_INSTRUCTION {
         // Validated on the opened inner message inside `scheduled_send::accept`.
     } else if matches!(
         mode,
@@ -4455,11 +4525,68 @@ async fn ingest_event_in_mode(
                 buzz_db::event::D_TAG_MAX_LEN,
             )));
         }
-        state
-            .db
-            .replace_parameterized_event(tenant.community(), &event, &d_tag, channel_id)
-            .await
-            .map_err(|e| IngestError::Internal(format!("error: {}", e.kind())))?
+        if let Some(revision) = persona_revision {
+            use crate::api::media_access::MediaReadMode;
+            use buzz_db::replaceable::ParameterizedReplaceStatus;
+            let media_mode = state.config.media_read_mode;
+            let enforced_media = if media_mode == MediaReadMode::Enforce {
+                persona_media.as_slice()
+            } else {
+                &[]
+            };
+            let result = state
+                .db
+                .replace_parameterized_event_if_current(
+                    tenant.community(),
+                    &event,
+                    &d_tag,
+                    channel_id,
+                    &revision,
+                    enforced_media,
+                )
+                .await
+                .map_err(|e| IngestError::Internal(format!("error: {}", e.kind())))?;
+            let conflict = match result.status {
+                ParameterizedReplaceStatus::Inserted => None,
+                ParameterizedReplaceStatus::Duplicate => {
+                    emit(
+                        tracer,
+                        TraceAction::WriteInsertGlobal {
+                            msg_id: msg_id_label(event.id.as_bytes()),
+                            claimed_community: claimed_community_from_event(&event),
+                        },
+                        state_for_request(tenant, auth.pubkey()),
+                    );
+                    return Ok(IngestResult {
+                        event_id: event_id_hex,
+                        accepted: true,
+                        message: "duplicate: already current".into(),
+                    });
+                }
+                ParameterizedReplaceStatus::RevisionMissing => Some("conflict: revision-missing"),
+                ParameterizedReplaceStatus::RevisionMismatch => Some("conflict: revision-mismatch"),
+                ParameterizedReplaceStatus::Superseded => Some("conflict: superseded"),
+                ParameterizedReplaceStatus::ReplayOnlyMiss => {
+                    return Err(IngestError::Internal(
+                        "unexpected persona replacement status".into(),
+                    ));
+                }
+            };
+            if let Some(reason) = conflict {
+                return Err(IngestError::Rejected(reason.into()));
+            }
+            if media_mode == MediaReadMode::Shadow {
+                super::media_access::record_media_publications(tenant, state, persona_media)
+                    .await?;
+            }
+            (result.event, true)
+        } else {
+            state
+                .db
+                .replace_parameterized_event(tenant.community(), &event, &d_tag, channel_id)
+                .await
+                .map_err(|e| IngestError::Internal(format!("error: {}", e.kind())))?
+        }
     } else if let Some(spec) = canvas_revision_spec.as_ref() {
         // Canvas write carrying an optimistic-concurrency precondition. Plain
         // canvas writes (no `expected-revision` tag) fall through to the generic

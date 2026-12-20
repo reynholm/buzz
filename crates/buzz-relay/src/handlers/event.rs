@@ -1078,8 +1078,17 @@ async fn enqueue_event_created_audit(
 ///
 /// Extracts auth from the WS connection, dispatches ephemeral events locally,
 /// and delegates persistent events to [`super::ingest::ingest_event`].
-#[tracing::instrument(skip_all, fields(event_id, kind))]
 pub async fn handle_event(event: Event, conn: Arc<ConnectionState>, state: Arc<AppState>) {
+    handle_event_submission(event, conn, state, false).await;
+}
+
+#[tracing::instrument(skip_all, fields(event_id, kind))]
+pub(crate) async fn handle_event_submission(
+    event: Event,
+    conn: Arc<ConnectionState>,
+    state: Arc<AppState>,
+    conditional: bool,
+) {
     let start = std::time::Instant::now();
     let event_id_hex = event.id.to_hex();
     let kind_u32 = event_kind_u32(&event);
@@ -1161,6 +1170,17 @@ pub async fn handle_event(event: Event, conn: Arc<ConnectionState>, state: Arc<A
             &event_id_hex,
             false,
             "invalid: AUTH events cannot be submitted via EVENT",
+        );
+        return;
+    }
+
+    if conditional && kind_u32 != buzz_core::kind::KIND_PERSONA {
+        reject("invalid");
+        write.ok(
+            &conn,
+            &event_id_hex,
+            false,
+            "invalid: EVENT-CAS requires kind 30175",
         );
         return;
     }
@@ -1416,12 +1436,13 @@ pub async fn handle_event(event: Event, conn: Arc<ConnectionState>, state: Arc<A
             }),
     });
 
-    match super::ingest::ingest_event_with_deferred_admission(
+    match super::ingest::ingest_live_event(
         &state,
         &conn.tenant,
         event,
         ingest_auth,
         deferred,
+        conditional,
     )
     .await
     {

@@ -15,7 +15,12 @@ const MAX_FILTERS_PER_REQ: usize = 10;
 #[derive(Debug, Clone)]
 pub enum ClientMessage {
     /// An EVENT message submitting a signed Nostr event.
-    Event(Event),
+    Event {
+        /// The signed event submitted for storage.
+        event: Event,
+        /// Whether this is the NIP-AP EVENT-CAS frame.
+        conditional: bool,
+    },
     /// A REQ message opening a subscription with one or more filters.
     Req {
         /// The client-assigned subscription identifier.
@@ -84,7 +89,13 @@ impl ClientMessage {
         })?;
 
         match msg_type {
-            "EVENT" => {
+            "EVENT" | "EVENT-CAS" => {
+                let conditional = msg_type == "EVENT-CAS";
+                if conditional && arr.len() != 2 {
+                    return Err(RelayError::InvalidMessage(
+                        "EVENT-CAS requires exactly one event object".into(),
+                    ));
+                }
                 if arr.len() < 2 {
                     return Err(RelayError::InvalidMessage(
                         "EVENT requires event object".to_string(),
@@ -92,7 +103,7 @@ impl ClientMessage {
                 }
                 let event: Event = serde_json::from_value(arr[1].clone())
                     .map_err(|e| RelayError::InvalidMessage(format!("invalid event: {e}")))?;
-                Ok(ClientMessage::Event(event))
+                Ok(ClientMessage::Event { event, conditional })
             }
             "REQ" => {
                 if arr.len() < 2 {
@@ -375,7 +386,12 @@ mod tests {
             (
                 &serde_json::json!(["EVENT", serde_json::to_value(&event).unwrap()]).to_string(),
                 Box::new(move |m| match m {
-                    ClientMessage::Event(e) => assert_eq!(e.id, event.id),
+                    ClientMessage::Event {
+                        event: e,
+                        conditional: false,
+                    } => {
+                        assert_eq!(e.id, event.id)
+                    }
                     _ => panic!("expected Event"),
                 }),
             ),

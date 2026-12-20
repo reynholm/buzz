@@ -1459,7 +1459,7 @@ async fn handle_text_message(text: String, conn: Arc<ConnectionState>, state: Ar
             // to overflow the layout depth limit when nested here.
             Box::pin(handle_auth_frame(event, &conn, &state)).await;
         }
-        ClientMessage::Event(event) => {
+        ClientMessage::Event { event, conditional } => {
             let conn = Arc::clone(&conn);
             let state = Arc::clone(&state);
             let permit = match state.handler_semaphore.clone().try_acquire_owned() {
@@ -1486,7 +1486,7 @@ async fn handle_text_message(text: String, conn: Arc<ConnectionState>, state: Ar
             let work = state.track_accepted_child(crate::deploy_drain::WorkKind::Background);
             tokio::spawn(
                 crate::deploy_drain::run_accepted(work, async move {
-                    handlers::event::handle_event(event, conn, state).await;
+                    handlers::event::handle_event_submission(event, conn, state, conditional).await;
                     drop(permit);
                 })
                 .instrument(span),
@@ -6444,3 +6444,7 @@ pub(crate) mod terminal_close_delivery_tests {
         assert!(lines[0].contains("pubkey=\"absent\""), "{lines:?}");
     }
 }
+
+#[cfg(test)]
+#[path = "connection/persona_cas_postgres_tests.rs"]
+mod persona_cas_postgres_tests;

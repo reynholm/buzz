@@ -91,7 +91,7 @@ fn assert_metric(
 
 fn assert_quota_frame(frame: &serde_json::Value, msg: &ClientMessage, max_retry: u64) {
     let reason = match msg {
-        ClientMessage::Event(event) => {
+        ClientMessage::Event { event, .. } => {
             assert_eq!(frame[0], "OK");
             assert_eq!(frame[1], event.id.to_hex());
             assert_eq!(frame[2], false);
@@ -230,7 +230,7 @@ async fn ephemeral_and_http_admission_still_fail_closed_when_redis_is_unavailabl
     let (conn, mut rx) = connection(false);
     let msg = event(20002);
     assert!(enforce_ws_admission(&msg, &conn, &state).await.is_err());
-    let ClientMessage::Event(event) = msg else {
+    let ClientMessage::Event { event, .. } = msg else {
         unreachable!()
     };
     assert_eq!(

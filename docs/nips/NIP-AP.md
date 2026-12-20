@@ -55,7 +55,7 @@ The d-tag is deliberately NOT blinded (contrast with [NIP-AE](NIP-AE.md) which H
 
 There MUST be exactly one `d` tag and it MUST contain a valid slug per the grammar above. The relay enforces this constraint on ingest. There is no `p` tag — persona events are owner-to-self definitions, not directed at a counterparty.
 
-Implementations MAY include a [NIP-31](31.md) `["alt", "agent persona definition"]` tag to give unknown-kind viewers a non-leaking summary. Additional tags beyond `d` and `alt` are not defined by this NIP and have no effect on validity.
+Implementations MAY include a [NIP-31](31.md) `["alt", "agent persona definition"]` tag to give unknown-kind viewers a non-leaking summary. The `expected-revision` tag is reserved for the conditional write below. Additional tags outside the rules in this NIP have no effect on validity under this NIP.
 
 ## Content body
 
@@ -476,6 +476,45 @@ Clients that do not implement config channels do not see them, because NIP-CL le
 - The relay is NOT required to validate that `content` parses as valid `PersonaEventContent` JSON. Relays are dumb stores per Nostr convention; content validation is a client responsibility.
 - The relay MUST enforce that the `d` tag is non-empty (standard NIP-33 requirement for parameterized replaceable events).
 - The relay MUST enforce shared-tag shape: if a `shared` tag is present, it MUST consist of **exactly two elements** — `["shared", "true"]`. Extra elements (e.g. `["shared","true","extra"]`), wrong values (`["shared","false"]`), missing values (`["shared"]`), or duplicate `shared` tags are all rejected with `invalid:`. The two-element exact-shape constraint is required so that the relay's SQL visibility clause (`tags @> '[["shared","true"]]'`) never matches a stored malformed tag via JSONB containment supersets.
+
+### Conditional definition update
+
+When claiming a released definition, the owner signs a replacement `kind:30175`
+with exactly one two-element tag `["expected-revision","<id>"]`. The ID is
+the released definition's event ID in 64 lowercase hexadecimal characters.
+Submit the signed event as `["EVENT-CAS", <event>]` on an authenticated
+WebSocket. A supporting relay MUST reject any `expected-revision` tag on
+a `30175` submitted by ordinary `EVENT` or `POST /events`.
+
+The relay applies ordinary `30175` write validation and authorisation. It
+checks the current live ID and writes under the same community, author,
+kind and `d` lock used for ordinary replacements. Normal NIP-33 ordering
+applies, including the lowest ID at equal timestamps. The relay checks
+the revision ID, and the client interprets whether the definition is released.
+
+The response is `["OK", "<submitted-id>", <accepted>, "<message>"]`:
+
+| Outcome | Accepted | Message |
+| --- | --- | --- |
+| Replacement stored | `true` | Empty string |
+| Submitted event is already the live head | `true` | `duplicate: already current` |
+| No live definition | `false` | `conflict: revision-missing` |
+| Live definition has a different revision | `false` | `conflict: revision-mismatch` |
+| Submitted event loses by time or ID, or its ID cannot be reinserted | `false` | `conflict: superseded` |
+| Missing, malformed or repeated revision tag | `false` | `invalid: expected-revision` |
+
+Conflicts and exact live replays leave storage unchanged and do not publish
+the submitted event. For a lost response, the client can retry the same signed
+frame within normal timestamp admission. On conflict, it rereads the current
+definition. It accepts only a matching successful `OK` on the socket used
+for submission. Older relays reject the unknown frame type before storing the
+event. Clients MUST NOT fall back to ordinary `EVENT` or `POST /events`.
+
+Ordinary writes without the tag retain NIP-33 semantics and can replace a
+previously accepted claim. A `30177` instance can arrive independently,
+including after a different claim becomes current. The acknowledgement confirms
+only the definition update. Clients check the current definition, the relevant
+instance and their device execution policy before launch.
 
 ### Ingest validation: kind:30178
 
