@@ -334,19 +334,16 @@ pub(crate) async fn final_admission_denial(
     if let Some(denial) = ban_verdict_denial(ban) {
         return Some(denial);
     }
-    let principal = state.config.require_relay_membership.then_some(&pubkey);
-    let owner = principal.and_then(|principal| {
-        token_owner.or_else(|| {
-            if state.config.allow_nip_oa_auth {
-                crate::api::relay_members::extract_nip_oa_owner(
-                    principal.as_bytes(),
-                    auth_tag_json,
-                    signed_auth_created_at,
-                )
-            } else {
-                None
-            }
-        })
+    let owner = token_owner.or_else(|| {
+        if state.config.allow_nip_oa_auth {
+            crate::api::relay_members::extract_nip_oa_owner(
+                pubkey.as_bytes(),
+                auth_tag_json,
+                signed_auth_created_at,
+            )
+        } else {
+            None
+        }
     });
     #[cfg(test)]
     crate::nip_fi_test_hooks::before_roster_admission(community).await;
@@ -355,8 +352,9 @@ pub(crate) async fn final_admission_denial(
         .with_relay_roster_admission(
             community,
             &state.relay_keypair.public_key(),
-            principal,
+            &pubkey,
             owner.as_ref(),
+            state.config.require_relay_membership,
             |version| control.bind_roster_version(version),
         )
         .await;
@@ -420,6 +418,27 @@ pub(crate) async fn admitted_owner(
     }
 }
 
+/// Socket refusal for a virtual-issuer admission check (see
+/// [`crate::nip_fi_core::virtual_admission_denial`]).
+pub(crate) const fn virtual_denial(class: buzz_auth::DenialClass) -> AdmissionDenial {
+    match class {
+        buzz_auth::DenialClass::AuthorizationDenied => AdmissionDenial {
+            metric: "nip_fi_virtual_denied",
+            reason: "restricted: authorization denied",
+            outcome: AuthOutcome::NotRelayMember,
+            class,
+            owner_reason: None,
+        },
+        _ => AdmissionDenial {
+            metric: "nip_fi_virtual_unavailable",
+            reason: "restricted: authorization unavailable",
+            outcome: AuthOutcome::RelayMembershipCheckError,
+            class: buzz_auth::DenialClass::AuthorizationUnavailable,
+            owner_reason: None,
+        },
+    }
+}
+
 /// Refusal when a proven agent's owner link cannot be recorded. Without the
 /// link, revoking the owner cannot find the agent's live sockets.
 pub(crate) const OWNER_LINK_ERROR: &str = "error: internal error recording agent owner";
@@ -434,6 +453,7 @@ pub(crate) fn owner_link_denial(
     use crate::api::relay_members::OwnerLink;
     match link {
         OwnerLink::Linked => None,
+        OwnerLink::Revoked => Some(virtual_denial(buzz_auth::DenialClass::AuthorizationDenied)),
         OwnerLink::Conflict if token_owner => Some(AdmissionDenial {
             metric: "agent_owner_mismatch",
             reason: crate::api::relay_members::OWNER_MISMATCH,
@@ -776,7 +796,7 @@ pub async fn handle_auth(event: nostr::Event, conn: Arc<ConnectionState>, state:
             // Relay membership gate — uses the shared helper with NIP-OA fallback.
             let membership = crate::api::relay_members::check_relay_membership(
                 &state,
-                conn.tenant.community(),
+                &conn.tenant,
                 pubkey.as_bytes(),
                 auth_tag_json.as_deref(),
                 Some(signed_auth_created_at),
@@ -838,6 +858,19 @@ pub async fn handle_auth(event: nostr::Event, conn: Arc<ConnectionState>, state:
                 )
             });
 
+            if crate::nip_fi_core::virtual_owner_conflict(
+                conn.nip_fi_assertion.as_ref(),
+                nip_oa_owner.is_some(),
+            ) {
+                deny_admission(
+                    &conn,
+                    &attempt,
+                    &event_id_hex,
+                    virtual_denial(buzz_auth::DenialClass::AuthorizationDenied),
+                );
+                return;
+            }
+
             // B2: acquire a session effect permit after the last policy read
             // and before the first persistent write — NIP-OA materialization
             // (users + agent-owner rows) — and hold it through the auth commit.
@@ -880,11 +913,12 @@ pub async fn handle_auth(event: nostr::Event, conn: Arc<ConnectionState>, state:
             // A token owner that differs from the stored owner is refused
             // (NIP-FI agent keys); an unset stored owner is recorded.
             if let Some(owner) = nip_oa_owner {
-                let link = crate::api::relay_members::link_agent_owner(
+                let link = crate::api::relay_members::link_admission_owner(
                     &state,
                     &conn.tenant,
                     &pubkey,
                     &owner,
+                    conn.nip_fi_assertion.as_ref(),
                 )
                 .await;
                 if let Some(denial) = owner_link_denial(link, token_owner.is_some()) {
@@ -899,6 +933,17 @@ pub async fn handle_auth(event: nostr::Event, conn: Arc<ConnectionState>, state:
                     return;
                 }
                 auth_ctx.agent_owner_pubkey = Some(owner);
+                // Populate the deferred NIP-OA credential only when Send Later
+                // can run on this process and NIP-OA actually proved this owner
+                // (never when a NIP-FI token supplied `token_owner` and
+                // superseded any unused/expired `auth` tag on the AUTH event).
+                if token_owner.is_none()
+                    && crate::handlers::scheduled_send::relay_can_run_send_later(&state)
+                {
+                    if let Some(ref tag_json) = auth_tag_json {
+                        conn.nip_fi_gate.set_nip_oa_auth_tag(tag_json.clone());
+                    }
+                }
             }
 
             // Bind, then take the final ban/membership decision (see
@@ -914,6 +959,9 @@ pub async fn handle_auth(event: nostr::Event, conn: Arc<ConnectionState>, state:
                 state
                     .conn_manager
                     .set_admitted_owner(conn_id, owner.to_bytes());
+                if token_owner.is_none() {
+                    conn.community_control.bind_nip_oa_owner(owner.to_bytes());
+                }
             }
             // The bind carries the admitting NIP-FI issuer and agent owner, so
             // a concurrent `disconnect_nip_fi` scan that sees the pubkey also
@@ -928,18 +976,34 @@ pub async fn handle_auth(event: nostr::Event, conn: Arc<ConnectionState>, state:
             );
             // An admitted owner (NIP-OA, a NIP-FI agent token, or a stored
             // `agent_owner_pubkey`) makes this socket an agent's.
-            let admitted_agent =
+            let owner =
                 match admitted_owner(&state, conn.tenant.community(), pubkey, nip_oa_owner).await {
-                    Ok(Some(owner)) => {
-                        state.conn_manager.set_admitted_owner(conn_id, owner);
-                        true
-                    }
-                    Ok(None) => false,
+                    Ok(owner) => owner,
                     Err(denial) => {
                         deny_admission(&conn, &attempt, &event_id_hex, denial);
                         return;
                     }
                 };
+            if let Some(owner) = owner {
+                state.conn_manager.set_admitted_owner(conn_id, owner);
+            }
+            let admitted_agent = owner.is_some();
+            // The virtual issuer's last checks, after the bind: a concurrent
+            // owner link or grant removal is either seen here or closes the
+            // bound socket.
+            if let Some(assertion) = &conn.nip_fi_assertion {
+                if let Some(class) = crate::nip_fi_core::virtual_admission_denial(
+                    &state,
+                    conn.tenant.community(),
+                    assertion,
+                    owner,
+                )
+                .await
+                {
+                    deny_admission(&conn, &attempt, &event_id_hex, virtual_denial(class));
+                    return;
+                }
+            }
             let denial = match final_admission_denial(
                 &state,
                 &conn.community_control,
@@ -981,17 +1045,27 @@ pub async fn handle_auth(event: nostr::Event, conn: Arc<ConnectionState>, state:
             // [FI-TRACE-DENY-SET]
             if let Some(assertion) = &conn.nip_fi_assertion {
                 if let Some(deny_map) = state.nip_fi_deny_map.as_deref() {
-                    if crate::nip_fi_core::assertion_denied(deny_map, assertion, chrono::Utc::now())
-                    {
-                        attempt.log(AuthResult::Denied(crate::access::AuthReason::DenySet));
-                        metrics::counter!(
-                            "buzz_nip_fi_admission_denied_total",
-                            "reason" => "deny_set_post_registration"
-                        )
-                        .increment(1);
+                    if let Some(refusal) = crate::nip_fi_core::assertion_denied(
+                        deny_map,
+                        assertion,
+                        chrono::Utc::now(),
+                    ) {
+                        let (auth_reason, reason) = match refusal.class {
+                            buzz_auth::DenialClass::AuthorizationDenied => (
+                                crate::access::AuthReason::DenySet,
+                                "deny_set_post_registration",
+                            ),
+                            _ => (
+                                crate::access::AuthReason::AuthorizationUnavailable,
+                                "deny_set_restoring",
+                            ),
+                        };
+                        attempt.log(AuthResult::Denied(auth_reason));
+                        metrics::counter!("buzz_nip_fi_admission_denied_total", "reason" => reason)
+                            .increment(1);
                         conn.community_control
-                            .deny_nip_fi_enforce(crate::nip_fi_shadow::DENY_SET.by(Some(pubkey)));
-                        deny_nip_fi_auth(&conn, buzz_auth::DenialClass::AuthorizationDenied);
+                            .deny_nip_fi_enforce(refusal.by(Some(pubkey)));
+                        deny_nip_fi_auth(&conn, refusal.class);
                         return;
                     }
                 }
@@ -1029,7 +1103,10 @@ pub async fn handle_auth(event: nostr::Event, conn: Arc<ConnectionState>, state:
             // join default channels at, so a person is joined on admission to
             // the ones they have never been in, under this socket's effect
             // permits. Agents are not.
-            let auto_join = !state.config.require_relay_membership && !admitted_agent;
+            let auto_join = !admitted_agent
+                && !crate::members_only::for_tenant(&state, &conn.tenant)
+                    .await
+                    .unwrap_or(true);
             {
                 let state = Arc::clone(&state);
                 let tenant = conn.tenant.clone();
@@ -1047,10 +1124,7 @@ pub async fn handle_auth(event: nostr::Event, conn: Arc<ConnectionState>, state:
                     .await;
                     if auto_join {
                         crate::handlers::side_effects::auto_join_never_joined_channels(
-                            &tenant,
-                            &state,
-                            &pubkey.to_bytes(),
-                            &gate,
+                            &tenant, &state, pubkey, &gate,
                         )
                         .await;
                     } else {
@@ -1845,7 +1919,11 @@ pub(super) mod tests {
             Some(crate::nip_fi_core::NipFiSession::new("test-issuer", None)),
         );
         assert_eq!(
-            state.conn_manager.disconnect_nip_fi("test-issuer", &pubkey),
+            state.conn_manager.disconnect_nip_fi(
+                "test-issuer",
+                &pubkey,
+                buzz_auth::DenyScope::WholeKey
+            ),
             1
         );
         let admin_disconnect = harness.wire_frames().await;
@@ -2113,8 +2191,18 @@ pub(super) mod tests {
                     let mut state = (*auth_test_state_real_db_expect().await).clone();
                     state.nip_fi_deny_map = shadow.nip_fi_deny_map;
                     let state = std::sync::Arc::new(state);
+                    let community = state
+                        .db
+                        .ensure_configured_community("test.local")
+                        .await
+                        .expect("configure open community")
+                        .id;
+                    let assertion = buzz_auth::VerifiedAssertion::for_test(
+                        Some(key.public_key()),
+                        vec![chrono::Utc::now() + super::HOUR],
+                    );
                     let (mut t, event) =
-                        super::shadow_root_conn(&state, key.public_key(), &key, super::HOUR);
+                        super::shadow_root_conn_with(&state, community, assertion, &key, None);
                     handle_auth(event, std::sync::Arc::clone(&t.conn), state).await;
                     while let Ok(WsMessage::Text(text)) = t.send_rx.try_recv() {
                         ok_true |= is_ok_true(text.as_str());
@@ -2602,6 +2690,86 @@ pub(super) mod tests {
                 builder = builder.tag(Tag::parse(tag).unwrap());
             }
             builder.sign_with_keys(keys).unwrap()
+        }
+
+        #[tokio::test]
+        #[ignore = "requires Postgres"]
+        async fn virtual_client_root_refuses_separate_owner_before_link() {
+            let f = crate::nip_fi_core::tests::postgres_tests::Fixture::new(
+                sqlx::PgPool::connect(&crate::test_support::database_url())
+                    .await
+                    .unwrap(),
+            )
+            .await;
+            let client = nostr::Keys::generate();
+            f.edit(&client, true).await;
+            let key = client.public_key();
+            let tag = buzz_sdk::nip_oa::compute_auth_tag(&f.owner, &key, "").unwrap();
+            let (mut conn, _ctrl) = registered_pending_conn(&f.state, f.community, "client");
+            std::sync::Arc::get_mut(&mut conn).unwrap().nip_fi_assertion =
+                Some(f.assertion(&client, None).await);
+            handle_auth(
+                signed_auth(&client, "client", Some(serde_json::from_str(&tag).unwrap())),
+                conn.clone(),
+                f.state.clone(),
+            )
+            .await;
+            assert!(conn.cancel.is_cancelled());
+            assert!(
+                crate::handlers::auth::admitted_owner(&f.state, f.community, key, None)
+                    .await
+                    .unwrap_or_else(|_| panic!("read owner"))
+                    .is_none(),
+                "refused proof must not link an owner"
+            );
+        }
+
+        #[tokio::test]
+        #[ignore = "requires Postgres"]
+        async fn virtual_client_live_checks_observe_new_owner() {
+            let f = crate::nip_fi_core::tests::postgres_tests::Fixture::new(
+                sqlx::PgPool::connect(&crate::test_support::database_url())
+                    .await
+                    .unwrap(),
+            )
+            .await;
+            let client = nostr::Keys::generate();
+            f.edit(&client, true).await;
+            let key = client.public_key();
+            use crate::nip_fi_virtual_trust::{
+                live_grant_current, AudioFrameVerdict, AudioLiveGrant,
+            };
+            let session =
+                crate::nip_fi_core::NipFiSession::from_assertion(&f.assertion(&client, None).await);
+            let (conn, _ctrl) = registered_pending_conn(&f.state, f.community, "live");
+            f.state.conn_manager.set_authenticated_identity(
+                conn.conn_id,
+                key.to_bytes().to_vec(),
+                Some(session.clone()),
+            );
+            conn.community_control
+                .set_proven_identity(key.to_bytes().to_vec(), Some(session));
+            let audio =
+                AudioLiveGrant::new(&f.state, f.community, &conn.community_control).unwrap();
+            assert!(live_grant_current(&f.state, conn.conn_id).await.unwrap());
+            assert!(matches!(audio.check().await, AudioFrameVerdict::Admitted));
+            let scope = f.community;
+            for user in [key, f.owner.public_key()] {
+                f.state
+                    .db
+                    .ensure_user(scope, user.as_bytes())
+                    .await
+                    .unwrap();
+            }
+            assert!(f
+                .state
+                .db
+                .set_agent_owner(scope, key.as_bytes(), f.owner.public_key().as_bytes())
+                .await
+                .unwrap());
+            let root_current = live_grant_current(&f.state, conn.conn_id).await.unwrap();
+            let audio_current = matches!(audio.check().await, AudioFrameVerdict::Admitted);
+            assert_eq!((root_current, audio_current), (false, false));
         }
 
         /// An owner ban landing after AUTH's first checks but before its final
@@ -4117,7 +4285,7 @@ pub(super) mod tests {
             // the deny check. Insert the deny entry into the live map.
             let until = Utc::now() + Duration::seconds(3600);
             let merge =
-                deny_map_for_insert.merge_cross_pod_deny("test-issuer", &target, until, Utc::now());
+                deny_map_for_insert.merge_cross_pod_deny("test-issuer", &target, until, Utc::now);
             assert!(
                 matches!(merge, buzz_auth::CrossPodMergeResult::Merged),
                 "W_deny_straddle: deny entry must be inserted during the hook window"
@@ -4129,9 +4297,11 @@ pub(super) mod tests {
             // With the deny entry live, the scan finds exactly one session matching this
             // pubkey and closes it.
             let pubkey_bytes = target.to_bytes().to_vec();
-            let closed = state
-                .conn_manager
-                .disconnect_nip_fi("test-issuer", &pubkey_bytes);
+            let closed = state.conn_manager.disconnect_nip_fi(
+                "test-issuer",
+                &pubkey_bytes,
+                buzz_auth::DenyScope::WholeKey,
+            );
             assert_eq!(
                 closed, 1,
                 "W_deny_straddle: close scan must find exactly 1 registered session \
@@ -4220,6 +4390,14 @@ pub(super) mod tests {
             const ISSUER_A: &str = "https://issuer-a.example";
             const ISSUER_B: &str = "test-issuer"; // VerifiedAssertion::for_test
 
+            let mut state = Arc::try_unwrap(auth_test_state_real_db_expect().await)
+                .unwrap_or_else(|arc| (*arc).clone());
+            let community = state
+                .db
+                .ensure_configured_community("test.local")
+                .await
+                .expect("configure open community")
+                .id;
             let key = Keys::generate();
             let deadline = Utc::now() + Duration::hours(1);
             let assertion = VerifiedAssertion::for_test(Some(key.public_key()), vec![deadline]);
@@ -4231,7 +4409,6 @@ pub(super) mod tests {
             let (terminal_ctrl_tx, mut terminal_ctrl_rx) = mpsc::channel::<WsMessage>(1);
             let cancel = CancellationToken::new();
             let gate = crate::nip_fi_gate::SessionAdmissionGate::new(deadline, cancel.clone());
-            let community = buzz_core::tenant::CommunityId::from_uuid(Uuid::new_v4());
 
             let conn = Arc::new(crate::connection::ConnectionState {
                 refusal_budget: Default::default(),
@@ -4258,8 +4435,6 @@ pub(super) mod tests {
                 community_control: crate::state::CommunityConnectionControl::new(cancel.clone()),
             });
 
-            let mut state = Arc::try_unwrap(auth_test_state_real_db_expect().await)
-                .unwrap_or_else(|arc| (*arc).clone());
             let deny_map = Arc::new(NipFiDenyMap::new(
                 16,
                 [ISSUER_A, ISSUER_B]
@@ -4311,17 +4486,20 @@ pub(super) mod tests {
                     ISSUER_A,
                     &key.public_key(),
                     Utc::now() + Duration::seconds(3600),
-                    Utc::now(),
+                    Utc::now,
                 ),
                 buzz_auth::CrossPodMergeResult::Merged
             ));
             let pubkey_bytes = key.public_key().to_bytes().to_vec();
-            let closed = state
-                .conn_manager
-                .disconnect_nip_fi(ISSUER_A, &pubkey_bytes)
-                + state
-                    .community_connections
-                    .disconnect_nip_fi(ISSUER_A, &pubkey_bytes);
+            let closed = state.conn_manager.disconnect_nip_fi(
+                ISSUER_A,
+                &pubkey_bytes,
+                buzz_auth::DenyScope::WholeKey,
+            ) + state.community_connections.disconnect_nip_fi(
+                ISSUER_A,
+                &pubkey_bytes,
+                buzz_auth::DenyScope::WholeKey,
+            );
             assert_eq!(
                 closed, 0,
                 "issuer A's close scan must not match a session admitted under B"
@@ -4353,6 +4531,171 @@ pub(super) mod tests {
                 ok_true |= is_ok_true(t.as_str());
             }
             assert!(ok_true, "B session must receive OK(true)");
+        }
+
+        // ── W_cutoff_straddle: a cutoff disconnect lands between registration
+        // and the deny check.  The session registers through production
+        // `from_assertion`, with a signed `iat` far from registration time.
+        // `iat == C`: the scan sees and cancels it, and it is never admitted.
+        // `iat == C + 0.5`: the scan skips it, it is admitted, and redelivery
+        // leaves it open.  Mutation: recording registration time, or flooring
+        // the signed `iat`, flips one case.  [FI-TRACE-DENY-SET]
+        #[tokio::test]
+        #[ignore = "requires Postgres"]
+        async fn w_cutoff_straddle_old_token_is_cancelled_and_never_admitted() {
+            w_cutoff_straddle_body(false).await;
+        }
+
+        #[tokio::test]
+        #[ignore = "requires Postgres"]
+        async fn w_cutoff_straddle_fresh_token_is_admitted_and_survives_redelivery() {
+            w_cutoff_straddle_body(true).await;
+        }
+
+        async fn w_cutoff_straddle_body(fresh: bool) {
+            use buzz_auth::{
+                DenyEntry, DenyScope, IssuerCapacity, NipFiDenyMap, VerifiedAssertion,
+            };
+            use chrono::{Duration, Utc};
+            use std::collections::HashMap;
+            use std::sync::Arc;
+            use tokio::sync::mpsc;
+            use tokio_util::sync::CancellationToken;
+            use uuid::Uuid;
+
+            let key = Keys::generate();
+            let deadline = Utc::now() + Duration::hours(1);
+            let c = Utc::now().timestamp() - 120;
+            let iat =
+                chrono::DateTime::from_timestamp(c, if fresh { 500_000_000 } else { 0 }).unwrap();
+            let assertion = VerifiedAssertion::for_test(Some(key.public_key()), vec![deadline])
+                .with_issued_at_for_test(iat);
+
+            let challenge = "w-cutoff-straddle-challenge".to_string();
+            let (send_tx, mut send_rx) = mpsc::channel::<WsMessage>(8);
+            let (ctrl_tx, _ctrl_rx) = mpsc::channel::<WsMessage>(8);
+            let (terminal_ctrl_tx, mut terminal_ctrl_rx) = mpsc::channel::<WsMessage>(1);
+            let cancel = CancellationToken::new();
+            let gate = crate::nip_fi_gate::SessionAdmissionGate::new(deadline, cancel.clone());
+            let community = buzz_core::tenant::CommunityId::from_uuid(Uuid::new_v4());
+            let conn = Arc::new(crate::connection::ConnectionState {
+                refusal_budget: Default::default(),
+                conn_id: Uuid::new_v4(),
+                tenant: buzz_core::tenant::TenantContext::resolved(
+                    community,
+                    "test.local".to_string(),
+                ),
+                remote_addr: "127.0.0.1:1234".parse().unwrap(),
+                auth_state: std::sync::Mutex::new(AuthState::Pending {
+                    challenge: challenge.clone(),
+                    started_at: std::time::Instant::now(),
+                }),
+                subscriptions: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
+                send_tx,
+                ctrl_tx,
+                terminal_ctrl_tx,
+                cancel: cancel.clone(),
+                backpressure_count: Arc::new(std::sync::atomic::AtomicU8::new(0)),
+                grace_limit: 3,
+                nip_fi_assertion: Some(assertion),
+                session_deadline: Some(deadline),
+                nip_fi_gate: gate,
+                community_control: crate::state::CommunityConnectionControl::new(cancel.clone()),
+            });
+
+            let mut state = Arc::try_unwrap(auth_test_state_real_db_expect().await)
+                .unwrap_or_else(|arc| (*arc).clone());
+            let deny_map = Arc::new(NipFiDenyMap::new(
+                16,
+                vec![IssuerCapacity {
+                    issuer: "test-issuer".to_owned(),
+                    capacity: 16,
+                }],
+            ));
+            state.nip_fi_deny_map = Some(Arc::clone(&deny_map));
+            let state = Arc::new(state);
+            insert_test_community(&state, community).await;
+            state.conn_manager.register(
+                conn.conn_id,
+                conn.send_tx.clone(),
+                conn.ctrl_tx.clone(),
+                conn.terminal_ctrl_tx.clone(),
+                None,
+                cancel.clone(),
+                community,
+                Arc::clone(&conn.backpressure_count),
+                Arc::clone(&conn.subscriptions),
+                conn.grace_limit,
+                conn.community_control.clone(),
+            );
+
+            let auth_event = nostr::EventBuilder::new(nostr::Kind::Authentication, "")
+                .tag(nostr::Tag::parse(["relay", "ws://test.local"]).unwrap())
+                .tag(nostr::Tag::parse(["challenge", &challenge]).unwrap())
+                .sign_with_keys(&key)
+                .unwrap();
+            let (arrived_rx, release) =
+                crate::nip_fi_test_hooks::deny_set_check_hook::arm(community);
+            let handle = tokio::spawn(handle_auth(
+                auth_event,
+                Arc::clone(&conn),
+                Arc::clone(&state),
+            ));
+            tokio::time::timeout(std::time::Duration::from_secs(5), arrived_rx)
+                .await
+                .expect("handler must reach before_deny_set_check within 5s")
+                .expect("arrived channel closed");
+
+            let scope = DenyScope::IssuedThrough(c);
+            let entry = DenyEntry {
+                until: Utc::now() + Duration::seconds(3600),
+                scope,
+            };
+            assert!(matches!(
+                deny_map.merge_cross_pod_deny("test-issuer", &key.public_key(), entry, Utc::now),
+                buzz_auth::CrossPodMergeResult::Merged
+            ));
+            let pubkey_bytes = key.public_key().to_bytes().to_vec();
+            let closed = state
+                .conn_manager
+                .disconnect_nip_fi("test-issuer", &pubkey_bytes, scope);
+            assert_eq!(closed, usize::from(!fresh), "the scan sees only iat <= C");
+
+            release.notify_one();
+            tokio::time::timeout(std::time::Duration::from_secs(5), handle)
+                .await
+                .expect("handle_auth must return within 5s after hook release")
+                .expect("handle_auth task must not panic");
+
+            // `AuthState` turns Authenticated before the barrier; admission
+            // is `mark_admitted`, i.e. the admitted index entry.
+            let admitted = state
+                .conn_manager
+                .has_admitted_connection(community, &pubkey_bytes);
+            let mut ok_true = false;
+            while let Ok(WsMessage::Text(t)) = send_rx.try_recv() {
+                ok_true |= is_ok_true(t.as_str());
+            }
+            if fresh {
+                assert!(admitted && ok_true, "iat > C must be admitted");
+                for _ in 0..3 {
+                    assert_eq!(
+                        state
+                            .conn_manager
+                            .disconnect_nip_fi("test-issuer", &pubkey_bytes, scope),
+                        0
+                    );
+                }
+                assert!(!cancel.is_cancelled(), "iat > C survives redelivery");
+            } else {
+                assert!(cancel.is_cancelled(), "iat == C must be cancelled");
+                assert!(!admitted, "iat == C must never reach mark_admitted");
+                assert!(!ok_true, "iat == C must never get OK(true)");
+                assert!(
+                    terminal_ctrl_rx.try_recv().is_ok(),
+                    "iat == C must get a terminal denial"
+                );
+            }
         }
 
         /// True iff `frame` is a NIP-01 `["OK", <id>, true, ...]` acceptance.
@@ -4466,7 +4809,7 @@ pub(super) mod tests {
                 "test-issuer",
                 &denied_key,
                 Utc::now() + Duration::hours(1),
-                Utc::now(),
+                Utc::now,
             );
             assert!(matches!(merge, buzz_auth::CrossPodMergeResult::Merged));
             state.nip_fi_deny_map = Some(deny_map);
@@ -4491,9 +4834,11 @@ pub(super) mod tests {
 
             // The close scan runs while the connection is still unproven: it
             // must miss it, leaving the handler's check as the only defence.
-            let closed = state
-                .conn_manager
-                .disconnect_nip_fi("test-issuer", &key.public_key().to_bytes());
+            let closed = state.conn_manager.disconnect_nip_fi(
+                "test-issuer",
+                &key.public_key().to_bytes(),
+                buzz_auth::DenyScope::WholeKey,
+            );
             assert_eq!(closed, 0, "close scan must miss the unproven connection");
             assert!(!cancel.is_cancelled());
 
@@ -5135,6 +5480,53 @@ pub(super) mod tests {
                     harness.assert_fi_terminal(buzz_auth::DenialClass::AuthorizationDenied);
                 }
             }
+        }
+
+        /// While the deny map restores, root AUTH refuses with the
+        /// `authorization unavailable` terminal frame and a bare close, never
+        /// `authorization denied`.
+        #[tokio::test]
+        #[ignore = "requires Postgres — runs in postgres-ci nextest lane"]
+        async fn fi_restoring_deny_map_emits_terminal_authorization_unavailable() {
+            let pool = sqlx::PgPool::connect(&crate::test_support::database_url())
+                .await
+                .expect("PostgreSQL must be available");
+            let mut state = (*state_with_pool(pool, |_| {}).await).clone();
+            let deny_map = std::sync::Arc::new(buzz_auth::NipFiDenyMap::new(
+                16,
+                vec![buzz_auth::IssuerCapacity {
+                    issuer: "test-issuer".to_owned(),
+                    capacity: 16,
+                }],
+            ));
+            deny_map.begin_restore();
+            state.nip_fi_deny_map = Some(deny_map);
+            let state = std::sync::Arc::new(state);
+            let mut harness = AuthHarness::new(true);
+            let community = *harness.conn.tenant.community().as_uuid();
+            sqlx::query("INSERT INTO communities (id, host) VALUES ($1, $2)")
+                .bind(community)
+                .bind(format!("fi-restoring-{}.example", community.simple()))
+                .execute(state.db.pool())
+                .await
+                .expect("insert community");
+            harness.run(harness.auth_event(), state).await;
+            assert_eq!(
+                harness
+                    .terminal_rx
+                    .try_recv()
+                    .expect("terminal denial frame"),
+                crate::nip_fi_session::denial_frame(
+                    crate::nip_fi_session::NipFiWsRoute::Root,
+                    buzz_auth::DenialClass::AuthorizationUnavailable,
+                ),
+            );
+            assert!(harness.conn.cancel.is_cancelled());
+            assert_eq!(
+                *harness.conn.community_control.disconnect_reason().borrow(),
+                None,
+                "a bare close, never the 1008 of a revocation"
+            );
         }
 
         /// Carl's coverage gap: a matching-key FI connection whose pubkey is

@@ -54,7 +54,7 @@ mod postgres_tests {
             assert_eq!(body["requires_nip_fi"], required);
             let record = state
                 .db
-                .lookup_community_by_host(&host)
+                .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
                 .await
                 .unwrap()
                 .unwrap();
@@ -130,14 +130,14 @@ mod postgres_tests {
         assert_eq!(read_json(refusal).await["code"], "nip_fi_binding_required");
         assert!(state
             .db
-            .lookup_community_by_host(&outside)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &outside)
             .await
             .unwrap()
             .is_none());
         let host = control.replacen("acme.", "policy-3.", 1);
         let record = state
             .db
-            .lookup_community_by_host(&host)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &host)
             .await
             .unwrap()
             .unwrap();
@@ -187,7 +187,7 @@ mod postgres_tests {
         assert_eq!(read_json(response).await["code"], "nip_fi_binding_required");
         assert!(state
             .db
-            .lookup_community_by_host(&outside)
+            .lookup_community_by_host(buzz_db::Scope::Fleet, &outside)
             .await
             .unwrap()
             .is_none());

@@ -123,7 +123,7 @@ async fn deliver_reminders(
     let now_secs = chrono::Utc::now().timestamp();
     let due = match scheduler_state
         .db
-        .query_due_reminders(now_secs, scheduler_batch_limit)
+        .query_due_reminders(buzz_db::Scope::Fleet, now_secs, scheduler_batch_limit)
         .await
     {
         Ok(reminders) => reminders,
@@ -168,7 +168,7 @@ async fn deliver_reminders(
         match scheduler_state
             .db
             .claim_due_reminder_with_stamp(
-                reminder.community_id,
+                buzz_db::Scope::Community(reminder.community_id),
                 &reminder.id,
                 reminder.created_at,
                 delivery_stamp,
@@ -202,7 +202,7 @@ async fn deliver_reminders(
             if let Err(release_err) = scheduler_state
                 .db
                 .release_due_reminder(
-                    reminder.community_id,
+                    buzz_db::Scope::Community(reminder.community_id),
                     &reminder.id,
                     reminder.created_at,
                     delivery_stamp,

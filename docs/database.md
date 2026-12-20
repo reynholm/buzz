@@ -51,12 +51,22 @@ The move to declarative, out-of-band schema changes is in progress. Until it
 finishes, existing triggers, functions, and foreign keys stay in place as
 backstops. They are removed one at a time, after their application replacement
 has shipped and been verified. They are not removed early, and new ones are not
-added.
+added. The static migration lint records retained relay definitions in
+`crates/buzz-migration-lint/src/legacy_relay_schema.sha256`. Remove the matching
+entry when its object retires.
 
 ## Rules for changes now
 
 These rules apply to every change, starting now, including changes that touch
 only one table.
+
+### Inspecting tenant predicates
+
+Run `cargo run --locked -p buzz-scope-lint -- crates/buzz-db` to inspect
+tenant predicates in the Rust data store. The analyzer takes table names
+from the community-deletion catalog and reports the source location of
+each statement it cannot verify. Existing runtime checks and PostgreSQL
+tests still enforce the migration and authorization behavior.
 
 ### 1. No new triggers or functions
 
@@ -99,6 +109,12 @@ Contract*). A table without a trigger has no database backstop. Every serving
 writer of a fenced table already goes through admission. The remaining
 fence-retirement work drops the fence triggers and functions, and MUST also
 update ARCHITECTURE.md § *Dual enforcement*.
+
+Single-table deletion guards also run in the owning Rust transactions. The
+catalog accepts their absence while the fork retains their published SQL for
+mixed versions. The catalog continues to require
+`community_deletion_lock_key(uuid)` while current writers call it.
+
 
 **New tenant-owned tables use application admission.** Startup and deletion validation
 no longer require a fence on any table; they pass with every universal fence
@@ -184,9 +200,11 @@ PR follows this checklist. All in the same PR:
       `community_id NOT NULL` and key-leads-with-`community_id` lints fail.
 - [ ] Choose and implement its community-deletion disposition in
       `crates/buzz-db/src/store/deletion.rs`:
-  - **sever:** set the provenance column to `NULL` in the `purge_postgres`
-    transaction, as `product_feedback` and `rate_limit_violations` are;
-  - **delete and verify:** add it to `RELAY_ADMIN_TABLES` with a row source,
+  - **sever:** add the table, its provenance column and the `SET` clause
+    that clears it to `PROVENANCE_TABLES`, so `purge_postgres` sets that
+    column to `NULL` and checks that no row still names the community, as it
+    does for `product_feedback` and `rate_limit_violations`;
+  - **delete and verify:** add it to `RELAY_ADMIN_TABLES` with a predicate,
     as the `relay_admin_*` tables are; or
   - **retain on purpose:** add no deletion code, and state the reason in a
     comment beside the table's migration and in the PR, as
@@ -243,8 +261,9 @@ holding a write-blocking lock. Scans that do not block writes, such as
 - A repair script MUST respect community deletion, as
   [ARCHITECTURE.md](../ARCHITECTURE.md) § *Supported Writer Contract*
   requires of operator maintenance. Each batch MUST take
-  `pg_advisory_xact_lock_shared(community_deletion_lock_key(<community>))` for
-  every community it touches. After taking the lock, in the same
+  `pg_advisory_xact_lock_shared(hashtextextended('buzz-community-deletion:' || <community>::text, 0))`
+  for every community it touches (the key `deletion::community_deletion_lock_key`
+  builds). After taking the lock, in the same
   transaction, it MUST read the community's state and touch only rows whose
   community has `deletion_state = 'active'` and `deleted_at IS NULL`, as
   `DeletionStore::guard_transaction` does. Selecting active communities
@@ -275,12 +294,12 @@ apply:
 
 | Location | What goes there |
 |---|---|
-| `migrations/NNNN_<name>.sql` | The forward migration for existing databases. Use the next free number; rebase and renumber on a collision. Never edit a merged migration: its checksum changes, and relays that run the migrator fail with sqlx `VersionMismatch`. Fix forward in a new migration. |
+| `migrations/YYYYMMDDHHMMSS_<name>.sql` | The forward migration for existing databases. Run `just new-migration <name>` to allocate a UTC timestamp. Sequential relay versions through 0091 and gateway versions through 0008 keep their existing names and checksums. Fix forward in a new migration. |
 | `schema/tables/public/<table>.sql` | The table's final `CREATE TABLE` and its `CREATE INDEX` statements, one table per file. This is the declarative schema source. |
 | `schema/schema.sql` | An `\i` line for each new file, after the tables it depends on. |
-| `schema/types/`, `schema/partitions/`, `schema/seeds/` | The matching non-table objects. The layout test permits nothing else here. Rule 1 forbids any addition to `functions/` and `triggers/`. |
+| `schema/types/`, `schema/sequences/`, `schema/partitions/`, `schema/seeds/` | The matching non-table objects. The layout test permits nothing else here. Rule 1 forbids any addition to `functions/` and `triggers/`. |
 | `scripts/reconcile-schema-after-pgschema.sql` | Idempotent convergence, plus a live assertion, for anything `pgschema` does not preserve: seed rows, some storage parameters, partition attachment, and the shapes listed in AGENTS.md *Common Gotchas* #7. |
-| `crates/buzz-push-gateway/migrations/` **and** the relay copies | The six `push_gateway_*` tables have two homes. The gateway applies its own migration history to its own database, through a pre-install/pre-upgrade Helm Job ([push-gateway-deployment.md](push-gateway-deployment.md)). The relay schema also defines them: `migrations/` (`0015`, `0043`, `0045`, `0061`), `schema/tables/public/push_gateway_*.sql`, and `schema/seeds/push_gateway_*.sql`. Until the duplication is removed, a gateway schema change goes in both, as relay `0061` mirrors gateway `0006`. Every rule here applies to both. The target is for the gateway to own its tables alone, in its own migrations and declarative schema; do not add new gateway tables to the relay schema. |
+| `crates/buzz-push-gateway/migrations/`, `crates/buzz-push-gateway/schema/`, **and** the relay copies | The six `push_gateway_*` tables have two homes. The gateway applies its own migration history to its own database, through a pre-install/pre-upgrade Helm Job ([push-gateway-deployment.md](push-gateway-deployment.md)). `crates/buzz-push-gateway/schema/tables/public/` holds the gateway's declarative end state, one table per file; its parity test fails when it drifts from the gateway migrations. The relay schema also defines them: `migrations/` (`0015`, `0043`, `0045`, `0061`), `schema/tables/public/push_gateway_*.sql`, and `schema/seeds/push_gateway_*.sql`. Until the duplication is removed, a gateway schema change goes in both, as relay `0061` mirrors gateway `0006`. Every rule here applies to both. The target is for the gateway to own its tables alone, in its own migrations and declarative schema; do not add new gateway tables to the relay schema. |
 
 A fresh desired-state database and a migrated database MUST converge on the
 same live catalog. The desired-state layout test in
@@ -426,7 +445,8 @@ parity assertion on the table for that window.
 
 ### 6. Bound every lock and statement
 
-- Every migration MUST start with `SET LOCAL lock_timeout`, and SHOULD set
+- Every migration MUST start with a bounded `SET LOCAL lock_timeout` or the
+  equivalent expression that preserves a stricter caller timeout, and SHOULD set
   `SET LOCAL statement_timeout` when a statement can scan. A migration that
   cannot get its lock fails and is retried. It MUST NOT queue behind
   traffic on a hot table.

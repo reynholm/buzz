@@ -1,8 +1,10 @@
 //! Channel media policy, separate from Blossom proof/community admission.
 use super::media::MediaDenial;
+use crate::deploy_drain::{run_accepted, WorkKind};
 use crate::state::AppState;
 use buzz_core::TenantContext;
 use buzz_media::{auth::BlossomStrictness, MediaError};
+use std::sync::Arc;
 
 /// Startup-selected rollout policy. Off preserves the current community gate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -36,9 +38,62 @@ impl MediaReadMode {
     }
 }
 
+/// Background shadow evaluations one relay process runs at once. This bounds
+/// spawned tasks and their memory, not database work: evaluations still share
+/// the media authorization slots, and one that waits 500 ms for a slot counts
+/// `reason="capacity"`. A read that finds no permit free is not evaluated and
+/// counts `reason="skipped"`.
+pub(crate) const SHADOW_EVALUATIONS: usize = 64;
+
 /// Authorize the parent hash before any blob/thumbnail/range information.
 /// The tenant sidecar is a cheap first gate before the new DB lookup.
+/// Shadow never refuses, so it evaluates in the background and the read
+/// proceeds without waiting for the lookup.
 pub(super) async fn enforce_read(
+    state: &Arc<AppState>,
+    tenant: &TenantContext,
+    path: &str,
+    pubkey: &[u8],
+    strictness: BlossomStrictness,
+) -> Result<(), MediaDenial> {
+    match state.config.media_read_mode {
+        MediaReadMode::Off => Ok(()),
+        MediaReadMode::Enforce => evaluate_read(state, tenant, path, pubkey, strictness).await,
+        MediaReadMode::Shadow => {
+            let Ok(permit) = Arc::clone(&state.media_shadow_permits).try_acquire_owned() else {
+                metrics::counter!("buzz_media_read_access_total", "mode" => "shadow", "reason" => "skipped")
+                    .increment(1);
+                return Ok(());
+            };
+            let work = if state.config.deploy_control_token.is_some() {
+                match state.deploy_drain.try_admit_root(WorkKind::Background) {
+                    Ok(work) => Some(work),
+                    Err(_) => {
+                        metrics::counter!("buzz_media_read_access_total", "mode" => "shadow", "reason" => "draining")
+                            .increment(1);
+                        return Ok(());
+                    }
+                }
+            } else {
+                None
+            };
+            let (state, tenant, path, pubkey) = (
+                Arc::clone(state),
+                tenant.clone(),
+                path.to_owned(),
+                pubkey.to_vec(),
+            );
+            tokio::spawn(run_accepted(work, async move {
+                let _permit = permit;
+                // Shadow evaluation returns Ok after counting its outcome.
+                let _ = evaluate_read(&state, &tenant, &path, &pubkey, strictness).await;
+            }));
+            Ok(())
+        }
+    }
+}
+
+async fn evaluate_read(
     state: &AppState,
     tenant: &TenantContext,
     path: &str,
@@ -46,9 +101,6 @@ pub(super) async fn enforce_read(
     strictness: BlossomStrictness,
 ) -> Result<(), MediaDenial> {
     let mode = state.config.media_read_mode;
-    if mode == MediaReadMode::Off {
-        return Ok(());
-    }
     let hash = path
         .split('.')
         .next()

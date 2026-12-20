@@ -141,24 +141,24 @@ async fn replace_parameterized_event_in_transaction_impl(
         let parts = tag.as_slice();
         parts.len() >= 2 && parts[0] == "d" && parts[1] == d_tag
     });
-    let read_state_t_tag_count = event
-        .tags
-        .iter()
-        .filter(|tag| {
-            let parts = tag.as_slice();
-            parts.len() == 2 && parts[0] == "t" && parts[1] == "read-state"
-        })
-        .count();
     let is_nip_rs = kind_i32 == buzz_core::kind::KIND_READ_STATE as i32
         && d_tag_count == 1
         && has_exact_d_tag
-        && d_tag.strip_prefix("read-state:").is_some_and(|slot| {
-            slot.len() == 32
+        && d_tag.split_once(':').is_some_and(|(namespace, slot)| {
+            matches!(
+                namespace,
+                "read-state" | "read-state-unread-v2" | "thread-follows"
+            ) && slot.len() == 32
                 && slot
                     .bytes()
                     .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
-        })
-        && read_state_t_tag_count == 1;
+                && event
+                    .tags
+                    .iter()
+                    .filter(|tag| tag.as_slice() == ["t", namespace])
+                    .count()
+                    == 1
+        });
     let is_buzz_mesh_status = kind_i32 == buzz_core::kind::KIND_BOOKMARK_SET as i32
         && d_tag.starts_with("buzz-mesh-member-status:")
         && event.tags.iter().any(|tag| {
@@ -289,13 +289,18 @@ async fn replace_parameterized_event_in_transaction_impl(
                      WHERE community_id = $1 AND kind = $2 AND pubkey = $3 AND d_tag = $4 AND deleted_at IS NULL"
                 )
             };
-            sqlx::query(statement)
+            let retired = sqlx::query_as(statement)
                 .bind(community_id.as_uuid())
                 .bind(kind_i32)
                 .bind(pubkey_bytes.as_slice())
                 .bind(d_tag)
-                .execute(tx.conn())
+                .fetch_all(tx.conn())
                 .await?;
+            crate::user_mentions::stage_removed(
+                tx,
+                &crate::user_mentions::removed_from_rows(retired),
+            )
+            .await?;
 
             if is_nip_rs {
                 let previous_value = previous_nip_rs_hard_delete.as_deref().unwrap_or_default();
@@ -373,7 +378,7 @@ async fn replace_parameterized_event_in_transaction_impl(
                 .execute(tx.conn())
                 .await
             {
-                tracing::warn!(error = %rollback_error, "parameterized replacement savepoint rollback failed");
+                tracing::warn!(error_kind = %crate::error::sqlx_error_kind(&rollback_error), "parameterized replacement savepoint rollback failed");
             }
             return Err(error);
         }
@@ -382,8 +387,14 @@ async fn replace_parameterized_event_in_transaction_impl(
         .execute(tx.conn())
         .await?;
     if status == ParameterizedReplaceStatus::Inserted {
-        crate::store::event_follow_up::after_admitted_insert(tx, incoming_id, kind_i32, channel_id)
-            .await?;
+        crate::store::event_follow_up::after_admitted_insert(
+            tx,
+            incoming_id,
+            created_at,
+            kind_i32,
+            channel_id,
+        )
+        .await?;
     }
 
     Ok(ParameterizedReplaceResult::new(
@@ -409,7 +420,7 @@ macro_rules! replacement_scope {
     };
     (global) => {
         "WHERE community_id = $1 AND kind = $2 AND pubkey = $3 \
-         AND channel_id IS NULL AND deleted_at IS NULL"
+         AND (channel_id IS NULL OR channel_id = '00000000-0000-0000-0000-000000000000'::uuid) AND deleted_at IS NULL"
     };
 }
 
@@ -522,14 +533,16 @@ pub(crate) async fn replace_addressable_event_under_lock(
         .await?;
 
     // Soft-delete the old event (if any).
-    let mut supersede = sqlx::query(supersede_sql)
+    let mut supersede = sqlx::query_as(supersede_sql)
         .bind(community_id.as_uuid())
         .bind(kind_i32)
         .bind(pubkey_bytes.as_slice());
     if let Some(channel_id) = channel_id {
         supersede = supersede.bind(channel_id);
     }
-    supersede.execute(tx.conn()).await?;
+    let retired = supersede.fetch_all(tx.conn()).await?;
+    crate::user_mentions::stage_removed(tx, &crate::user_mentions::removed_from_rows(retired))
+        .await?;
 
     // Insert the new event inside the same transaction.
     let sig_bytes = event.sig.serialize();
@@ -570,6 +583,7 @@ pub(crate) async fn replace_addressable_event_under_lock(
     crate::store::event_follow_up::after_admitted_insert(
         tx,
         event.id.as_bytes().as_slice(),
+        created_at,
         kind_i32,
         channel_id,
     )
@@ -1230,6 +1244,42 @@ mod postgres_tests {
                 true,
             ),
             (
+                "NIP-RS unread record",
+                Path::Parameterized,
+                buzz_core::kind::KIND_READ_STATE as u16,
+                Some(format!("read-state-unread-v2:{}", "a".repeat(32))),
+                vec![["t", "read-state-unread-v2"]],
+                people_p(),
+                true,
+            ),
+            (
+                "NIP-RS unread prefix with read-state tag",
+                Path::Parameterized,
+                buzz_core::kind::KIND_READ_STATE as u16,
+                Some(format!("read-state-unread-v2:{}", "b".repeat(32))),
+                vec![["t", "read-state"]],
+                people_p(),
+                false,
+            ),
+            (
+                "NIP-RS thread follows",
+                Path::Parameterized,
+                buzz_core::kind::KIND_READ_STATE as u16,
+                Some(format!("thread-follows:{}", "a".repeat(32))),
+                vec![["t", "thread-follows"]],
+                people_p(),
+                true,
+            ),
+            (
+                "NIP-RS thread follows with read-state tag",
+                Path::Parameterized,
+                buzz_core::kind::KIND_READ_STATE as u16,
+                Some(format!("thread-follows:{}", "b".repeat(32))),
+                vec![["t", "read-state"]],
+                people_p(),
+                false,
+            ),
+            (
                 "mesh status",
                 Path::Parameterized,
                 buzz_core::kind::KIND_BOOKMARK_SET as u16,
@@ -1576,6 +1626,73 @@ mod postgres_tests {
         .await
         .expect("count live NIP-RS rows");
         assert_eq!(live, 0, "watermark must block stale resurrection");
+    }
+
+    #[tokio::test]
+    #[ignore = "requires Postgres"]
+    async fn thread_follows_replacement_purges_and_refuses_stale_replay() {
+        use nostr::{EventBuilder, Keys, Kind, Tag, Timestamp};
+
+        let db = setup_db().await;
+        let community = CommunityId::from_uuid(make_community(&db.pool).await);
+        let keys = Keys::generate();
+        let base = Timestamp::now().as_secs();
+        let rows = |d_tag: String| {
+            let pool = db.pool.clone();
+            let pubkey = keys.public_key().to_bytes();
+            async move {
+                let count: i64 = sqlx::query_scalar(
+                    "SELECT count(*) FROM events WHERE community_id=$1 AND kind=30078 AND pubkey=$2 AND d_tag=$3",
+                )
+                .bind(community.as_uuid())
+                .bind(pubkey)
+                .bind(&d_tag)
+                .fetch_one(&pool)
+                .await
+                .expect("count rows");
+                count
+            }
+        };
+        // Only the matching `t` tag makes a thread-follows record retention
+        // free; a mismatched one stays an ordinary replaceable event.
+        for (slot, t, conforming) in [("a", "thread-follows", true), ("b", "read-state", false)] {
+            let d_tag = format!("thread-follows:{}", slot.repeat(32));
+            let version = |offset: u64, content: &str| {
+                EventBuilder::new(
+                    Kind::Custom(buzz_core::kind::KIND_READ_STATE as u16),
+                    content,
+                )
+                .tags(vec![
+                    Tag::parse(["d", d_tag.as_str()]).expect("d tag"),
+                    Tag::parse(["t", t]).expect("t tag"),
+                ])
+                .custom_created_at(Timestamp::from(base + offset))
+                .sign_with_keys(&keys)
+                .expect("sign")
+            };
+            let (old, new) = (version(0, "old"), version(1, "new"));
+            for ev in [&old, &new] {
+                assert!(
+                    db.replace_parameterized_event(community, ev, &d_tag, None)
+                        .await
+                        .expect("publish")
+                        .1
+                );
+            }
+            assert_eq!(
+                rows(d_tag.clone()).await,
+                if conforming { 1 } else { 2 },
+                "{t}: only a conforming replaced record is purged"
+            );
+            assert!(
+                !db.replace_parameterized_event(community, &old, &d_tag, None)
+                    .await
+                    .expect("stale replay")
+                    .1,
+                "{t}: a stale resend must be refused"
+            );
+            assert_eq!(rows(d_tag.clone()).await, if conforming { 1 } else { 2 });
+        }
     }
 
     #[tokio::test]
@@ -2486,6 +2603,8 @@ mod postgres_tests {
         let nip_rs = buzz_core::kind::KIND_READ_STATE as u16;
         let mesh = buzz_core::kind::KIND_BOOKMARK_SET as u16;
         let read_state_d = format!("read-state:{}", "b".repeat(32));
+        let unread_d = format!("read-state-unread-v2:{}", "b".repeat(32));
+        let follows_d = format!("thread-follows:{}", "b".repeat(32));
         let mesh_d = "buzz-mesh-member-status:purge-test".to_string();
         let tag = |parts: &[&str]| parts.iter().map(|p| p.to_string()).collect::<Vec<_>>();
         let t_read_state = tag(&["t", "read-state"]);
@@ -2499,6 +2618,37 @@ mod postgres_tests {
                 read_state_d.clone(),
                 vec![tag(&["d", &read_state_d]), t_read_state.clone()],
                 true,
+            ),
+            (
+                "nip-rs unread record",
+                nip_rs,
+                unread_d.clone(),
+                vec![tag(&["d", &unread_d]), tag(&["t", "read-state-unread-v2"])],
+                true,
+            ),
+            (
+                "nip-rs thread follows",
+                nip_rs,
+                follows_d.clone(),
+                vec![tag(&["d", &follows_d]), tag(&["t", "thread-follows"])],
+                true,
+            ),
+            (
+                "nip-rs unread record with read-state tag",
+                nip_rs,
+                unread_d.clone(),
+                vec![tag(&["d", &unread_d]), t_read_state.clone()],
+                false,
+            ),
+            (
+                "nip-rs read-state slot with unread tag",
+                nip_rs,
+                read_state_d.clone(),
+                vec![
+                    tag(&["d", &read_state_d]),
+                    tag(&["t", "read-state-unread-v2"]),
+                ],
+                false,
             ),
             (
                 "nip-rs without t tag",
@@ -2680,8 +2830,9 @@ mod postgres_tests {
 
         for (label, kind, d_tag, tags, purged) in cases {
             if migration {
-                // Trigger half of the parity table: a pre-0009 writer's plain
-                // soft delete, classified only by the 0009/0011/0019 triggers.
+                // SQL-only deletions still use the published triggers.
+                // The installed triggers predate the unread and follow namespaces.
+                let legacy_purged = purged && d_tag != unread_d && d_tag != follows_d;
                 let (_, id, _) = store(label, kind, d_tag.clone(), tags.clone()).await;
                 sqlx::query("UPDATE events SET deleted_at = NOW() WHERE community_id=$1 AND id=$2")
                     .bind(community.as_uuid())
@@ -2691,7 +2842,7 @@ mod postgres_tests {
                     .expect("legacy soft delete");
                 assert_eq!(
                     state(id).await,
-                    expected(purged),
+                    expected(legacy_purged),
                     "{label}: trigger classification"
                 );
             }

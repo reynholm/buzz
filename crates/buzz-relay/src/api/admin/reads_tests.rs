@@ -297,6 +297,7 @@ async fn community_reads_serve_operators_and_moderators_and_refuse_non_staff() {
     community(&pool, &host).await;
     let moderator = nostr::Keys::generate();
     buzz_db::Db::from_pool(pool.clone())
+        .control_plane()
         .upsert_relay_operator(
             &moderator.public_key().to_bytes(),
             "moderator",
@@ -575,6 +576,7 @@ async fn member_lookup_reports_staff_only_to_a_signed_caller() {
     community(&pool, &host).await;
     let moderator = nostr::Keys::generate();
     buzz_db::Db::from_pool(pool.clone())
+        .control_plane()
         .upsert_relay_operator(
             &moderator.public_key().to_bytes(),
             "moderator",
@@ -896,6 +898,13 @@ fn every_route() -> Vec<(&'static str, String, Check)> {
         ("GET", "/operators".into(), Operator),
         ("PUT", format!("/operators/{PK}"), Operator),
         ("DELETE", format!("/operators/{PK}"), Operator),
+        ("GET", format!("/agents/{PK}/rate-tier"), Operator),
+        ("PUT", format!("/agents/{PK}/rate-tier"), Operator),
+        ("GET", "/backfills".into(), Operator),
+        ("GET", "/backfills/example.backfill".into(), Operator),
+        ("POST", "/backfills/example.backfill/pause".into(), Operator),
+        ("GET", "/migration-write-limit".into(), Operator),
+        ("PUT", "/migration-write-limit".into(), Operator),
         ("GET", "/communities".into(), View),
         ("GET", format!("/members/search?{host}&q=a"), View),
         ("GET", format!("/members/{PK}?{host}"), View),

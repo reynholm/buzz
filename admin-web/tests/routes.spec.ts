@@ -294,7 +294,9 @@ test("feedback filters keep long community names usable", async ({ page }) => {
   }
 });
 
-test("feedback status is stored locally by feedback id", async ({ page }) => {
+test("feedback status is read from the relay and can be filtered", async ({
+  page,
+}) => {
   await page.route("**/api/admin/v1/feedback", (route) =>
     route.fulfill({
       contentType: "application/json",
@@ -306,6 +308,7 @@ test("feedback status is stored locally by feedback id", async ({ page }) => {
           submitterPubkey: "21".repeat(32),
           category: "bug",
           bodySummary: "Composer freezes after sleep",
+          status: "reviewed",
           receivedAt: new Date().toISOString(),
         },
       ]),
@@ -313,12 +316,11 @@ test("feedback status is stored locally by feedback id", async ({ page }) => {
   );
 
   await page.goto("/feedback");
-  await page.getByRole("checkbox", { name: "Acted on" }).check();
-  await page.reload();
-  await expect(page.getByRole("checkbox", { name: "Acted on" })).toBeChecked();
-  await page.getByLabel("Status").selectOption("acted-on");
-  await expect(page.getByText("Composer freezes after sleep")).toBeVisible();
-  await page.getByLabel("Status").selectOption("pending");
+  const record = page.locator(".feedback-record");
+  await expect(record.getByText("Reviewed", { exact: true })).toBeVisible();
+  await page.getByLabel("Status").selectOption("reviewed");
+  await expect(record.getByText("Composer freezes after sleep")).toBeVisible();
+  await page.getByLabel("Status").selectOption("new");
   await expect(page.getByText("No matching feedback.")).toBeVisible();
 });
 
@@ -328,6 +330,10 @@ test("feedback attachments render from imeta without raw markdown", async ({
   const id = "feedback-with-attachments";
   const imageUrl = `https://design.buzz.xyz/media/${"a".repeat(64)}.png`;
   const fileUrl = `https://design.buzz.xyz/media/${"b".repeat(64)}.txt`;
+  await page.route(
+    `**/api/admin/v1/feedback/${id}/attachments/${"a".repeat(64)}`,
+    (route) => route.fulfill({ contentType: "image/png", body: "bytes" }),
+  );
   await page.route(`**/api/admin/v1/feedback/${id}`, (route) =>
     route.fulfill({
       contentType: "application/json",

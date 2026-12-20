@@ -3,6 +3,7 @@ on:
   push:
     branches: [main, release]
   pull_request:
+  merge_group:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
@@ -34,15 +35,18 @@ jobs:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
           fetch-depth: 2
-      - uses: cashapp/activate-hermit@cea9af7913204a965fd488637a8d1811bba2e616 # v1
+      - uses: ./.github/actions/setup
       # The first call of each Hermit tool downloads it. A stalled Node download
       # hung the selection step until this job's cap cancelled every gate. One
       # invocation fetches both tools, so its worst case (under 6 minutes)
       # still leaves the rest of the job inside the 10-minute cap.
       - name: Fetch Hermit tools
         run: scripts/ci-hermit-retry.sh sh -c './bin/node --version && ./bin/just --version'
+      # The merge queue runs every suite; ci-runtime-selection.mjs selects
+      # them all without filter outputs.
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
+        if: github.event_name != 'merge_group'
         with:
           # PR files come from GitHub's PR diff. A tokenless comparison uses the
           # checked-out merge commit and can include newer, unrelated base changes.
@@ -97,6 +101,10 @@ jobs:
             desktop-rust:
               - 'desktop/src-tauri/**'
             web:
+              - '.github/workflows/ci.yml'
+              - '.github/workflows/_ci-clients.yml'
+              - 'scripts/ci-apt-retry.sh'
+              - 'Justfile'
               - 'web/**'
               - 'pnpm-lock.yaml'
             mobile:
@@ -217,6 +225,7 @@ jobs:
       desktop_rust: ${{ needs.changes.outputs.desktop-rust == 'true' }}
       lane: required
 
+  # Not a required check, so the merge queue skips its release-link builds.
   rust-cross-compile-domain:
     name: Rust Cross-Compile
     needs: [changes]

@@ -1,14 +1,17 @@
 //! Private deployment moderation API.
 //!
 //! Every route is a view (moderation read), act (mutation) or operator
-//! (`/operators`) route; see [`auth`] for the rule. In `nip98` mode every route
+//! route; see [`auth`] for the rule. In `nip98` mode every route
 //! needs a signed, rostered staff member. In `disabled` mode every moderation
 //! read is served to whoever can reach the relay, and act and operator routes
 //! answer 403.
 
+mod agent_tier;
 mod auth;
+mod backfills;
 mod direct;
 mod error;
+mod migration;
 mod reads;
 
 use std::sync::Arc;
@@ -40,12 +43,12 @@ pub(crate) fn is_admin_host(state: &crate::state::AppState, headers: &HeaderMap)
 /// [`auth::admin_api_origin`]). Re-exported so the NIP-11 builder can derive
 /// the advertised origin without reaching into the private `auth` module.
 pub(crate) use auth::admin_api_origin;
-pub(crate) use auth::is_relay_operator;
+pub(crate) use auth::{is_explicit_relay_operator, is_relay_operator};
 
 /// Build the deployment-admin routes.
 ///
 /// Moderation reads (GET) are served in both auth modes. Mutations and the
-/// staffing routes (/operators) require an authenticated `nip98` principal.
+/// operator routes require an authenticated `nip98` principal.
 pub fn router(state: Arc<crate::state::AppState>) -> Router {
     Router::new()
         .route("/probe", get(probe))
@@ -64,6 +67,16 @@ pub fn router(state: Arc<crate::state::AppState>) -> Router {
         .route("/operators", get(list_operators))
         .route("/operators/{pubkey}", put(upsert_operator))
         .route("/operators/{pubkey}", delete(delete_operator))
+        .route("/agents/{pubkey}/rate-tier", get(agent_tier::get))
+        .route("/agents/{pubkey}/rate-tier", put(agent_tier::put))
+        .route("/backfills", get(backfills::list))
+        .route("/backfills/{id}", get(backfills::detail))
+        .route(
+            "/backfills/{id}/{action}",
+            axum::routing::post(backfills::control),
+        )
+        .route("/migration-write-limit", get(migration::get))
+        .route("/migration-write-limit", put(migration::put))
         .route("/communities", get(reads::communities))
         .route("/members/search", get(reads::search_members))
         .route("/members/{pubkey}", get(reads::lookup_member))
@@ -937,7 +950,7 @@ async fn list_operators(
     //    "db" to its sources rather than creating a duplicate. Matching against
     //    the accumulated entries — not just config — is what folds an owner
     //    whose pubkey also carries a DB row into a single combined-source entry.
-    let db_rows = state.db.list_relay_operators().await?;
+    let db_rows = state.db.control_plane().list_relay_operators().await?;
     for row in db_rows {
         let hex = hex::encode(&row.pubkey);
         if let Some(e) = entries.iter_mut().find(|e| e.pubkey == hex) {
@@ -1008,6 +1021,7 @@ async fn upsert_operator(
 
     state
         .db
+        .control_plane()
         .upsert_relay_operator(
             &target_bytes,
             &body.role,
@@ -1066,6 +1080,7 @@ async fn delete_operator(
 
     let removed = state
         .db
+        .control_plane()
         .remove_relay_operator(
             &target_bytes,
             &principal.pubkey,
@@ -1504,6 +1519,7 @@ mod postgres_tests {
         body::Body,
         http::{Request, StatusCode},
     };
+    use buzz_db::Scope;
     use sqlx::Row as _;
     use tower::ServiceExt;
     use uuid::Uuid;
@@ -3069,12 +3085,12 @@ mod postgres_tests {
 
     /// Replay guard that rejects any event ID it has seen before.
     /// Used to test that the replay guard is actually invoked and enforced.
-    struct TrackingReplayGuard {
+    pub(super) struct TrackingReplayGuard {
         seen: std::sync::Mutex<std::collections::HashSet<[u8; 32]>>,
     }
 
     impl TrackingReplayGuard {
-        fn new() -> Self {
+        pub(super) fn new() -> Self {
             Self {
                 seen: std::sync::Mutex::new(std::collections::HashSet::new()),
             }
@@ -3735,6 +3751,7 @@ mod postgres_tests {
             .expect("clear prior operator row");
         state
             .db
+            .control_plane()
             .upsert_relay_operator(&owner_bytes, "moderator", &owner_bytes, true)
             .await
             .expect("insert DB operator row for owner");
@@ -6468,9 +6485,11 @@ mod postgres_tests {
             target_event_id.as_slice(),
             None, // no parent
             None,
+            &nostr::Keys::generate(),
         )
         .await
-        .expect("execute_delete_with_marker");
+        .expect("execute_delete_with_marker")
+        .0;
         assert!(committed, "delete mutation+marker must commit");
 
         // Crash point: step_marker is set but action not yet finalized.
@@ -8096,8 +8115,7 @@ mod postgres_tests {
         let workflow_id = state
             .db
             .create_workflow(
-                cid,
-                Some(channel_id),
+                Scope::Channel(cid, channel_id),
                 &author,
                 "purge-test-workflow",
                 r#"{"kind":"workflow"}"#,
@@ -8181,7 +8199,7 @@ mod postgres_tests {
         // 3. Workflow disabled.
         let wf = state
             .db
-            .get_workflow(cid, workflow_id)
+            .get_workflow(Scope::Community(cid), workflow_id)
             .await
             .expect("get_workflow");
         assert!(
@@ -8469,7 +8487,7 @@ mod postgres_tests {
             .expect("exists");
         let host = state
             .db
-            .lookup_community_host(cid)
+            .lookup_community_host(buzz_db::Scope::Fleet, cid)
             .await
             .expect("lookup")
             .expect("host");
@@ -8990,10 +9008,9 @@ mod postgres_tests {
     #[tokio::test]
     #[ignore = "requires Postgres — stale outbox claim token rejected on completion"]
     async fn stale_outbox_claim_token_rejected_on_completion() {
-        // Worker A claims an outbox row (token A), its lease expires, worker B
-        // re-claims (token B) and marks it delivered.  Worker A then tries to
-        // record a failure with its stale token — must be rejected (zero rows
-        // updated), so the delivered row is not rewritten to pending/failed.
+        // After A's lease expires, B claims the row and returns it before delivery.
+        // C claims it and completes delivery. A's stale token cannot release or
+        // record a failure for the row.
         let pool = e2e_pool().await;
         let (community_id, _host) = e2e_community(&pool, "race-c2").await;
         let target = vec![22u8; 32];
@@ -9103,7 +9120,7 @@ mod postgres_tests {
             .await
             .expect("expire outbox lease");
 
-        // Worker B re-claims (token B) and marks delivered.
+        // Worker B claims the row under a fresh token.
         let batch_b = state
             .db
             .claim_pending_admin_outbox_batch(
@@ -9123,25 +9140,51 @@ mod postgres_tests {
             "claim tokens must differ"
         );
 
+        assert!(!state
+            .db
+            .release_admin_outbox_row(outbox_id, stale_claim_token)
+            .await
+            .expect("stale release"));
+        assert!(state
+            .db
+            .release_admin_outbox_row(outbox_id, valid_claim_token)
+            .await
+            .expect("release unstarted delivery"));
+        let batch_c = state
+            .db
+            .claim_pending_admin_outbox_batch(
+                "race-c2-worker-c",
+                chrono::Utc::now() + chrono::Duration::seconds(30),
+                100,
+            )
+            .await
+            .expect("claim released row");
+        let row_c = batch_c
+            .iter()
+            .find(|row| row.id == outbox_id)
+            .expect("released row is due immediately");
+        assert_ne!(row_c.claim_token, valid_claim_token);
+        assert_eq!(row_c.attempt_count, row_b.attempt_count);
+
         let delivered = buzz_db::relay_admin_actions::mark_outbox_delivered(
             &pool,
             outbox_id,
-            valid_claim_token,
+            row_c.claim_token,
         )
         .await
-        .expect("mark_delivered B");
-        assert!(delivered, "worker B must mark delivered");
+        .expect("mark_delivered C");
+        assert!(delivered, "worker C must mark delivered");
 
         // Verify delivered.
-        let state_after_b: String =
+        let state_after_delivery: String =
             sqlx::query_scalar("SELECT state FROM relay_admin_outbox WHERE id = $1")
                 .bind(outbox_id)
                 .fetch_one(&pool)
                 .await
-                .expect("state after B");
+                .expect("state after delivery");
         assert_eq!(
-            state_after_b, "delivered",
-            "row must be delivered after worker B"
+            state_after_delivery, "delivered",
+            "row must be delivered after worker C"
         );
 
         // Worker A tries to record a failure with stale token — must fail (0 rows updated).
@@ -9973,8 +10016,7 @@ mod postgres_tests {
         let workflow_id = state
             .db
             .create_workflow(
-                cid,
-                Some(channel_id),
+                Scope::Channel(cid, channel_id),
                 &target,
                 "recovery-test-workflow",
                 r#"{"kind":"workflow"}"#,
@@ -10001,7 +10043,7 @@ mod postgres_tests {
         assert!(
             state
                 .db
-                .get_workflow(cid, workflow_id)
+                .get_workflow(Scope::Community(cid), workflow_id)
                 .await
                 .expect("get workflow")
                 .enabled,
@@ -10047,7 +10089,7 @@ mod postgres_tests {
         assert!(
             !state
                 .db
-                .get_workflow(cid, workflow_id)
+                .get_workflow(Scope::Community(cid), workflow_id)
                 .await
                 .expect("get workflow")
                 .enabled,
@@ -10241,8 +10283,7 @@ mod postgres_tests {
         let workflow_id = state
             .db
             .create_workflow(
-                cid,
-                Some(channel_id),
+                Scope::Channel(cid, channel_id),
                 &target,
                 "readd-race-workflow",
                 r#"{"kind":"workflow"}"#,
@@ -10281,7 +10322,7 @@ mod postgres_tests {
         assert!(
             state
                 .db
-                .get_workflow(cid, workflow_id)
+                .get_workflow(Scope::Community(cid), workflow_id)
                 .await
                 .expect("get workflow")
                 .enabled,
@@ -10489,8 +10530,7 @@ mod postgres_tests {
         let workflow_id = state
             .db
             .create_workflow(
-                cid,
-                Some(channel_id),
+                Scope::Channel(cid, channel_id),
                 &target,
                 "pool1-fence-workflow",
                 r#"{"kind":"workflow"}"#,
@@ -10503,7 +10543,7 @@ mod postgres_tests {
         assert!(
             state
                 .db
-                .get_workflow(cid, workflow_id)
+                .get_workflow(Scope::Community(cid), workflow_id)
                 .await
                 .expect("get workflow")
                 .enabled,
@@ -10529,7 +10569,7 @@ mod postgres_tests {
         assert!(
             !state
                 .db
-                .get_workflow(cid, workflow_id)
+                .get_workflow(Scope::Community(cid), workflow_id)
                 .await
                 .expect("get workflow after effects")
                 .enabled,
@@ -10602,8 +10642,7 @@ mod postgres_tests {
         let workflow_id = state
             .db
             .create_workflow(
-                cid,
-                Some(channel_id),
+                Scope::Channel(cid, channel_id),
                 &target,
                 "wf-tx-fail-workflow",
                 r#"{"kind":"workflow"}"#,
@@ -10616,7 +10655,7 @@ mod postgres_tests {
         assert!(
             state
                 .db
-                .get_workflow(cid, workflow_id)
+                .get_workflow(Scope::Community(cid), workflow_id)
                 .await
                 .expect("get workflow")
                 .enabled,
@@ -10762,7 +10801,7 @@ mod postgres_tests {
         assert!(
             state
                 .db
-                .get_workflow(cid, workflow_id)
+                .get_workflow(Scope::Community(cid), workflow_id)
                 .await
                 .expect("get workflow after fault")
                 .enabled,
@@ -10821,7 +10860,7 @@ mod postgres_tests {
 
         let wf_after = state
             .db
-            .get_workflow(cid, workflow_id)
+            .get_workflow(Scope::Community(cid), workflow_id)
             .await
             .expect("get workflow after recovery");
         assert!(
@@ -11109,8 +11148,7 @@ mod postgres_tests {
         let workflow_id = state
             .db
             .create_workflow(
-                cid,
-                Some(channel_id),
+                Scope::Channel(cid, channel_id),
                 &target,
                 "legacy-pre-marker-workflow",
                 r#"{"kind":"workflow"}"#,
@@ -11137,7 +11175,7 @@ mod postgres_tests {
         assert!(
             state
                 .db
-                .get_workflow(cid, workflow_id)
+                .get_workflow(Scope::Community(cid), workflow_id)
                 .await
                 .expect("get workflow")
                 .enabled,
@@ -11207,7 +11245,7 @@ mod postgres_tests {
         assert!(
             !state
                 .db
-                .get_workflow(cid, workflow_id)
+                .get_workflow(Scope::Community(cid), workflow_id)
                 .await
                 .expect("get workflow")
                 .enabled,
@@ -11373,8 +11411,7 @@ mod postgres_tests {
         let workflow_id = state
             .db
             .create_workflow(
-                cid,
-                Some(channel_id),
+                Scope::Channel(cid, channel_id),
                 &target,
                 "legacy-post-marker-workflow",
                 r#"{"kind":"workflow"}"#,
@@ -11451,7 +11488,7 @@ mod postgres_tests {
         assert!(
             !state
                 .db
-                .get_workflow(cid, workflow_id)
+                .get_workflow(Scope::Community(cid), workflow_id)
                 .await
                 .expect("get workflow")
                 .enabled,
@@ -11955,6 +11992,7 @@ mod postgres_tests {
         let db_staff = [0x6bu8; 32];
         state
             .db
+            .control_plane()
             .upsert_relay_operator(&db_staff, "moderator", &[1u8; 32], true)
             .await
             .unwrap();
@@ -12151,6 +12189,7 @@ mod postgres_tests {
         };
         state
             .db
+            .control_plane()
             .upsert_relay_operator(&target, "moderator", &actor, true)
             .await
             .unwrap();

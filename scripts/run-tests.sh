@@ -93,6 +93,9 @@ run_unit_tests() {
   run_test_step "buzz-audit tests" \
     cargo test -p buzz-audit --lib -- --nocapture
 
+  run_test_step "buzz-migration-lint tests" \
+    cargo test -p buzz-migration-lint -- --nocapture
+
   run_test_step "buzz-auth unit tests" \
     cargo test -p buzz-auth --lib -- --nocapture
 
@@ -107,6 +110,12 @@ run_unit_tests() {
   run_test_step "buzz-pubsub conn_control tests" \
     cargo test -p buzz-pubsub --lib conn_control::tests:: -- --nocapture
 
+  # Pub/sub keepalive against a scripted fake Redis (infra-free). Mirrors
+  # `just test-unit`.
+  run_test_step "buzz-pubsub keepalive tests" \
+    cargo test -p buzz-pubsub --lib -- --nocapture keepalive::tests:: subscriber::tests::keepalive:: \
+      cache_invalidation::tests::subscriber_drops_socket_when_pong_withheld
+
   # Shared Redis connection timeout bounds (loopback fake peers; infra-free).
   # Mirrors `just test-unit`.
   run_test_step "buzz-pubsub connection tests" \
@@ -116,8 +125,22 @@ run_unit_tests() {
   run_test_step "buzz-pubsub subscriber tests" \
     cargo test -p buzz-pubsub --lib subscriber::tests:: -- --nocapture
 
+  run_test_step "buzz-relay shared lookups tests" \
+    cargo test -p buzz-relay --lib shared_lookups::tests:: -- --nocapture
+
   run_test_step "buzz-relay artifact sync tests" \
     cargo test -p buzz-relay --lib handlers::artifact_sync:: -- --nocapture
+
+  # A retain past a full subscriber command queue (no Redis dialed;
+  # infra-free). Mirrors `just test-unit`.
+  run_test_step "buzz-pubsub full-queue retain test" \
+    cargo test -p buzz-pubsub --lib -- --exact --nocapture \
+      tests::queue_full_retain_does_not_wait_and_schedules_reconciliation
+
+  # NIP-FI deny-store keys and `until` rounding (infra-free). Mirrors
+  # `just test-unit`.
+  run_test_step "buzz-pubsub NIP-FI deny store tests" \
+    cargo test -p buzz-pubsub --lib nip_fi_command_replay::tests:: -- --nocapture
 
   run_test_step "buzz-voice tests" \
     cargo test -p buzz-voice --lib -- --nocapture
@@ -146,6 +169,11 @@ run_unit_tests() {
   run_test_step "buzz-workflow unit tests" \
     cargo test -p buzz-workflow --lib -- --nocapture
 
+  # Deletion workflow/unit tests; Postgres cases remain ignored here.
+  # Mirrors the nextest path in `just test-unit`.
+  run_test_step "buzz-deletion unit tests" \
+    cargo test -p buzz-deletion --lib -- --nocapture
+
   # Keep the relay-to-agent trust-boundary regressions in the fallback path
   # when cargo-nextest is unavailable.
   run_test_step "buzz-acp tests" \
@@ -166,11 +194,20 @@ run_unit_tests() {
     cargo test -p buzz-db --lib -- --nocapture
   run_test_step "buzz-db source-policy tests" \
     cargo test -p buzz-db --test observability_source -- --nocapture
+  run_test_step "Datastore trace fields" \
+    cargo test -p buzz-datastore-tracing -- --nocapture
+  run_test_step "Command persistence datastore traces" \
+    cargo test -p buzz-relay --lib handlers::command_executor::span_tests -- --nocapture
 
   # buzz-search unit tests (no infra); its Postgres suite runs in the
   # PostgreSQL lane.
   run_test_step "buzz-search unit tests" \
     cargo test -p buzz-search --lib -- --nocapture
+
+  # buzz-outbox worker tests (in-memory queue, no infra). Mirrors
+  # `just test-unit`.
+  run_test_step "buzz-outbox unit tests" \
+    cargo test -p buzz-outbox --lib -- --nocapture
 
   run_test_step "buzz-media storage snapshot serialization test" \
     cargo test -p buzz-media --lib bucket_index::tests::bucket_snapshot_json_round_trip_preserves_community_keys -- --exact --nocapture
@@ -193,15 +230,23 @@ run_unit_tests() {
   run_test_step "buzz-admin user-deletion intake command tests" \
     cargo test -p buzz-admin user_deletions::tests -- --nocapture
 
+  run_test_step "buzz-admin deletion warning log subscriber test" \
+    cargo test -p buzz-admin tests::log_subscriber_writes_deletion_warnings_as_json -- --exact --nocapture
+
   # Multi-tenant conformance gate: independent replay checker + golden
   # fixtures (buzz-conformance). Pure in-process trace replay, no infra.
   run_test_step "buzz-conformance tests" \
     cargo test -p buzz-conformance -- --nocapture
 
+  run_test_step "buzz-git-gate tests" \
+    cargo test -p buzz-git-gate -- --nocapture
+
   run_test_step "buzz-push-gateway tests" \
     cargo test -p buzz-push-gateway -- --nocapture
   run_test_step "buzz-push-gateway personal development tests" \
     cargo test -p buzz-push-gateway --features personal-dev-app-attest -- --nocapture
+  run_test_step "buzz-webhook-gateway tests" \
+    cargo test -p buzz-webhook-gateway -- --nocapture
 
   # Kubernetes backend provider: pure decision layers driven by a fake
   # substrate, no cluster. Mirrors the nextest path in `just test-unit` —
@@ -320,11 +365,16 @@ run_unit_tests() {
       handlers::req::tests::concurrent_claims_and_stale_teardowns_keep_the_last_owner \
       handlers::req::tests::timeout_closed_is_emitted_before_a_replacement_can_claim \
       handlers::req::tests::revoke_then_replacement_keeps_replacement_whole \
+      handlers::req::tests::revoke_of_a_replaced_holder_spares_the_pending_replacement \
+      handlers::req::tests::superseded_or_closed_requests_cannot_claim \
+      connection::tests::close_fences_a_req_whose_handler_has_not_run \
+      connection::tests::only_the_newest_same_id_req_answers \
       handlers::req::tests::claims_after_connection_cleanup_are_refused \
       handlers::req::tests::dropped_terminal_frame_cancels_connection \
       handlers::req::tests::revoke_dropped_terminal_frame_cancels_connection \
       handlers::req::tests::count_fallback_covers_filters_that_can_match_private_deletions \
-      handlers::req::tests::group_state_t_and_creator_tags_reach_sql_only_for_group_state_kinds
+      handlers::req::tests::group_state_t_and_creator_tags_reach_sql_only_for_group_state_kinds \
+      handlers::req::tests::profile_tags_reach_sql_only_for_profile_kinds
 
   # Access log line tests, mirroring `just test-unit`'s module filters.
   run_test_step "buzz-relay access log tests" \
@@ -356,6 +406,8 @@ run_unit_tests() {
       connection::tests::shutdown_terminalizes_auth_stalled_on_database_before_late_success \
       connection::terminal_close_delivery_tests::upgrade_would_deny_line_without_auth_logs_absent_at_close \
       handlers::event::tests::observer_owner_cache_is_scoped_to_community \
+      handlers::event::tests::fanout_event_frame_matches_legacy_format_byte_for_byte \
+      handlers::event::tests::fanout_event_frame_escapes_sub_id \
       state::tests::shared_counter_between_direct_and_fanout \
       api::bridge::postgres_tests::nip98_replay_check_logs_only_its_refusal \
       api::bridge::postgres_tests::warn_only_artifact_read_lines_keep_the_filter_summary \
@@ -423,10 +475,16 @@ run_unit_tests() {
       community_active::tests::invalidation_fences_an_in_flight_fill_and_its_waiters \
       community_active::tests::errors_are_not_cached \
       state::tests::concurrent_open_channel_misses_share_the_in_flight_read \
+      state::tests::a_member_snapshot_ages_from_its_read_not_its_insert \
+      state::tests::overlapping_member_reads_cache_the_first_to_finish \
+      state::tests::an_open_read_that_straddles_an_invalidation_is_not_cached \
       state::tests::concurrent_restriction_and_host_misses_share_the_in_flight_read \
       tenant::tests::app_state_resolver_serves_fresh_cached_hosts_only \
       tenant::tests::an_overlong_host_fails_closed_before_the_resolver \
       state::tests::disconnect_drops_the_cached_restriction_row
+
+  run_test_step "buzz-relay member-channel invalidation route tests" \
+    cargo test -p buzz-relay --lib state::tests::member_channel_invalidation_tests:: -- --nocapture
 
   run_test_step "buzz-relay membership snapshot tests" \
     cargo test -p buzz-relay --lib membership_cache::tests:: -- --nocapture
@@ -517,6 +575,7 @@ run_unit_tests() {
     handlers::auth::tests::shadow_root_auth_records_unavailable_owner_read
     handlers::ingest::postgres_tests::relay_admin_ban_maps_to_blocked_auth_failure
     handlers::ingest::postgres_tests::relay_admin_internal_maps_to_error_not_client_fault
+    handlers::ingest::postgres_tests::edit_admission_requires_exactly_one_valid_target
     handlers::auth::tests::shadow_root_invalid_nip42_retires_without_record
     handlers::auth::tests::nip42_denial_class_separates_internal_failure_from_bad_evidence
     handlers::event::tests::fanout_access::owner_only_kinds_keep_only_the_owner

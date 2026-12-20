@@ -19,6 +19,10 @@ pub enum PubSubError {
     #[error("Pub/sub subscriber task stopped")]
     SubscriberStopped,
 
+    /// Local subscribers released the topic before Redis could confirm it.
+    #[error("Pub/sub topic is no longer retained")]
+    TopicNotRetained,
+
     /// A Redis channel key could not be parsed as a valid channel ID.
     #[error("Invalid channel key: {0}")]
     InvalidChannelKey(String),

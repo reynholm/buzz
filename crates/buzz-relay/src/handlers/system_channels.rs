@@ -15,9 +15,10 @@
 //! **system** channel when it has `#t:["system"]` (the channel type tag) or
 //! any `#P` (the creator tag). The filter then matches as usual, so
 //! `{kinds:[39000], #P:[creator], #t:[label]}` finds one creator's labeled
-//! channel, system or not. Existing clients send neither on these kinds. The
-//! opt-in never adds a channel of another named-only type: each new type needs
-//! its own opt-in.
+//! channel, system or not. Existing clients send neither on these kinds. In
+//! the same way, `#t:["group"]` opts in to every readable **group** (and `#P`
+//! does not). An opt-in never adds a channel of another named-only type: each
+//! new type needs its own opt-in.
 //!
 //! The addition is per filter. Another filter in the same request keeps the
 //! implicit set, so naming one channel cannot widen a sibling filter.
@@ -28,6 +29,7 @@ use std::collections::HashSet;
 use nostr::{Alphabet, Filter, SingleLetterTag};
 use uuid::Uuid;
 
+use buzz_core::channel::ChannelType;
 use buzz_core::CommunityId;
 
 use crate::state::AppState;
@@ -35,49 +37,72 @@ use crate::subscription::SubscriptionScope;
 
 /// The named-only channels a request may add to a filter's scope: the
 /// readable channels of non-legacy types, and which of them are system
-/// channels the opt-in may add. A filter reads one only by naming it; a
-/// filter that opts in also reads every such system one (see the module
-/// docs). An unlisted system channel the reader is not a member of is never
-/// one of them, so only a filter that names it reads it.
+/// channels or groups an opt-in may add. A filter reads one only by naming
+/// it; a filter that opts in also reads every such channel of its type (see
+/// the module docs). An unlisted channel the reader is not a member of is
+/// never one of them, so only a filter that names it reads it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct NamedOnlyChannels {
     ids: Vec<Uuid>,
     system: Vec<Uuid>,
+    groups: Vec<Uuid>,
+    /// Mentionable groups outside a channel-scoped token's channels. The
+    /// token may still read their kind:39000, as it may read a person's
+    /// profile, so it can find a group to mention; nothing else of them. Only
+    /// a filter that asks `#t:["mentionable"]` reads them, so the snapshot
+    /// itself must still advertise the group: one written after it stopped
+    /// being mentionable is left out by the same query.
+    token_metadata_groups: Vec<Uuid>,
 }
 
 impl NamedOnlyChannels {
-    /// From `(id, channel_type)` rows of non-legacy channels.
-    pub(crate) fn from_typed(rows: impl IntoIterator<Item = (Uuid, String)>) -> Self {
-        let mut channels = Self::default();
-        for (id, channel_type) in rows {
-            channels.insert(id, &channel_type);
-        }
-        channels
+    /// From `(id, channel_type)` rows of non-legacy channels. A repeated
+    /// channel is kept once.
+    pub(crate) fn from_typed<S: AsRef<str>>(rows: impl IntoIterator<Item = (Uuid, S)>) -> Self {
+        Self::from_rows(
+            rows.into_iter()
+                .map(|(id, channel_type)| (id, channel_type, true)),
+        )
     }
 
     /// From [`buzz_db::channel_members::get_readable_named_only_channels`],
     /// which says which channels the opt-in may add.
     pub(crate) fn from_readable(
-        rows: impl IntoIterator<Item = buzz_db::channel_members::ReadableNamedOnlyChannel>,
+        rows: &[buzz_db::channel_members::ReadableNamedOnlyChannel],
     ) -> Self {
+        Self::from_rows(
+            rows.iter()
+                .map(|row| (row.id, row.channel_type.as_str(), row.opt_in)),
+        )
+    }
+
+    /// `(id, channel_type, opt_in)` rows; the first row for a channel wins.
+    fn from_rows<S: AsRef<str>>(rows: impl IntoIterator<Item = (Uuid, S, bool)>) -> Self {
         let mut channels = Self::default();
-        for row in rows {
-            channels.insert_with_opt_in(row.id, &row.channel_type, row.opt_in);
+        let mut seen = HashSet::new();
+        for (id, channel_type, opt_in) in rows {
+            if seen.insert(id) {
+                channels.push(id, channel_type.as_ref(), opt_in);
+            }
         }
         channels
     }
 
     fn insert(&mut self, id: Uuid, channel_type: &str) {
-        self.insert_with_opt_in(id, channel_type, true);
+        if !self.ids.contains(&id) {
+            self.push(id, channel_type, true);
+        }
     }
 
-    fn insert_with_opt_in(&mut self, id: Uuid, channel_type: &str, opt_in: bool) {
-        if self.ids.contains(&id) {
+    fn push(&mut self, id: Uuid, channel_type: &str, opt_in: bool) {
+        self.ids.push(id);
+        if !opt_in {
             return;
         }
-        self.ids.push(id);
-        if opt_in && channel_type == buzz_core::channel::ChannelType::System.as_str() {
-            self.system.push(id);
+        match channel_type.parse() {
+            Ok(ChannelType::System) => self.system.push(id),
+            Ok(ChannelType::Group) => self.groups.push(id),
+            _ => {}
         }
     }
 
@@ -87,13 +112,39 @@ impl NamedOnlyChannels {
     }
 
     pub(crate) fn is_empty(&self) -> bool {
-        self.ids.is_empty()
+        self.ids.is_empty() && self.token_metadata_groups.is_empty()
     }
 
     fn retain(&mut self, allowed: &[Uuid]) {
         self.ids.retain(|id| allowed.contains(id));
         self.system.retain(|id| allowed.contains(id));
+        self.groups.retain(|id| allowed.contains(id));
     }
+}
+
+/// Whether `filter`'s `#t` is exactly `["mentionable"]`. `#t` values are
+/// OR'd, so another value beside it would match snapshots that no longer
+/// advertise the group.
+fn filter_asks_only_for_mentionable(filter: &Filter) -> bool {
+    filter
+        .generic_tags
+        .get(&SingleLetterTag::lowercase(Alphabet::T))
+        .is_some_and(|values| {
+            values.len() == 1
+                && values
+                    .iter()
+                    .all(|value| value == buzz_core::channel::MENTIONABLE_GROUP_TAG)
+        })
+}
+
+/// Whether `filter` asks for kind:39000 (channel metadata) and nothing else.
+fn filter_is_metadata_only(filter: &Filter) -> bool {
+    filter.kinds.as_ref().is_some_and(|kinds| {
+        !kinds.is_empty()
+            && kinds
+                .iter()
+                .all(|kind| u32::from(kind.as_u16()) == buzz_core::kind::KIND_NIP29_GROUP_METADATA)
+    })
 }
 
 /// Whether every kind in `filter` is a NIP-29 group-state kind (39000–39003).
@@ -176,31 +227,55 @@ pub(crate) fn channels_named_by_filters(
     (h_only, LiveNames::HOnly)
 }
 
-/// Whether `filter` opts in to every readable system channel: its kinds are
-/// all group-state kinds, and it has `#t:["system"]` or any `#P`. It opts in
-/// to system channels only, never to another named-only type.
-fn filter_opts_in(filter: &Filter) -> bool {
-    if !filter_is_group_state_only(filter) {
-        return false;
+/// Which named-only types a filter opts in to (see [`filter_opts_in`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct OptIn {
+    system: bool,
+    groups: bool,
+}
+
+impl OptIn {
+    fn any(self) -> bool {
+        self.system || self.groups
     }
-    let system_type = filter
+}
+
+/// Which readable named-only channels `filter` opts in to. Only a filter
+/// whose kinds are all group-state kinds opts in: to system channels when it
+/// has `#t:["system"]` or any `#P`, and to groups when it has
+/// `#t:["group"]` or `#t:["mentionable"]` (a mentionable group's discovery
+/// tag). It never opts in to another named-only type.
+fn filter_opts_in(filter: &Filter) -> OptIn {
+    if !filter_is_group_state_only(filter) {
+        return OptIn::default();
+    }
+    let has_type = |channel_type: ChannelType| {
+        filter
+            .generic_tags
+            .get(&SingleLetterTag::lowercase(Alphabet::T))
+            .is_some_and(|values| values.iter().any(|value| value == channel_type.as_str()))
+    };
+    let creator = filter
+        .generic_tags
+        .get(&SingleLetterTag::uppercase(Alphabet::P))
+        .is_some_and(|values| !values.is_empty());
+    let mentionable = filter
         .generic_tags
         .get(&SingleLetterTag::lowercase(Alphabet::T))
         .is_some_and(|values| {
             values
                 .iter()
-                .any(|value| value == buzz_core::channel::ChannelType::System.as_str())
+                .any(|value| value == buzz_core::channel::MENTIONABLE_GROUP_TAG)
         });
-    let creator = filter
-        .generic_tags
-        .get(&SingleLetterTag::uppercase(Alphabet::P))
-        .is_some_and(|values| !values.is_empty());
-    system_type || creator
+    OptIn {
+        system: has_type(ChannelType::System) || creator,
+        groups: has_type(ChannelType::Group) || mentionable,
+    }
 }
 
 /// Whether `filter` could need a named-only channel added to its scope.
 fn filter_needs_named_only_channels(filter: &Filter, implicit: &[Uuid]) -> bool {
-    if filter_opts_in(filter) {
+    if filter_opts_in(filter).any() {
         return true;
     }
     let implicit: HashSet<Uuid> = implicit.iter().copied().collect();
@@ -229,10 +304,25 @@ pub(crate) fn filter_channel_scope<'a>(
     if named_only.is_empty() {
         return Cow::Borrowed(implicit);
     }
-    let readable: HashSet<Uuid> = named_only.ids.iter().copied().collect();
+    let mut readable: HashSet<Uuid> = named_only.ids.iter().copied().collect();
     let mut candidates: Vec<Uuid> = named_channels(filter).collect();
-    if filter_opts_in(filter) {
+    let opt_in = filter_opts_in(filter);
+    if opt_in.system {
         candidates.extend(&named_only.system);
+    }
+    if opt_in.groups {
+        candidates.extend(&named_only.groups);
+    }
+    // A scoped token reads a mentionable group's stored kind:39000 only: a
+    // filter whose kinds are exactly that and that asks `#t:["mentionable"]`,
+    // alone or with the group's `#d`. The filter's own `#t` then binds the
+    // read to snapshots that still advertise the group, in the same query, so
+    // a group that stops being mentionable between this check and the read
+    // is not returned. Live routes leave these groups out
+    // (`filter_live_scope`).
+    if filter_is_metadata_only(filter) && filter_asks_only_for_mentionable(filter) {
+        readable.extend(&named_only.token_metadata_groups);
+        candidates.extend(&named_only.token_metadata_groups);
     }
     let mut seen: HashSet<Uuid> = implicit.iter().copied().collect();
     let extra: Vec<Uuid> = candidates
@@ -271,7 +361,14 @@ pub(crate) fn filter_live_scope(
         LiveNames::All => named_channels(filter).collect(),
         LiveNames::HOnly => h_named_channels(filter).collect(),
     };
-    let scope = SubscriptionScope::channels(named.into_iter().filter(|id| readable.contains(id)));
+    // A scoped token's read of a mentionable group outside its channels is
+    // historical only: the group may stop being mentionable while the
+    // subscription is open.
+    let scope = SubscriptionScope::channels(
+        named
+            .into_iter()
+            .filter(|id| readable.contains(id) && !named_only.token_metadata_groups.contains(id)),
+    );
     if filter
         .generic_tags
         .contains_key(&SingleLetterTag::lowercase(Alphabet::H))
@@ -282,33 +379,80 @@ pub(crate) fn filter_live_scope(
     }
 }
 
-/// Load the named-only channels the reader can read, narrowed to the token's
+/// Whether any of `filters` could need a named-only channel added to its
+/// scope: it opts in to system channels or names a channel outside
+/// `implicit`.
+pub(crate) fn filters_need_named_only_channels(filters: &[Filter], implicit: &[Uuid]) -> bool {
+    filters
+        .iter()
+        .any(|filter| filter_needs_named_only_channels(filter, implicit))
+}
+
+/// The named-only channels the reader can read, narrowed to the token's
 /// channel scope, when at least one filter could use them. Returns an empty
-/// set, without a database read, when no filter opts in or names a channel
-/// outside the implicit set.
+/// set when no filter opts in or names a channel outside the implicit set.
+///
+/// The cache identifies explicit lookups that the writer can answer by ID.
+/// The writer still authorizes those channels, including a channel whose
+/// membership or visibility changed after the cache was read. System-channel
+/// discovery reads the full current set from the writer.
 pub(crate) async fn readable_named_only_channels_for_filters(
     state: &AppState,
     community: CommunityId,
     pubkey: &[u8],
     filters: &[Filter],
     implicit: &[Uuid],
+    cached: &crate::state::ChannelAccess,
     token_channel_ids: Option<&[Uuid]>,
 ) -> Result<NamedOnlyChannels, buzz_db::DbError> {
-    if !filters
-        .iter()
-        .any(|filter| filter_needs_named_only_channels(filter, implicit))
-    {
+    if !filters_need_named_only_channels(filters, implicit) {
         return Ok(NamedOnlyChannels::default());
     }
     let named = named_outside(filters, implicit);
-    let mut readable = NamedOnlyChannels::from_readable(
-        state
-            .db
-            .get_readable_named_only_channels(community, pubkey, &named)
-            .await?,
-    );
+    let cached_ids: HashSet<Uuid> = cached.named_only().map(|(id, _)| *id).collect();
+    let mut readable = if !filters.iter().any(|filter| filter_opts_in(filter).any())
+        && named.iter().all(|id| cached_ids.contains(id))
+    {
+        metrics::counter!("buzz_named_only_channel_reads_total", "source" => "by_id").increment(1);
+        NamedOnlyChannels::from_readable(
+            &state
+                .db
+                .get_readable_named_only_channels_by_id(community, pubkey, &named)
+                .await?,
+        )
+    } else {
+        metrics::counter!("buzz_named_only_channel_reads_total", "source" => "db").increment(1);
+        NamedOnlyChannels::from_readable(
+            &state
+                .db
+                .get_readable_named_only_channels(community, pubkey, &named)
+                .await?,
+        )
+    };
     if let Some(allowed) = token_channel_ids {
+        // A scoped token may still find mentionable groups to mention, as it
+        // may look up profiles to `p` someone: it reads their kind:39000.
+        // Only a metadata-only filter that asks `#t:["mentionable"]` reaches
+        // them (see `filter_channel_scope`).
+        let opts_in = filters.iter().any(|filter| {
+            filter_is_metadata_only(filter) && filter_asks_only_for_mentionable(filter)
+        });
+        let outside: Vec<Uuid> = readable
+            .groups
+            .iter()
+            .copied()
+            .filter(|_| opts_in)
+            .filter(|id| !allowed.contains(id))
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .collect();
         readable.retain(allowed);
+        if state.config.mentionable_groups && !outside.is_empty() {
+            readable.token_metadata_groups = state
+                .db
+                .mentionable_groups_among(community, &outside)
+                .await?;
+        }
     }
     Ok(readable)
 }
@@ -596,6 +740,111 @@ mod tests {
         }
     }
 
+    /// `#t:["group"]` on group-state kinds adds every readable group and no
+    /// system channel; the system opt-in (`#t:["system"]`, `#P`) adds no
+    /// group; and `#t` with both adds both.
+    /// Mutation: drop `groups` from `filter_channel_scope`, or let `#P` or
+    /// `#t:["system"]` add groups → RED.
+    #[test]
+    fn group_type_on_group_state_kinds_opts_in_to_groups_only() {
+        let open = Uuid::new_v4();
+        let system = Uuid::new_v4();
+        let group = Uuid::new_v4();
+        let implicit = vec![open];
+        let mut readable = of_type("system", &[system]);
+        readable.insert(group, "group");
+        let me = Keys::generate().public_key().to_hex();
+
+        for (f, expected) in [
+            (
+                serde_json::json!({"kinds": [39000], "#t": ["group"]}),
+                vec![open, group],
+            ),
+            (
+                serde_json::json!({"kinds": [39002], "#p": [me], "#t": ["group"]}),
+                vec![open, group],
+            ),
+            (
+                serde_json::json!({"kinds": [39000], "#t": ["system"]}),
+                vec![open, system],
+            ),
+            (
+                serde_json::json!({"kinds": [39000], "#P": [me]}),
+                vec![open, system],
+            ),
+            (
+                serde_json::json!({"kinds": [39000], "#t": ["group", "system"]}),
+                vec![open, system, group],
+            ),
+            (
+                serde_json::json!({"kinds": [39000], "#t": ["mentionable"]}),
+                vec![open, group],
+            ),
+            // Other kinds never opt in.
+            (
+                serde_json::json!({"kinds": [39000, 9], "#t": ["group"]}),
+                vec![open],
+            ),
+            (serde_json::json!({"#t": ["group"]}), vec![open]),
+        ] {
+            assert_eq!(
+                filter_channel_scope(&filter(f.clone()), &implicit, &readable).as_ref(),
+                expected.as_slice(),
+                "{f}"
+            );
+        }
+    }
+
+    /// A scoped token's read of a mentionable group outside its channels
+    /// is historical only: the live scope leaves it out, and only a
+    /// kind:39000-only filter asking `#t:["mentionable"]` (alone or with the
+    /// group's `#d`) reads it.
+    /// Mutation: drop the exclusion from `filter_live_scope`, or let a bare
+    /// `#d`, `#t:["group"]` or a mixed-kind filter reach the group → RED.
+    #[test]
+    fn token_metadata_groups_are_read_by_metadata_filters_and_never_live() {
+        let open = Uuid::new_v4();
+        let group = Uuid::new_v4();
+        let implicit = vec![open];
+        let named_only = NamedOnlyChannels {
+            token_metadata_groups: vec![group],
+            ..Default::default()
+        };
+        let d = group.to_string();
+        for (f, reads) in [
+            (serde_json::json!({"kinds": [39000], "#d": [d]}), false),
+            (
+                serde_json::json!({"kinds": [39000], "#d": [d], "#t": ["mentionable"]}),
+                true,
+            ),
+            (
+                serde_json::json!({"kinds": [39000], "#t": ["mentionable"]}),
+                true,
+            ),
+            (
+                serde_json::json!({"kinds": [39000], "#t": ["group"]}),
+                false,
+            ),
+            (
+                serde_json::json!({"kinds": [39000], "#t": ["mentionable", "group"]}),
+                false,
+            ),
+            (
+                serde_json::json!({"kinds": [39000, 39002], "#d": [d]}),
+                false,
+            ),
+        ] {
+            let filter = filter(f.clone());
+            assert_eq!(
+                filter_channel_scope(&filter, &implicit, &named_only).contains(&group),
+                reads,
+                "{f}"
+            );
+            let live = filter_live_scope(&filter, &implicit, &named_only, LiveNames::All);
+            assert!(!live.channel_ids().contains(&group), "{f}");
+        }
+    }
+
     #[test]
     fn lookup_runs_only_when_a_filter_names_a_channel_outside_the_implicit_set() {
         let open = Uuid::new_v4();
@@ -620,5 +869,55 @@ mod tests {
             &filter(serde_json::json!({"kinds": [1], "#d": [Uuid::new_v4().to_string()]})),
             &implicit
         ));
+    }
+
+    /// A channel found in the cache still requires a successful writer lookup
+    /// before a named-only read can use it.
+    #[tokio::test]
+    async fn a_cached_named_channel_does_not_authorize_a_read_when_the_writer_is_unavailable() {
+        let state = crate::state::tests::test_state_with_unreachable_database_url(
+            "postgres://buzz@127.0.0.1:1/buzz",
+        )
+        .await;
+        let community = CommunityId::from_uuid(Uuid::new_v4());
+        let reader = Keys::generate().public_key().to_bytes().to_vec();
+        let [stream, member_system, listed_system] = [(); 3].map(|()| Uuid::new_v4());
+        state.seed_member_channels(
+            (community, reader.clone()),
+            buzz_db::channel_members::ChannelSet {
+                implicit: vec![stream],
+                // A member of a listed system channel has it in both halves.
+                named_only: vec![
+                    (member_system, "system".to_owned()),
+                    (listed_system, "system".to_owned()),
+                ],
+            },
+        );
+        state.open_channels_cache.insert(
+            community,
+            std::sync::Arc::new(crate::state::OpenChannels {
+                ids: Vec::new(),
+                named_only: vec![(listed_system, "system".to_owned())],
+                read_at: std::time::Instant::now(),
+            }),
+        );
+        let access = state
+            .get_channel_access_cached(community, &reader)
+            .await
+            .expect("both halves are cached");
+        assert_eq!(access.implicit, [stream]);
+
+        let by_h = filter(serde_json::json!({"kinds": [9], "#h": [member_system.to_string()]}));
+        assert!(readable_named_only_channels_for_filters(
+            &state,
+            community,
+            &reader,
+            &[by_h],
+            &access.implicit,
+            &access,
+            None,
+        )
+        .await
+        .is_err());
     }
 }

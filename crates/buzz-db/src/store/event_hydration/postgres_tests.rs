@@ -245,7 +245,7 @@ async fn hydration_lookup_locks_only_the_requested_partitions() {
         for (hits, expected_locks, expected_rows) in &cases {
             let keys = validate(hits).unwrap();
             let mut tx = sqlx::Connection::begin(&mut *conn).await.unwrap();
-            let found = lookup_on(&mut tx, community, &keys).await.unwrap();
+            let found = lookup_on(&mut tx, community, &keys, None).await.unwrap();
             assert_eq!(found.len(), *expected_rows, "round {round}");
             let locked = locked_event_partitions(&mut tx).await;
             tx.rollback().await.unwrap();
@@ -340,8 +340,9 @@ async fn hydration_production_sql_executes_only_requested_partitions() {
             hits.len()
         );
         assert_eq!(
-            plan[0]["Plan"]["Actual Rows"].as_u64(),
-            Some(*expected_rows),
+            // PostgreSQL 18 reports `Actual Rows` as a fraction (1.00).
+            plan[0]["Plan"]["Actual Rows"].as_f64(),
+            Some(*expected_rows as f64),
             "{} keys: unexpected hydrated row count: {plan}",
             hits.len()
         );
@@ -380,6 +381,9 @@ async fn channel_create_resend_requires_exact_timestamp_and_live_community_row()
         ttl_seconds: None,
         labels: &[],
         unlisted: false,
+        admin_adds: false,
+        handle: Default::default(),
+        mentionable: false,
         members: &[],
     };
     assert!(matches!(

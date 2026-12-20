@@ -12142,6 +12142,8 @@ export function maybeInstallE2eTauriMocks() {
     window.__BUZZ_E2E_COMMAND_LOG__?.push({ command, payload });
 
     switch (command) {
+      case "get_fork_build_identity":
+        return null;
       case "get_device_identity":
         return deviceIdentity();
       case "set_device_label": {

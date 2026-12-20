@@ -451,7 +451,7 @@ async fn auto_join_is_relay_admin_only_and_advertised_while_effective() {
     );
     let listed = state
         .db
-        .list_auto_join_channels(tenant.community())
+        .list_auto_join_channels(buzz_db::Scope::Home(tenant.community()))
         .await
         .expect("list auto_join channels");
     assert_eq!(
@@ -483,7 +483,7 @@ async fn auto_join_is_relay_admin_only_and_advertised_while_effective() {
     ));
     assert!(state
         .db
-        .list_auto_join_channels(tenant.community())
+        .list_auto_join_channels(buzz_db::Scope::Home(tenant.community()))
         .await
         .expect("list auto_join channels")
         .is_empty());
@@ -676,7 +676,7 @@ async fn every_default_channel_is_listed() {
 
     let listed: Vec<Uuid> = state
         .db
-        .list_auto_join_channels(tenant.community())
+        .list_auto_join_channels(buzz_db::Scope::Home(tenant.community()))
         .await
         .expect("list auto_join channels")
         .iter()

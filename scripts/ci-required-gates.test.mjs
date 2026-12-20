@@ -82,6 +82,7 @@ for (const gate of gates) {
     assert.equal(shouldRun("success"), false);
     assert.equal(shouldRun("success", true, "pull_request", "success"), true);
     assert.equal(shouldRun("success", false, "push", "success"), true);
+    assert.equal(shouldRun("success", true, "merge_group", "success"), true);
     assert.equal(check("success", "success"), 0);
     for (const result of ["", "failure", "cancelled", "skipped"]) {
       assert.notEqual(check("success", result), 0);

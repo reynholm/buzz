@@ -110,6 +110,7 @@ export const infraTest = (binaryName, name) =>
 // can compile differently in each (`#[cfg(not(feature = …))]` arms).
 export const rustFeatureGraphs = {
   "buzz-feature-flags": [{ features: ["launchdarkly"] }],
+  "buzz-workflow": [{ features: ["reqwest"] }],
   "buzz-push-gateway": [
     { features: [] },
     { features: ["personal-dev-app-attest"] },

@@ -404,6 +404,7 @@ pub(super) async fn deliver(
                 broadcast: false,
                 files: vec![],
                 mentions,
+                mention_groups: vec![],
                 from_thread: None,
             },
             Some(&key),

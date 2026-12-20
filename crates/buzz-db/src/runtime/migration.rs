@@ -866,6 +866,13 @@ mod postgres_tests {
             "operator_listener_pubkeys",
             "operator_listener_outbox",
             "community_auth_upgrades",
+            "media_backfill_requests",
+            "search_index_generations",
+            "backfills",
+            "backfill_audit",
+            "nip_fi_command_replays",
+            "nip_fi_disconnects",
+            "user_mentions_activation",
         ] {
             if normalized[insert_pos..].contains(&format!("'{value}'")) {
                 globals.insert(value.to_owned());
@@ -1079,7 +1086,13 @@ mod postgres_tests {
         let mut migrations: Vec<_> = MIGRATOR.iter().collect();
         migrations.sort_by_key(|migration| migration.version);
 
-        assert_eq!(migrations.len(), 87);
+        assert!(migrations.len() >= 91);
+        assert_eq!(migrations[90].version, 91);
+        assert!(strip_sql_comments(migrations[90].sql.as_str())
+            .contains("DROP CONSTRAINT IF EXISTS push_gateway_delegations_installation_id_fkey"));
+        assert_eq!(migrations[89].version, 90);
+        assert!(strip_sql_comments(migrations[89].sql.as_str())
+            .contains("ADD COLUMN finished BOOLEAN NOT NULL DEFAULT true;"));
         assert!(migrations[84]
             .sql
             .as_str()
@@ -1092,9 +1105,59 @@ mod postgres_tests {
             .sql
             .as_str()
             .contains("CREATE TABLE media_uploaders"));
-        for (index, migration) in migrations.iter().enumerate() {
+        assert!(migrations[87]
+            .sql
+            .as_str()
+            .contains("ADD COLUMN cause_source TEXT"));
+        assert!(migrations[88]
+            .sql
+            .as_str()
+            .contains("VALIDATE CONSTRAINT workflow_runs_cause_pubkey_check"));
+        let optional_expiry = migrations
+            .iter()
+            .find(|migration| migration.version == 20261219011714)
+            .expect("optional invite expiry migration");
+        assert!(optional_expiry
+            .sql
+            .as_str()
+            .contains("ALTER TABLE relay_invites ALTER COLUMN expires_at DROP NOT NULL"));
+        assert!(optional_expiry
+            .sql
+            .as_str()
+            .contains("IF to_regclass('public.relay_invites_revoked_at_idx') IS NULL THEN"));
+        let disconnects = migrations
+            .iter()
+            .find(|migration| migration.version == 20261219013957)
+            .expect("NIP-FI disconnect storage migration");
+        for table in ["nip_fi_command_replays", "nip_fi_disconnects"] {
+            assert!(disconnects
+                .sql
+                .as_str()
+                .contains(&format!("CREATE TABLE IF NOT EXISTS {table}")));
+        }
+        let platform_migration = migrations
+            .iter()
+            .find(|migration| migration.version == 20261218202545)
+            .expect("Android installation platform migration");
+        assert!(platform_migration
+            .sql
+            .as_str()
+            .contains("ADD COLUMN platform TEXT NOT NULL DEFAULT 'ios'"));
+        let outbox_migration = migrations
+            .iter()
+            .find(|migration| migration.version == 20261219005258)
+            .expect("transactional outbox migration");
+        assert!(outbox_migration
+            .sql
+            .as_str()
+            .contains("CREATE TABLE outbox"));
+        for (index, migration) in migrations.iter().take(91).enumerate() {
             assert_eq!(migration.version, (index + 1) as i64);
         }
+        assert!(migrations
+            .iter()
+            .skip(91)
+            .all(|migration| migration.version >= 20_260_101_000_000));
         assert!(migrations[80]
             .sql
             .as_str()
@@ -2369,24 +2432,26 @@ mod postgres_tests {
         let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let this_file = manifest_dir.join("src/runtime/migration.rs");
         let crates_dir = manifest_dir.parent().expect("workspace crates dir");
-        // The push gateway migrates its own dedicated authority database; it
-        // never holds relay tenant tables, so it is exempt from the relay
-        // schema/destruction lock. The community_id check below keeps that
-        // exemption honest.
-        let push_gateway_exception = crates_dir.join("buzz-push-gateway/src/postgres.rs");
-        let push_gateway_migrations = crates_dir.join("buzz-push-gateway/migrations");
-        for entry in
-            std::fs::read_dir(&push_gateway_migrations).expect("read push gateway migrations")
-        {
-            let path = entry.expect("read push gateway migration entry").path();
-            let sql = std::fs::read_to_string(&path).expect("read push gateway migration");
-            assert!(
-                !sql.to_ascii_lowercase().contains("community_id"),
-                "{} defines community-scoped data; its migrator would bypass the \
-                 schema/destruction lock and must move under buzz-db migrations",
-                path.display()
-            );
-        }
+        // Gateways migrate dedicated databases outside the relay schema lock.
+        // Ensure their SQL cannot introduce relay community-scoped data.
+        let gateway_migrators = ["buzz-push-gateway", "buzz-webhook-gateway"].map(|gateway| {
+            let directory = crates_dir.join(gateway);
+            for entry in
+                std::fs::read_dir(directory.join("migrations")).expect("read gateway migrations")
+            {
+                let path = entry.expect("read gateway migration entry").path();
+                if path.extension().and_then(|ext| ext.to_str()) != Some("sql") {
+                    continue;
+                }
+                let sql = std::fs::read_to_string(&path).expect("read gateway migration");
+                assert!(
+                    !sql.to_ascii_lowercase().contains("community_id"),
+                    "{} defines community-scoped data; route it through buzz-db migrations",
+                    path.display()
+                );
+            }
+            directory.join("src/postgres.rs")
+        });
         let mut files = Vec::new();
         rust_sources(crates_dir, &mut files);
         for path in &files {
@@ -2403,7 +2468,7 @@ mod postgres_tests {
                     "migration.rs must embed the migrator once, run it once in production, \
                      and have one test-only and one production bounded run"
                 );
-            } else if *path == push_gateway_exception {
+            } else if gateway_migrators.contains(path) {
                 continue;
             } else {
                 assert_eq!(
@@ -2644,9 +2709,27 @@ mod postgres_tests {
                 .tables
                 .get(table)
                 .unwrap_or_else(|| panic!("schema.sql is missing deletion table {table}"));
+            // The additive upload migration adds attribution. Compare the original surface here;
+            // live admin_schema_parity checks all new columns and constraints.
+            let original_schema = if table == "community_serving_write_leases" {
+                let open = in_schema.find('(').expect("table body");
+                let close = find_matching_paren(in_schema, open).expect("table body end");
+                let elements: Vec<_> = split_top_level_csv(&in_schema[open + 1..close])
+                    .into_iter()
+                    .filter(|element| !element.starts_with("actor_pubkey "))
+                    .collect();
+                format!(
+                    "{}( {} ){}",
+                    &in_schema[..open],
+                    elements.join(", "),
+                    &in_schema[close + 1..]
+                )
+            } else {
+                in_schema.clone()
+            };
             if table != "community_deletion_requests" && table != "community_deletion_approvals" {
                 assert_eq!(
-                    in_schema, definition,
+                    &original_schema, definition,
                     "schema.sql definition of {table} drifted from migration 0029"
                 );
             }
@@ -2788,10 +2871,55 @@ mod postgres_tests {
             .sql
             .as_str();
         assert!(through_message.contains("DROP COLUMN threads_through_timestamp"));
+        // Activity caches extend the prior read-frontier contract.
+        let activity = MIGRATOR
+            .iter()
+            .find(|m| m.version == 20261219015039)
+            .expect("activity migration")
+            .sql
+            .as_str();
+        assert!(!activity.contains("ALTER COLUMN through_timestamp DROP NOT NULL"));
+        assert!(activity.contains("ADD COLUMN engaged_at TIMESTAMPTZ"));
+        let account_seq_column = "seq bigint not null default 0, ";
+        // The per-message read migration closes the NIP-RS unread carryover on the first other change.
+        let account_carry_column = "carry_closed_at timestamptz, ";
+        assert!(MIGRATOR
+            .iter()
+            .find(|m| m.version == 20261219025549)
+            .expect("read actions migration")
+            .sql
+            .as_str()
+            .contains("ALTER TABLE personal_read_accounts ADD COLUMN carry_closed_at TIMESTAMPTZ"));
+        // 20261219025816 records the message "mark unread from here" named.
+        let read_anchor = MIGRATOR
+            .iter()
+            .find(|m| m.version == 20261219025816)
+            .expect("read anchor migration")
+            .sql
+            .as_str();
+        assert!(read_anchor.contains("ALTER TABLE personal_read_frontiers"));
+        assert!(read_anchor.contains("ADD COLUMN unread_from_message_id BYTEA"));
+        assert!(read_anchor.contains("ADD COLUMN unread_from_at TIMESTAMPTZ"));
+        let frontier_columns = "state text not null default 'default', \
+            marked_unread boolean not null default false, \
+            seq bigint not null default 0, engaged_at timestamptz, \
+            unread_from_message_id bytea, unread_from_at timestamptz, ";
         for (table, definition) in personal.tables {
             let in_schema = schema.tables.get(&table).map(|schema_definition| {
                 if table == "personal_read_accounts" {
-                    schema_definition.replacen(started_at_column, "", 1)
+                    schema_definition
+                        .replacen(started_at_column, "", 1)
+                        .replacen(account_seq_column, "", 1)
+                        .replacen(account_carry_column, "", 1)
+                } else if table == "personal_read_frontiers" {
+                    assert!(schema_definition.contains(frontier_columns));
+                    schema_definition
+                        .replacen(frontier_columns, "", 1)
+                        .replacen(
+                            "through_timestamp timestamptz, ",
+                            "through_timestamp timestamptz not null, ",
+                            1,
+                        )
                 } else {
                     schema_definition.clone()
                 }
@@ -3134,7 +3262,7 @@ mod postgres_tests {
     #[ignore = "requires Postgres"]
     async fn fork_0056_upgrade_preserves_checksum_and_canonical_ledger() {
         let pool = connect_test_pool().await;
-        for through in [56, 69, 83] {
+        for through in [56, 69, 83, 87] {
             reset_public_schema(&pool).await;
             run_migrations_through(&pool, through).await.unwrap();
             let checksums: Vec<(i64, String)> = sqlx::query_as(
@@ -3144,6 +3272,9 @@ mod postgres_tests {
             .await
             .unwrap();
             assert_eq!(checksums[55].1, "cb71fc00adbe11271924ae322972d45556a9cdd8021807247075370ee9c6d98b40443c7462bfd7ecfe5edd12ba5c808a");
+            if through >= 87 {
+                assert_eq!(checksums[86].1, "a84c83e02c69abda7f5084b2539ac6a396e32bbf922ea4325e54baa18e2fef20b7ee68c5414db4506af05d00543d82da");
+            }
             let (community, channel, event) = seed_managed_ledger(&pool).await;
             run_migrations(&pool).await.unwrap();
             let after: Vec<(i64, String)> = sqlx::query_as(
@@ -3153,7 +3284,10 @@ mod postgres_tests {
                 after, checksums,
                 "upgrade preserves every applied checksum through {through}"
             );
-            assert_eq!(applied_versions(&pool).await, (1..=87).collect::<Vec<_>>());
+            let mut expected_versions: Vec<_> =
+                MIGRATOR.iter().map(|migration| migration.version).collect();
+            expected_versions.sort_unstable();
+            assert_eq!(applied_versions(&pool).await, expected_versions);
             assert_managed_ledger_survives(&pool, community, channel, &event).await;
             run_migrations(&pool).await.unwrap();
             assert_managed_ledger_survives(&pool, community, channel, &event).await;
@@ -3304,9 +3438,11 @@ mod postgres_tests {
             .expect("apply migrations for schema parity");
 
         for table in [
+            "community_serving_write_leases",
             "media_uploaders",
             "media_publications",
             "relay_members",
+            "relay_invites",
             "relay_admin_actions",
             "relay_admin_outbox",
             "relay_operator_audit",
@@ -3316,10 +3452,34 @@ mod postgres_tests {
             "entity_deletion_requests",
             "artifact_heads",
             "artifact_revisions",
+            "git_repo_names",
+            "git_grants",
             "channel_members",
             "communities",
             "entity_deletion_stage_history",
             "user_deletion_fences",
+            "media_backfill_requests",
+            "channel_heads",
+            "thread_heads",
+            "user_mentions",
+            "user_mentions_activation",
+            "workflow_runs",
+            "workflow_approvals",
+            "scheduled_workflow_fires",
+            "push_gateway_installations",
+            "search_outbox",
+            "search_backfill",
+            "search_index_generations",
+            "backfills",
+            "backfill_audit",
+            "outbox",
+            "nip_fi_command_replays",
+            "nip_fi_disconnects",
+            "reactions",
+            "scheduled_sends",
+            "agent_grant_admissions",
+            "nip_fi_virtual_grants",
+            "nip_fi_virtual_replays",
         ] {
             assert_eq!(
                 columns(&desired, table).await,
@@ -3353,7 +3513,7 @@ mod postgres_tests {
             "column parity mismatch for channels: schema.sql desired state has drifted \
              from the migrations; update schema/tables/public/channels.sql to match"
         );
-        // The listed-name index (0084) is compared on its own for that reason.
+        // Compare both partial name and auto-join indexes individually.
         let listed_name = |shapes: Vec<(String, String, String)>| {
             shapes
                 .into_iter()
@@ -3368,6 +3528,37 @@ mod postgres_tests {
             "idx_channels_listed_name parity mismatch: update \
              schema/tables/public/channels.sql to match migration 0084"
         );
+        let auto_join = |shapes: Vec<(String, String, String)>| {
+            shapes
+                .into_iter()
+                .filter(|(name, _, _)| name == "idx_channels_auto_join")
+                .collect::<Vec<_>>()
+        };
+        let desired_auto_join = auto_join(index_shapes(&desired, "channels").await);
+        assert_eq!(
+            desired_auto_join.len(),
+            1,
+            "desired state has the auto-join index"
+        );
+        assert_eq!(
+            desired_auto_join,
+            auto_join(index_shapes(&migrated, "channels").await)
+        );
+        for index in ["idx_channels_group_name", "idx_channels_group_handle"] {
+            let named = |shapes: Vec<(String, String, String)>| {
+                shapes
+                    .into_iter()
+                    .filter(|(name, _, _)| name == index)
+                    .collect::<Vec<_>>()
+            };
+            let desired_index = named(index_shapes(&desired, "channels").await);
+            assert_eq!(desired_index.len(), 1, "desired state has {index}");
+            assert_eq!(
+                desired_index,
+                named(index_shapes(&migrated, "channels").await),
+                "{index} parity mismatch"
+            );
+        }
         assert_eq!(
             events_key_defs(&desired).await,
             events_key_defs(&migrated).await,
@@ -3381,10 +3572,18 @@ mod postgres_tests {
             "media_publications",
             "communities",
             "community_auth_upgrades",
+            "community_serving_write_leases",
             "entity_deletion_requests",
             "entity_deletion_stage_history",
             "user_deletion_fences",
+            "media_backfill_requests",
             "entity_deletion_approvals",
+            "workflow_runs",
+            "push_gateway_installations",
+            "push_gateway_delegations",
+            "push_gateway_delivery_request_replays",
+            "backfills",
+            "backfill_audit",
         ] {
             assert_eq!(
                 constraints(&desired, table).await,
@@ -3594,6 +3793,87 @@ mod postgres_tests {
             .unwrap();
             assert_eq!(row, (true, None, None, 1));
         }
+    }
+
+    /// 0088 adds the run-cause columns and NOT VALID checks without scanning
+    /// existing runs, and 0089 validates them. Runs written before the upgrade,
+    /// and inserts from an older relay that omits both columns, keep no cause.
+    #[tokio::test]
+    #[ignore = "requires Postgres"]
+    async fn workflow_run_cause_upgrade_preserves_populated_rows_and_legacy_inserts() {
+        let pool = connect_test_pool().await;
+        reset_public_schema(&pool).await;
+        run_migrations_through(&pool, 87).await.unwrap();
+        let community_id = uuid::Uuid::new_v4();
+        let workflow_id = uuid::Uuid::new_v4();
+        let owner = vec![7u8; 32];
+        sqlx::query("INSERT INTO communities (id, host) VALUES ($1, $2)")
+            .bind(community_id)
+            .bind(format!("run-cause-{}.example", community_id.simple()))
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO users (community_id, pubkey) VALUES ($1, $2)")
+            .bind(community_id)
+            .bind(&owner)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO workflows (community_id, id, name, owner_pubkey, definition, definition_hash) \
+             VALUES ($1, $2, 'cause', $3, '{}', $4)",
+        )
+        .bind(community_id)
+        .bind(workflow_id)
+        .bind(&owner)
+        .bind(vec![0u8; 32])
+        .execute(&pool)
+        .await
+        .unwrap();
+        let legacy_insert =
+            "INSERT INTO workflow_runs (community_id, id, workflow_id) VALUES ($1, $2, $3)";
+        let insert_legacy_run = |id| {
+            sqlx::query(legacy_insert)
+                .bind(community_id)
+                .bind(id)
+                .bind(workflow_id)
+                .execute(&pool)
+        };
+        let before = uuid::Uuid::new_v4();
+        insert_legacy_run(before).await.unwrap();
+        run_migrations(&pool).await.unwrap();
+        let after = uuid::Uuid::new_v4();
+        insert_legacy_run(after).await.unwrap();
+
+        for id in [before, after] {
+            let cause: (Option<String>, Option<Vec<u8>>) = sqlx::query_as(
+                "SELECT cause_source, cause_pubkey FROM workflow_runs WHERE id = $1",
+            )
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            assert_eq!(cause, (None, None));
+        }
+        let unvalidated: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_constraint \
+             WHERE conrelid = 'public.workflow_runs'::regclass AND contype = 'c' \
+               AND conname LIKE 'workflow_runs_%' AND NOT convalidated",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(unvalidated, 0, "0089 validates every cause check");
+        let unknown_source = sqlx::query(
+            "INSERT INTO workflow_runs (community_id, id, workflow_id, cause_source) \
+             VALUES ($1, $2, $3, 'relay')",
+        )
+        .bind(community_id)
+        .bind(uuid::Uuid::new_v4())
+        .bind(workflow_id)
+        .execute(&pool)
+        .await;
+        assert!(unknown_source.is_err(), "the trigger source check holds");
     }
 
     /// Migrations 0077 and 0079 refuse a populated table whose index was not
@@ -4207,6 +4487,110 @@ mod postgres_tests {
             .execute(&pool)
             .await
             .expect("drop late-table fixtures");
+    }
+
+    #[tokio::test]
+    #[ignore = "requires Postgres"]
+    async fn upload_drain_observes_a_legacy_ticket_after_migration() {
+        let pool = connect_test_pool().await;
+        reset_public_schema(&pool).await;
+        run_migrations_through(&pool, 91).await.unwrap();
+        let store = crate::deletion::DeletionStore::new(pool.clone());
+        let community_id = uuid::Uuid::new_v4();
+        sqlx::query("INSERT INTO communities (id, host) VALUES ($1, $2)")
+            .bind(community_id)
+            .bind("upload-drain.example.org")
+            .execute(&pool)
+            .await
+            .unwrap();
+        store
+            .acquire_serving_write_lease(
+                buzz_core::CommunityId::from_uuid(community_id),
+                "media_upload",
+                "legacy-upload",
+                std::time::Duration::from_secs(120),
+            )
+            .await
+            .unwrap();
+        run_migrations(&pool).await.unwrap();
+        let key = nostr::Keys::generate().public_key();
+        let (activity, truncated) = store
+            .user_media_upload_activity(&key.to_hex())
+            .await
+            .unwrap();
+        assert!(!truncated);
+        assert_eq!(activity.len(), 1);
+        assert_eq!(activity[0].community_id, community_id);
+        assert_eq!(activity[0].active, 0);
+        assert_eq!(activity[0].unattributed, 1);
+    }
+
+    /// Optional invite expiry verifies a concurrently prebuilt revoked-invite index instead of
+    /// failing on it, and refuses one with the wrong definition.
+    #[tokio::test]
+    #[ignore = "requires Postgres"]
+    async fn migration_schema_optional_expiry_verifies_a_prebuilt_revoked_invite_index() {
+        let pool = connect_test_pool().await;
+        reset_public_schema(&pool).await;
+        run_migrations_through(&pool, 20261219005258).await.unwrap();
+        sqlx::query("CREATE INDEX relay_invites_revoked_at_idx ON relay_invites (revoked_at)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let error = run_migrations_through(&pool, 20261219011714)
+            .await
+            .unwrap_err();
+        assert!(
+            error.to_string().contains("invalid or wrong definition"),
+            "{error}"
+        );
+        sqlx::query("DROP INDEX relay_invites_revoked_at_idx")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "CREATE INDEX CONCURRENTLY relay_invites_revoked_at_idx ON relay_invites (revoked_at) WHERE revoked_at IS NOT NULL",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        run_migrations_through(&pool, 20261219011714)
+            .await
+            .expect("optional expiry applies over a verified prebuild");
+    }
+
+    #[tokio::test]
+    #[ignore = "requires Postgres"]
+    async fn governance_audit_indexes_migration_verifies_a_prebuilt_head_index() {
+        let pool = connect_test_pool().await;
+        reset_public_schema(&pool).await;
+        run_migrations_through(&pool, 20261219080426).await.unwrap();
+        sqlx::query("CREATE INDEX idx_audit_governance_head ON audit_log (created_at)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let error = run_migrations_through(&pool, 20261219082755)
+            .await
+            .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("idx_audit_governance_head invalid or wrong definition"),
+            "{error}"
+        );
+        sqlx::query("DROP INDEX idx_audit_governance_head")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "CREATE INDEX CONCURRENTLY idx_audit_governance_head ON audit_log (community_id, (detail->>'document'), seq DESC) WHERE action = 'governance_changed'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        run_migrations_through(&pool, 20261219082755)
+            .await
+            .expect("20261219082755 applies over a verified prebuild");
     }
 
     /// Verify migration 0044 applies cleanly against a DB that has rows in

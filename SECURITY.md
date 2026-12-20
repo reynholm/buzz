@@ -105,9 +105,10 @@ is how harnessed agents and CI receive their identity.
 
 - All UUIDs (channel IDs, workflow IDs) are validated at API boundaries before
   use in database queries.
-- Workflow `call_webhook` actions are SSRF-protected: the target URL is
-  resolved and checked against a blocklist of private/loopback address ranges
-  before the request is made.
+- Workflow `call_webhook` actions accept public HTTP and HTTPS targets. Set
+  `BUZZ_WORKFLOW_ALLOW_HTTP_WEBHOOKS=false` to require HTTPS. The relay pins a
+  validated public address, disables proxies and redirects, and derives
+  authority from the URL.
 - Workflow response bodies are size-limited to prevent memory exhaustion.
 - `evalexpr` condition evaluation is sandboxed and timeout-bounded.
 - Query parameters passed to external URLs are percent-encoded to prevent

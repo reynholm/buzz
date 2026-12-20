@@ -8,7 +8,7 @@ use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
 use crate::error::Result;
-use crate::Db;
+use crate::{Db, Scope};
 
 /// A due reminder row returned by [`query_due_reminders`].
 #[derive(Debug)]
@@ -80,7 +80,7 @@ pub async fn query_due_reminders(
             tags: row.get("tags"),
             content: row.get("content"),
             sig: row.get("sig"),
-            channel_id: row.get("channel_id"),
+            channel_id: crate::channel_from_db(row.get("channel_id")),
         })
         .collect();
 
@@ -134,7 +134,15 @@ pub async fn claim_due_reminder_with_stamp(
         r#"
         UPDATE events
         SET delivered_at = $1
-        WHERE community_id = $2 AND created_at = $3 AND id = $4 AND delivered_at IS NULL
+        WHERE community_id = $2
+          AND created_at = $3
+          AND id = $4
+          AND delivered_at IS NULL
+          AND deleted_at IS NULL
+          AND EXISTS (
+              SELECT 1 FROM communities
+              WHERE communities.id = events.community_id AND communities.archived_at IS NULL
+          )
         "#,
     )
     .bind(delivery_stamp)
@@ -194,36 +202,51 @@ pub async fn release_due_reminder(
 
 impl Db {
     /// Query due reminders ready for delivery.
+    ///
+    /// Scope: [`Scope::Fleet`]. The scan reads every community until
+    /// per-shard due queues exist.
     #[datastore_span(name = "query_due_reminders", system = "postgresql")]
     pub async fn query_due_reminders(
         &self,
+        scope: Scope,
         now_secs: i64,
         batch_limit: i64,
     ) -> Result<Vec<DueReminder>> {
+        scope.fleet_key()?;
         crate::reminder::query_due_reminders(&self.pool, now_secs, batch_limit).await
     }
 
     /// Atomically claim a due reminder for delivery (cross-pod dedup).
+    ///
+    /// Scope: any community scope (cross-scope lookup by event id). The
+    /// caller passes the reminder's channel as [`Scope::Channel`] when it has
+    /// one, else [`Scope::Home`].
     #[datastore_span(name = "claim_due_reminder", system = "postgresql")]
     pub async fn claim_due_reminder(
         &self,
-        community_id: CommunityId,
+        scope: Scope,
         event_id: &[u8],
         event_created_at: chrono::DateTime<chrono::Utc>,
     ) -> Result<bool> {
+        let community_id = scope.community_key()?;
         crate::reminder::claim_due_reminder(&self.pool, community_id, event_id, event_created_at)
             .await
     }
 
     /// Atomically claim a due reminder using a caller-supplied delivery stamp.
+    ///
+    /// Scope: any community scope (cross-scope lookup by event id). The
+    /// caller passes the reminder's channel as [`Scope::Channel`] when it has
+    /// one, else [`Scope::Home`].
     #[datastore_span(name = "claim_due_reminder_with_stamp", system = "postgresql")]
     pub async fn claim_due_reminder_with_stamp(
         &self,
-        community_id: CommunityId,
+        scope: Scope,
         event_id: &[u8],
         event_created_at: chrono::DateTime<chrono::Utc>,
         delivery_stamp: i64,
     ) -> Result<bool> {
+        let community_id = scope.community_key()?;
         crate::reminder::claim_due_reminder_with_stamp(
             &self.pool,
             community_id,
@@ -235,14 +258,19 @@ impl Db {
     }
 
     /// Release a claimed due reminder after a publish failure.
+    ///
+    /// Scope: any community scope (cross-scope lookup by event id). The
+    /// caller passes the reminder's channel as [`Scope::Channel`] when it has
+    /// one, else [`Scope::Home`].
     #[datastore_span(name = "release_due_reminder", system = "postgresql")]
     pub async fn release_due_reminder(
         &self,
-        community_id: CommunityId,
+        scope: Scope,
         event_id: &[u8],
         event_created_at: chrono::DateTime<chrono::Utc>,
         delivery_stamp: i64,
     ) -> Result<bool> {
+        let community_id = scope.community_key()?;
         crate::reminder::release_due_reminder(
             &self.pool,
             community_id,
@@ -381,6 +409,62 @@ mod postgres_tests {
             "exactly one pod must win the claim (p1={won_p1}, p2={won_p2}) — \
          the loser never reaches the publish side effect"
         );
+    }
+
+    #[tokio::test]
+    #[ignore = "requires Postgres"]
+    async fn reminder_claim_rechecks_archive_and_deletion_after_the_due_scan() {
+        let pool = setup_pool().await;
+        let community = CommunityId::from_uuid(make_test_community(&pool).await);
+        let not_before = Utc::now().timestamp() - 1;
+        let reminder = EventBuilder::new(Kind::Custom(KIND_EVENT_REMINDER as u16), "due")
+            .tags([
+                Tag::parse(["d", "due-reminder-archived-after-scan"]).unwrap(),
+                Tag::parse(["not_before", &not_before.to_string()]).unwrap(),
+            ])
+            .sign_with_keys(&Keys::generate())
+            .expect("sign reminder");
+        insert_event(&pool, community, &reminder, None)
+            .await
+            .expect("insert reminder");
+
+        let due = query_due_reminders(&pool, Utc::now().timestamp(), 100)
+            .await
+            .expect("scan due reminders")
+            .into_iter()
+            .find(|row| row.community_id == community && row.id == reminder.id.as_bytes())
+            .expect("reminder was due when read");
+        let claim = || claim_due_reminder_with_stamp(&pool, community, &due.id, due.created_at, 1);
+
+        sqlx::query("UPDATE communities SET archived_at = now() WHERE id = $1")
+            .bind(community.as_uuid())
+            .execute(&pool)
+            .await
+            .expect("archive community");
+        assert!(!claim().await.expect("recheck archived community"));
+
+        sqlx::query("UPDATE communities SET archived_at = NULL WHERE id = $1")
+            .bind(community.as_uuid())
+            .execute(&pool)
+            .await
+            .expect("restore community");
+        assert!(claim().await.expect("restored community can deliver"));
+        assert!(
+            release_due_reminder(&pool, community, &due.id, due.created_at, 1)
+                .await
+                .expect("release claim after failed delivery")
+        );
+
+        sqlx::query(
+            "UPDATE events SET deleted_at = now() WHERE community_id = $1 AND created_at = $2 AND id = $3",
+        )
+        .bind(community.as_uuid())
+        .bind(due.created_at)
+        .bind(&due.id)
+        .execute(&pool)
+        .await
+        .expect("delete reminder");
+        assert!(!claim().await.expect("recheck deleted reminder"));
     }
 
     /// A failed publish releases the claim so the reminder is redeliverable,

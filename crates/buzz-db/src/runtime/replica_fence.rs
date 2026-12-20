@@ -308,6 +308,8 @@ impl ResolveOutcome {
 #[derive(Debug, Default)]
 pub struct ReplicaFence {
     inner: Mutex<FenceInner>,
+    /// Woken after every recorded entry, for readers waiting on a newer beat.
+    recorded: tokio::sync::Notify,
 }
 
 impl ReplicaFence {
@@ -351,7 +353,34 @@ impl ReplicaFence {
             committed_at,
             fence_wall,
         });
+        drop(inner);
+        self.recorded.notify_waiters();
         RecordOutcome::Recorded
+    }
+
+    /// Wait until the fence holds a heartbeat sent at or after `since`, or
+    /// until `deadline`. Returns whether it does. Wakes on each recorded
+    /// beat rather than polling, so a reconnect wave of waiters costs no
+    /// work between beats.
+    pub async fn wait_for_beat_sent_since(&self, since: Instant, deadline: Instant) -> bool {
+        loop {
+            let recorded = self.recorded.notified();
+            tokio::pin!(recorded);
+            // Register before checking, so a beat recorded in between wakes us.
+            recorded.as_mut().enable();
+            if self
+                .newest()
+                .is_some_and(|entry| entry.committed_at >= since)
+            {
+                return true;
+            }
+            if tokio::time::timeout_at(deadline.into(), recorded)
+                .await
+                .is_err()
+            {
+                return false;
+            }
+        }
     }
 
     /// Resolve the strongest proof a reader session's observation supports:
@@ -434,6 +463,8 @@ impl ReplicaFence {
             committed_at,
             fence_wall: ts,
         });
+        drop(inner);
+        self.recorded.notify_waiters();
     }
 }
 
@@ -700,6 +731,24 @@ impl ProbeError {
             Self::MaskedActivity { .. } => "masked_activity",
             Self::HeartbeatRowMissing => "heartbeat_row_missing",
             Self::Deadline(_) => "deadline",
+        }
+    }
+}
+
+impl crate::error::DatastoreSpanError for ProbeError {
+    fn span_error_type(&self) -> &'static str {
+        match self {
+            Self::Writer(e) => e.span_error_type(),
+            Self::MaskedActivity { .. } => "masked_activity",
+            Self::HeartbeatRowMissing => "heartbeat_row_missing",
+            Self::Deadline(_) => "deadline",
+        }
+    }
+
+    fn span_sqlx_error(&self) -> Option<&sqlx::Error> {
+        match self {
+            Self::Writer(e) => Some(e),
+            _ => None,
         }
     }
 }
@@ -1071,7 +1120,8 @@ pub const AURORA_IDENTITY_FN: &str = "aurora_db_instance_identifier";
 /// a wrong answer.
 #[datastore_span(
     name = "replica_fence_reader_supports_aurora_identity",
-    system = "postgresql"
+    system = "postgresql",
+    pool = "reader"
 )]
 pub async fn reader_supports_aurora_identity(conn: &mut PgConnection) -> Result<bool, sqlx::Error> {
     match sqlx::query(sqlx::AssertSqlSafe(format!(

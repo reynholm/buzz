@@ -593,7 +593,7 @@ New module: `false`.
 
 ## `desktop/src-tauri/Cargo.lock`
 
-Lock patched native dependencies, including emSign TLS verification and trust stores, the immutable MeshLLM and NetEq compatibility pins, maintained Opus bindings and updated Tauri utilities; retain target-specific Windows updater constraints explicitly; include ctutils >= 0.4.4 for RUSTSEC-2026-0385. Lock hickory-net and hickory-resolver 0.26.2 for patched DNS validation and bounded lookup behavior.
+Lock patched native dependencies, including emSign TLS verification and trust stores, the immutable MeshLLM and NetEq compatibility pins, maintained Opus bindings and updated Tauri utilities; retain target-specific Windows updater constraints explicitly; include ctutils >= 0.4.4 for RUSTSEC-2026-0385. Lock hickory-net and hickory-resolver 0.26.2 for patched DNS validation and bounded lookup behavior. Keep the patched curve25519-dalek 5.x, serde_json, cookie and url releases in the native workspace.
 
 New module: `false`.
 
@@ -2743,7 +2743,7 @@ New module: `false`.
 
 ## `Cargo.lock`
 
-Preserve the fork dependency graph with patched rustls, emSign TLS verification and trust stores, Negentropy and ZIP versions and one immutable MeshLLM compatibility source; include ctutils >= 0.4.4 for RUSTSEC-2026-0385. Upgrade the gateway P-256 graph to crypto-bigint 0.7.6 for RUSTSEC-2026-0387. Lock patched pulldown-cmark >= 0.13.5 for RUSTSEC-2026-0414. Lock patched pulldown-cmark >= 0.13.6 for RUSTSEC-2026-0433. Lock hickory-net and hickory-resolver 0.26.2 for patched DNS validation and bounded lookup behavior. Lock the patched Kubernetes client for RUSTSEC-2026-0600.
+Preserve the fork dependency graph with patched rustls, emSign TLS verification and trust stores, Negentropy and ZIP versions and one immutable MeshLLM compatibility source; include ctutils >= 0.4.4 for RUSTSEC-2026-0385. Upgrade the gateway P-256 graph to crypto-bigint 0.7.6 for RUSTSEC-2026-0387. Lock patched pulldown-cmark >= 0.13.5 for RUSTSEC-2026-0414. Lock patched pulldown-cmark >= 0.13.6 for RUSTSEC-2026-0433. Lock hickory-net and hickory-resolver 0.26.2 for patched DNS validation and bounded lookup behavior. Lock the patched Kubernetes client for RUSTSEC-2026-0600. Keep the patched curve25519-dalek 5.x and serde_json releases.
 
 New module: `false`.
 
@@ -3764,7 +3764,7 @@ New module: `false`.
 - Invocation: `crates/buzz-relay/src/handlers/ingest.rs` → `enforce_write_restriction_with_authority`; exact call `enforce_write_restriction_with_authority(
         state,
         tenant,
-        kind_u32,
+        allowed_during_timeout,
         auth.pubkey(),
         fresh_managed_authority,
     )
@@ -3835,7 +3835,7 @@ New module: `false`.
 
 ## `crates/buzz-relay/src/nip11.rs`
 
-Integrate existing reynholm/buzz main 33f54de2 without retiring fork patches
+Integrate existing reynholm/buzz main 33f54de2 without retiring fork patches. Advertise valid source build metadata when available
 
 New module: `false`.
 
@@ -6408,7 +6408,7 @@ New module: `false`.
 
 ## `deny.toml`
 
-Enforce vulnerability advisories including the removed unsafe-libyaml graph; record individual transitive maintenance-only exceptions with removal criteria in DEPENDENCY_SECURITY.md.
+Enforce vulnerability advisories including the removed unsafe-libyaml graph; record individual transitive maintenance-only exceptions with removal criteria in DEPENDENCY_SECURITY.md. Reject affected curve25519-dalek 5.x releases while the pinned stable toolchain supports crypto_box.
 
 New module: `false`.
 
@@ -7329,7 +7329,7 @@ New module: `true`.
 
 ## `Cargo.toml`
 
-Preserve YAML consumer compatibility while removing the unmaintained dependency graph (issue19).
+Preserve YAML consumer compatibility while removing the unmaintained dependency graph (issue19). Use thin LTO for ordinary release artifacts and preserve the existing CI and Sprig optimization profiles.
 
 New module: `false`.
 
@@ -9182,7 +9182,7 @@ New module: `false`.
 
 ## `crates/buzz-db/src/store/replaceable.rs`
 
-Preserve replaceable event transactional hooks without a transient producer.
+Preserve replaceable event transactional hooks without a transient producer. Classify the two additional NIP-RS coordinates without changing ordinary replaceable event semantics
 
 New module: `false`.
 
@@ -11557,7 +11557,7 @@ Subscribe to operational loss before readiness and advance the live loss epoch w
 New module: `false`.
 
 - Required symbol: `pub(crate) const SYNC_LOSS_CHANNEL: &str = "buzz:control:artifact-sync-loss";`
-- Invocation: `crates/buzz-pubsub/src/subscriber.rs` → `subscribe`; exact call `sink.subscribe(SYNC_LOSS_CHANNEL).await?;`; behavior test `control_subscription_covers_ready_readers_and_never_forwards_events`; verify `cargo test -p buzz-pubsub --lib subscriber::tests::control_subscription_covers_ready_readers_and_never_forwards_events -- --exact`
+- Invocation: `crates/buzz-pubsub/src/subscriber.rs` → `subscribe`; exact call `keepalive.bounded(sink.subscribe(SYNC_LOSS_CHANNEL)).await?;`; behavior test `control_subscription_covers_ready_readers_and_never_forwards_events`; verify `cargo test -p buzz-pubsub --lib subscriber::tests::control_subscription_covers_ready_readers_and_never_forwards_events -- --exact`
 - Invocation: `crates/buzz-pubsub/src/subscriber.rs` → `mark_loss`; exact call `if channel_name == SYNC_LOSS_CHANNEL {
                     // Even an unfamiliar control payload means possible loss.
                     mark_loss(link, true);`; behavior test `control_subscription_covers_ready_readers_and_never_forwards_events`; verify `cargo test -p buzz-pubsub --lib subscriber::tests::control_subscription_covers_ready_readers_and_never_forwards_events -- --exact`
@@ -12212,7 +12212,7 @@ New module: `true`.
 
 ## `crates/buzz-test-client/src/acceptance/mod.rs`
 
-Track partial upstream replay from group A step 226 (9f49216f8).
+Track partial upstream replay from group A step 226 (9f49216f8). Identify the NIP-11 responder while accepting older relay documents
 
 New module: `true`.
 
@@ -15213,3 +15213,7240 @@ New module: `true`.
 - Required symbol: `fn persona_edit_rewrites_linked_instances_in_the_store(`
 - Required symbol: `fn minted_instance_exports_the_new_definition_value(`
 - Verify: `cargo test --manifest-path desktop/src-tauri/Cargo.toml --lib parallelism_propagation_tests`
+
+## `.github/PULL_REQUEST_TEMPLATE.md`
+
+Document when changes require operator upgrade notes
+
+New module: `false`.
+
+- Verify: `python3 scripts/fork/sync.py validate`
+
+## `crates/buzz-cli/src/commands/reactions.rs`
+
+Tag a readable reaction target author while retaining relay-authorized writes if lookup is unavailable
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-cli`
+
+## `crates/buzz-db/src/store/membership_snapshot/postgres_tests.rs`
+
+Decode fractional PostgreSQL EXPLAIN row counts in membership snapshot tests
+
+New module: `false`.
+
+- Verify: `scripts/postgres-test-run.sh`
+
+## `crates/buzz-deletion/src/user/owned_community/postgres_tests.rs`
+
+Adopt the shared video configuration in community deletion test storage
+
+New module: `false`.
+
+- Verify: `scripts/postgres-test-run.sh`
+
+## `crates/buzz-media/src/config.rs`
+
+Expose a configurable maximum video duration with the existing default
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-media`
+
+## `crates/buzz-media/src/storage.rs`
+
+Use the shared duration limit configuration in the media storage tests
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-media`
+
+## `crates/buzz-media/src/upload.rs`
+
+Respect EXIF orientation in reported dimensions and use the shared video configuration in uploads
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-media`
+
+## `crates/buzz-media/tests/static_creds_minio.rs`
+
+Keep the static credential S3 integration using the shared media configuration
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-media --test static_creds_minio -- --ignored`
+
+## `crates/buzz-media/tests/versioned_minio.rs`
+
+Keep the versioned S3 integration using the shared media configuration
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-media --test versioned_minio -- --ignored`
+
+## `crates/buzz-relay/src/api/git/store.rs`
+
+Distinguish S3 conditional write races from backend errors on the pinned S3 client
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-relay`
+
+## `crates/buzz-test-client/tests/e2e_relay.rs`
+
+Verify live EVENT frames encode subscription identifiers as JSON strings
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-test-client --test e2e_relay -- --ignored`
+
+## `crates/buzz-workflow/src/executor.rs`
+
+Resolve webhook inputs for empty trigger fields while preserving server-owned identity fields
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-workflow`
+
+## `desktop/src-tauri/src/commands/media_snapshot_png.rs`
+
+Use the shared media configuration in the Desktop snapshot test
+
+New module: `false`.
+
+- Verify: `cargo test --manifest-path desktop/src-tauri/Cargo.toml`
+
+## `desktop/src-tauri/src/commands/media_transcode.rs`
+
+Use the shared media configuration in the Desktop transcode test
+
+New module: `false`.
+
+- Verify: `cargo test --manifest-path desktop/src-tauri/Cargo.toml`
+
+## `crates/buzz-db/src/store/named_only_channels_postgres_tests.rs`
+
+Compare index-backed strong channel reads with the existing access predicate and exercise the production query on PostgreSQL
+
+New module: `true`.
+
+- Verify: `scripts/postgres-test-run.sh -p buzz-db --lib`
+
+## `docs/operator-private-media.md`
+
+Refer operators to the private-media migration number used by the fork
+
+New module: `false`.
+
+- Verify: `python3 scripts/fork/sync.py validate`
+
+## `crates/buzz-relay/src/api/media_access_postgres_tests.rs`
+
+Set the workflow mention policy in the private-media test relay configuration
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-relay`
+
+## `crates/buzz-relay/src/push_runtime.rs`
+
+Set the workflow mention policy in the push test relay configuration
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-relay`
+
+## `crates/buzz-relay/src/workflow_sink.rs`
+
+Enforce the configured owner-only policy when workflows tag agents
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-relay`
+
+## `crates/buzz-workflow/src/action_sink.rs`
+
+Carry agent mention eligibility on workflow message dispatch
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-workflow`
+
+## `docs/operator-workflow-agent-mentions.md`
+
+Document workflow mention policy, migration order and rollback
+
+New module: `true`.
+
+- Verify: `python3 scripts/fork/sync.py validate`
+
+## `migrations/0088_workflow_run_cause.sql`
+
+Append nullable workflow run causes after the fork private-media migration
+
+New module: `true`.
+
+- Verify: `scripts/postgres-test-run.sh -p buzz-db --lib`
+
+## `migrations/0089_validate_workflow_run_cause.sql`
+
+Validate run-cause constraints separately from their addition
+
+New module: `true`.
+
+- Verify: `scripts/postgres-test-run.sh -p buzz-db --lib`
+
+## `schema/tables/public/workflow_runs.sql`
+
+Match the workflow run-cause migration in the desired schema
+
+New module: `false`.
+
+- Verify: `scripts/postgres-test-run.sh -p buzz-db --lib`
+
+## `crates/buzz-cli/src/commands/sidebar_flags.rs`
+
+Mixed-unit channel flag retention with stable wire timestamps
+
+New module: `false`.
+
+- Required symbol: `fn channel_flag_time_millis(`
+- Required symbol: `fn retains_newer_seconds_flags_over_older_millisecond_flags(`
+- Verify: `cargo test -p buzz-cli`
+
+## `desktop/src/features/sidebar/lib/channelMutesStorage.test.mjs`
+
+Desktop mute regression for mixed-unit merge and retention
+
+New module: `false`.
+
+- Required symbol: `keeps the newest mute across seconds and milliseconds`
+- Verify: `pnpm --dir desktop test`
+
+## `desktop/src/features/sidebar/lib/channelMutesStorage.ts`
+
+Desktop mute merge and retention across legacy and new timestamps
+
+New module: `false`.
+
+- Required symbol: `export function mergeStores(`
+- Required symbol: `sidebarFlagTimeMillis(`
+- Verify: `pnpm --dir desktop test`
+
+## `desktop/src/features/sidebar/lib/channelStarsStorage.test.mjs`
+
+Desktop star regression for mixed-unit merge and retention
+
+New module: `false`.
+
+- Required symbol: `keeps the newest star across seconds and milliseconds`
+- Verify: `pnpm --dir desktop test`
+
+## `desktop/src/features/sidebar/lib/channelStarsStorage.ts`
+
+Desktop star merge and retention across legacy and new timestamps
+
+New module: `false`.
+
+- Required symbol: `export function mergeStores(`
+- Required symbol: `sidebarFlagTimeMillis(`
+- Verify: `pnpm --dir desktop test`
+
+## `desktop/src/features/sidebar/lib/sidebarFlagTime.ts`
+
+Shared Desktop comparison of legacy seconds and millisecond flag timestamps
+
+New module: `true`.
+
+- Required symbol: `export function sidebarFlagTimeMillis(`
+- Verify: `pnpm --dir desktop test`
+
+## `crates/buzz-push-gateway/migrations/0007_delivery_request_in_flight.sql`
+
+Version gateway delivery admission without rewriting published SQL
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/migrations/0008_drop_delegation_installation_fk.sql`
+
+Version gateway delivery admission without rewriting published SQL
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/schema/schema.sql`
+
+Declare the gateway authority schema for migration parity
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/schema/tables/public/push_gateway_challenges.sql`
+
+Declare the gateway authority schema for migration parity
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/schema/tables/public/push_gateway_delegations.sql`
+
+Declare the gateway authority schema for migration parity
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/schema/tables/public/push_gateway_delivery_auth_replays.sql`
+
+Declare the gateway authority schema for migration parity
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/schema/tables/public/push_gateway_delivery_request_replays.sql`
+
+Declare the gateway authority schema for migration parity
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/schema/tables/public/push_gateway_endpoint_quotas.sql`
+
+Declare the gateway authority schema for migration parity
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/schema/tables/public/push_gateway_installations.sql`
+
+Declare the gateway authority schema for migration parity
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/src/app_attest.rs`
+
+Preserve push delivery and committed enrollment across retries
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/src/app_attest/compatibility_tests.rs`
+
+Preserve push delivery and committed enrollment across retries
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/src/app_attest/proof.rs`
+
+Preserve push delivery and committed enrollment across retries
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/src/app_attest/testing.rs`
+
+Preserve push delivery and committed enrollment across retries
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/src/authority.rs`
+
+Preserve push delivery and committed enrollment across retries
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/src/http_ios_tests.rs`
+
+Preserve push delivery and committed enrollment across retries
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/src/postgres/desired_schema_postgres_tests.rs`
+
+Preserve push delivery and committed enrollment across retries
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/tests/app_attest_rejection_logs.rs`
+
+Preserve push delivery and committed enrollment across retries
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `migrations/0090_push_gateway_delivery_request_in_flight.sql`
+
+Version gateway delivery admission without rewriting published SQL
+
+New module: `true`.
+
+- Verify: `python3 scripts/fork/sync.py validate`
+
+## `migrations/0091_drop_push_gateway_delegation_fk.sql`
+
+Version gateway delivery admission without rewriting published SQL
+
+New module: `true`.
+
+- Verify: `python3 scripts/fork/sync.py validate`
+
+## `schema/tables/public/push_gateway_delegations.sql`
+
+Keep the relay mirror of gateway authority consistent
+
+New module: `false`.
+
+- Verify: `python3 scripts/fork/sync.py validate`
+
+## `schema/tables/public/push_gateway_delivery_request_replays.sql`
+
+Keep the relay mirror of gateway authority consistent
+
+New module: `false`.
+
+- Verify: `python3 scripts/fork/sync.py validate`
+
+## `crates/buzz-pubsub/src/cache_invalidation.rs`
+
+Bound Redis subscription setup, detect stale connections and restore retained topics
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-pubsub`
+
+## `crates/buzz-pubsub/src/keepalive.rs`
+
+Bound Redis subscription setup, detect stale connections and restore retained topics
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-pubsub`
+
+## `crates/buzz-relay/src/handlers/artifact_sync_postgres_tests.rs`
+
+Keep pending subscription ownership, artifact recovery and read filtering intact
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-relay`
+
+## `crates/buzz-relay/src/handlers/close.rs`
+
+Keep pending subscription ownership, artifact recovery and read filtering intact
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-relay`
+
+## `crates/buzz-relay/src/shared_lookups.rs`
+
+Preserve author-only result visibility and scope in latest-state query execution
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-relay`
+
+## `crates/buzz-test-client/tests/e2e_event_reminder.rs`
+
+Preserve author-only result visibility and scope in latest-state query execution
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-relay`
+
+## `crates/buzz-test-client/tests/e2e_persona.rs`
+
+Preserve author-only result visibility and scope in latest-state query execution
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-relay`
+
+## `crates/buzz-migration-lint/src/legacy_relay_schema.sha256`
+
+Track retained relay constraints and guards without exempting new definitions from migration lint
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `crates/buzz-migration-lint/src/rules.rs`
+
+Recognize already published lock budgets and retain the fork's live writer guards
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `crates/buzz-push-gateway/migrations/AGENTS.md`
+
+Document the frozen migration history and UTC naming for new migrations
+
+New module: `false`.
+
+- Verify: `just migration-lint`
+
+## `migrations/AGENTS.md`
+
+Document the frozen migration history and UTC naming for new migrations
+
+New module: `false`.
+
+- Verify: `just migration-lint`
+
+## `crates/buzz-migration-lint/Cargo.toml`
+
+Enforce migration and schema policy for the fork
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `crates/buzz-migration-lint/src/layout.rs`
+
+Enforce migration and schema policy for the fork
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `crates/buzz-migration-lint/src/lib.rs`
+
+Enforce migration and schema policy for the fork
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `crates/buzz-migration-lint/src/main.rs`
+
+Enforce migration and schema policy for the fork
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `crates/buzz-migration-lint/src/sql.rs`
+
+Enforce migration and schema policy for the fork
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `crates/buzz-migration-lint/src/tests.rs`
+
+Enforce migration and schema policy for the fork
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `crates/buzz-db/src/store/dm_postgres_tests.rs`
+
+Deliver workflow DMs with channel authority and retain membership and hidden state
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-workflow -p buzz-relay`
+
+## `crates/buzz-db/src/store/dm.rs`
+
+Deliver workflow DMs with channel authority and retain membership and hidden state
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-workflow -p buzz-relay`
+
+## `desktop/src/features/workflows/ui/WorkflowStepCard.tsx`
+
+Deliver workflow DMs with channel authority and retain membership and hidden state
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-workflow -p buzz-relay`
+
+## `crates/buzz-db/src/store/relay_invite/manage.rs`
+
+Maintain compatibility of invite and artifact API reads across client upgrades
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-db/src/store/relay_invite/manage_postgres_tests.rs`
+
+Maintain compatibility of invite and artifact API reads across client upgrades
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-relay/src/api/invites/manage.rs`
+
+Maintain compatibility of invite and artifact API reads across client upgrades
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-relay/src/api/invites/postgres_tests/manage_tests.rs`
+
+Maintain compatibility of invite and artifact API reads across client upgrades
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `desktop/src/features/community-members/ui/InviteLinkSection.tsx`
+
+Maintain compatibility of invite and artifact API reads across client upgrades
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-db/src/store/artifact_query.rs`
+
+Maintain compatibility of invite and artifact API reads across client upgrades. Bound typed artifact reads without changing history or access resolution
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-core/src/invite.rs`
+
+Maintain compatibility of invite and artifact API reads across client upgrades
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-relay/src/api/artifact.rs`
+
+Maintain compatibility of invite and artifact API reads across client upgrades
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-relay/src/api/artifact_postgres_tests.rs`
+
+Maintain compatibility of invite and artifact API reads across client upgrades
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-relay/src/api/operator/invites.rs`
+
+Maintain compatibility of invite and artifact API reads across client upgrades
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-relay/src/api/operator/postgres_tests/invite_postgres_tests.rs`
+
+Maintain compatibility of invite and artifact API reads across client upgrades
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-relay/src/invite_token.rs`
+
+Maintain compatibility of invite and artifact API reads across client upgrades
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `.github/workflows/desktop-release-cache-proof.yml`
+
+Keep the fork release and canary workflows on the checked-in Hermit environment
+
+New module: `false`.
+
+- Verify: `actionlint`
+
+## `.github/workflows/linux-canary.yml`
+
+Keep the fork release and canary workflows on the checked-in Hermit environment
+
+New module: `false`.
+
+- Verify: `actionlint`
+
+## `.github/workflows/macos-intel-canary.yml`
+
+Keep the fork release and canary workflows on the checked-in Hermit environment
+
+New module: `false`.
+
+- Verify: `actionlint`
+
+## `.github/workflows/push-gateway-helm-chart.yml`
+
+Keep the fork release and canary workflows on the checked-in Hermit environment
+
+New module: `false`.
+
+- Verify: `actionlint`
+
+## `.github/workflows/release.yml`
+
+Keep the fork release and canary workflows on the checked-in Hermit environment
+
+New module: `false`.
+
+- Verify: `actionlint`
+
+## `.github/workflows/signed-macos-canary.yml`
+
+Keep the fork release and canary workflows on the checked-in Hermit environment
+
+New module: `false`.
+
+- Verify: `actionlint`
+
+## `crates/buzz-db/src/store/community_auth.rs`
+
+Keep deletion custody and concurrency guards compatible with the fork SQL history
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db`
+
+## `crates/buzz-push-gateway/migrations/20261218202545_push_gateway_installation_platform.sql`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/src/android_attestation.rs`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/src/android_attestation/google_roots.pem`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/src/android_attestation/key_attestation.rs`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/src/android_attestation/key_attestation_tests.rs`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/src/android_attestation/key_description.rs`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/src/android_attestation/revocation.rs`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/src/aws_credentials.rs`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/src/aws_sigv4.rs`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/src/config.rs`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/src/fcm.rs`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/src/fcm_federation.rs`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/src/fcm_federation_tests.rs`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/src/http_android_tests.rs`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/src/lib.rs`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/src/main.rs`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/src/model.rs`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/src/postgres/bootstrap_tests.rs`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/src/signed_call_limiter.rs`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-push-gateway/tests/vectors/app_attest_transcripts.json`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `deploy/charts/buzz-push-gateway/templates/deployment.yaml`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `deploy/charts/buzz-push-gateway/tests/runtime-options.sh`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `deploy/charts/buzz-push-gateway/values.schema.json`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `deploy/charts/buzz-push-gateway/values.yaml`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `migrations/20261218202545_push_gateway_installation_platform.sql`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `schema/tables/public/push_gateway_installations.sql`
+
+Keep Android platform routing and existing iOS push authority compatible during rollout
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-push-gateway`
+
+## `crates/buzz-auth/src/error.rs`
+
+Keep auth clock tolerance and replay retention aligned across relay and CLI versions
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-auth -p buzz-cli -p buzz-media -p buzz-pubsub`
+
+## `crates/buzz-auth/src/nip42.rs`
+
+Keep auth clock tolerance and replay retention aligned across relay and CLI versions
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-auth -p buzz-cli -p buzz-media -p buzz-pubsub`
+
+## `crates/buzz-auth/src/nip98.rs`
+
+Keep auth clock tolerance and replay retention aligned across relay and CLI versions
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-auth -p buzz-cli -p buzz-media -p buzz-pubsub`
+
+## `crates/buzz-auth/src/nip98_replay.rs`
+
+Keep auth clock tolerance and replay retention aligned across relay and CLI versions
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-auth -p buzz-cli -p buzz-media -p buzz-pubsub`
+
+## `crates/buzz-media/src/auth.rs`
+
+Keep auth clock tolerance and replay retention aligned across relay and CLI versions
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-auth -p buzz-cli -p buzz-media -p buzz-pubsub`
+
+## `crates/buzz-pubsub/src/nip98_replay.rs`
+
+Keep auth clock tolerance and replay retention aligned across relay and CLI versions
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-auth -p buzz-cli -p buzz-media -p buzz-pubsub`
+
+## `crates/buzz-test-client/tests/e2e_media_extended.rs`
+
+Keep auth clock tolerance and replay retention aligned across relay and CLI versions
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-auth -p buzz-cli -p buzz-media -p buzz-pubsub`
+
+## `docs/nips/NIP-FA.md`
+
+Keep auth clock tolerance and replay retention aligned across relay and CLI versions
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-auth -p buzz-cli -p buzz-media -p buzz-pubsub`
+
+## `crates/buzz-relay/src/access.rs`
+
+Open legacy Buzz navigation links through the public relay landing page
+
+New module: `false`.
+
+- Verify: `just web-check`
+
+## `desktop/src-tauri/src/deep_link.rs`
+
+Open legacy Buzz navigation links through the public relay landing page
+
+New module: `false`.
+
+- Verify: `just web-check`
+
+## `docs/buzz-entity-links.md`
+
+Open legacy Buzz navigation links through the public relay landing page
+
+New module: `false`.
+
+- Verify: `just web-check`
+
+## `web/src/app/routeTree.gen.ts`
+
+Open legacy Buzz navigation links through the public relay landing page
+
+New module: `false`.
+
+- Verify: `just web-check`
+
+## `web/src/app/routes.ts`
+
+Open legacy Buzz navigation links through the public relay landing page
+
+New module: `false`.
+
+- Verify: `just web-check`
+
+## `web/src/app/routes/open.$.tsx`
+
+Open legacy Buzz navigation links through the public relay landing page
+
+New module: `true`.
+
+- Verify: `just web-check`
+
+## `web/src/features/open/open-link.ts`
+
+Open legacy Buzz navigation links through the public relay landing page
+
+New module: `true`.
+
+- Verify: `just web-check`
+
+## `web/src/features/open/ui/OpenLinkPage.tsx`
+
+Open legacy Buzz navigation links through the public relay landing page
+
+New module: `true`.
+
+- Verify: `just web-check`
+
+## `crates/buzz-core/src/channel.rs`
+
+Keep channel owner precedence and persist membership changes with their signed receipts
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-relay/src/handlers/channel_authz.rs`
+
+Keep channel owner precedence and persist membership changes with their signed receipts
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-relay/src/handlers/remove_user_postgres_tests.rs`
+
+Keep channel owner precedence and persist membership changes with their signed receipts
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-cli/src/commands/dms.rs`
+
+Grow direct chats under membership locks while retaining the legacy add and visibility rules
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-sdk -p buzz-relay`
+
+## `crates/buzz-relay/src/handlers/dm_growth_postgres_tests.rs`
+
+Grow direct chats under membership locks while retaining the legacy add and visibility rules
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-db -p buzz-sdk -p buzz-relay`
+
+## `crates/buzz-relay/src/handlers/moderation_notices.rs`
+
+Grow direct chats under membership locks while retaining the legacy add and visibility rules
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-sdk -p buzz-relay`
+
+## `docs/nips/NIP-DV.md`
+
+Grow direct chats under membership locks while retaining the legacy add and visibility rules
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-sdk -p buzz-relay`
+
+## `crates/buzz-db/src/store/push/delivery_postgres_tests.rs`
+
+Keep listed-channel notifications and message-edit admission compatible with the fork
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay -p buzz-test-client`
+
+## `crates/buzz-relay/src/api/bridge/thread_window/postgres_tests/review_postgres_tests.rs`
+
+Keep listed-channel notifications and message-edit admission compatible with the fork
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay -p buzz-test-client`
+
+## `crates/buzz-relay/src/push_runtime/delivery_postgres_tests.rs`
+
+Keep listed-channel notifications and message-edit admission compatible with the fork
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay -p buzz-test-client`
+
+## `crates/buzz-test-client/tests/e2e_human_edit_agent_content.rs`
+
+Keep listed-channel notifications and message-edit admission compatible with the fork
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay -p buzz-test-client`
+
+## `docs/buzz-push.md`
+
+Keep listed-channel notifications and message-edit admission compatible with the fork
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay -p buzz-test-client`
+
+## `Dockerfile`
+
+Ship the optional relay acceptance probe without changing the fork runtime image or client entry points
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-test-client -p buzz-ws-client`
+
+## `crates/buzz-ws-client/src/connection.rs`
+
+Ship the optional relay acceptance probe without changing the fork runtime image or client entry points
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-test-client -p buzz-ws-client`
+
+## `deploy/charts/buzz/Chart.yaml`
+
+Ship the optional relay acceptance probe without changing the fork runtime image or client entry points
+
+New module: `false`.
+
+- Verify: `helm unittest deploy/charts/buzz`
+
+## `deploy/charts/buzz/templates/_validate.tpl`
+
+Ship the optional relay acceptance probe without changing the fork runtime image or client entry points
+
+New module: `false`.
+
+- Verify: `helm unittest deploy/charts/buzz`
+
+## `deploy/charts/buzz/templates/acceptance-cronjob.yaml`
+
+Ship the optional relay acceptance probe without changing the fork runtime image or client entry points
+
+New module: `true`.
+
+- Verify: `helm unittest deploy/charts/buzz`
+
+## `deploy/charts/buzz/tests/acceptance_test.yaml`
+
+Ship the optional relay acceptance probe without changing the fork runtime image or client entry points
+
+New module: `true`.
+
+- Verify: `helm unittest deploy/charts/buzz`
+
+## `deploy/charts/buzz/values.schema.json`
+
+Ship the optional relay acceptance probe without changing the fork runtime image or client entry points
+
+New module: `false`.
+
+- Verify: `helm unittest deploy/charts/buzz`
+
+## `crates/buzz-relay/src/api/operator/postgres_tests/creation_policy_postgres_tests.rs`
+
+Support explicit single-community serving while keeping the fork management and deployment routes
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-relay -p buzz-db`
+
+## `crates/buzz-relay/src/single_community.rs`
+
+Support explicit single-community serving while keeping the fork management and deployment routes
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-relay -p buzz-db`
+
+## `crates/buzz-relay/src/single_community_tests.rs`
+
+Support explicit single-community serving while keeping the fork management and deployment routes
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-relay -p buzz-db`
+
+## `crates/buzz-db/src/store/nip_fi_binding.rs`
+
+Keep community deletion locks compatible with deployed writers
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-db/src/store/reaction.rs`
+
+Keep community deletion locks compatible with deployed writers
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-db/src/store/media_plan_fixture.sql`
+
+Keep private media authorization and deployment lifecycle handling consistent
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-media -p buzz-relay`
+
+## `crates/buzz-relay/src/api/media_access.rs`
+
+Keep private media authorization and deployment lifecycle handling consistent
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-media -p buzz-relay`
+
+## `crates/buzz-media/Cargo.toml`
+
+Preserve S3 credential and streaming compatibility in both Rust workspaces
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-media`
+- Verify: `cargo deny check`
+
+## `crates/buzz-relay/src/handlers/system_channel_postgres_tests.rs`
+
+Use indexed access hints for named channels while checking permissions on the writer
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-relay/src/handlers/system_channels.rs`
+
+Use indexed access hints for named channels while checking permissions on the writer
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-relay/src/load_fence.rs`
+
+Use indexed access hints for named channels while checking permissions on the writer
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-relay/src/state/tests/member_channel_invalidation_tests.rs`
+
+Use indexed access hints for named channels while checking permissions on the writer
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-db/src/store/artifact_postgres_tests.rs`
+
+Verify permission-scoped artifact query results and the bounded head query plan
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay -p buzz-test-client`
+
+## `crates/buzz-db/src/store/event_deletion.rs`
+
+Retain the exact NIP-RS namespace and tag tests when purging replaced private records
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-relay/src/api/bridge/read_state_snapshot.rs`
+
+Preserve complete writer snapshots and distinguish unreadable records from a temporary storage failure
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `docs/nips/NIP-RS.md`
+
+Describe the existing and new read-state coordinates for clients that implement them
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-db/src/store/group_discovery.rs`
+
+Find missing channel discovery events within the owning tenant
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-core -p buzz-db -p buzz-relay -p buzz-test-client`
+
+## `crates/buzz-relay/src/handlers/discovery_repair.rs`
+
+Republish channel discovery through the existing locked relay writers
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-core -p buzz-db -p buzz-relay -p buzz-test-client`
+
+## `crates/buzz-relay/src/handlers/discovery_repair_postgres_tests.rs`
+
+Verify missing discovery and idempotent direct-message reopening on PostgreSQL
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-core -p buzz-db -p buzz-relay -p buzz-test-client`
+
+## `crates/buzz-relay/src/subscription.rs`
+
+Route scoped subscriptions using their sorted channel IDs
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-core -p buzz-db -p buzz-relay -p buzz-test-client`
+
+## `crates/buzz-core/src/pairing/session.rs`
+
+Support an optional bounded remote-agent pairing payload
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-core -p buzz-db -p buzz-pair-relay`
+
+## `crates/buzz-pair-relay/src/lib.rs`
+
+Enforce the larger pairing frame limit and preserve signature validation
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-core -p buzz-db -p buzz-pair-relay`
+
+## `crates/buzz-pair-relay/tests/integration.rs`
+
+Verify accepted and oversized pairing frames
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-core -p buzz-db -p buzz-pair-relay`
+
+## `crates/buzz-pairing-cli/README.md`
+
+Link to the current pairing protocol specification
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-core -p buzz-db -p buzz-pair-relay`
+
+## `docs/nips/NIP-AB.md`
+
+Maintain the bundled pairing wire specification
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-core -p buzz-db -p buzz-pair-relay`
+
+## `migrations/20261218215554_workflow_run_channel.sql`
+
+Expand workflow tables with nullable channel fields compatible with existing writers
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-core -p buzz-db -p buzz-pair-relay`
+
+## `schema/tables/public/workflow_approvals.sql`
+
+Keep the desired workflow approval schema aligned with the additive migration
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-core -p buzz-db -p buzz-pair-relay`
+
+## `docs/nips/NIP-AO.md`
+
+Describe owner-authorized cancellation of a single agent thread and its outcomes
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-acp`
+
+## `crates/buzz-db/src/store/pins.rs`
+
+Apply pins, replies to duplicate commands, and message removals in the owning transaction
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-core -p buzz-db -p buzz-relay -p buzz-test-client`
+
+## `crates/buzz-db/src/store/pins/postgres_tests.rs`
+
+Verify concurrent pin changes, event removal, and the latest live pin list
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-core -p buzz-db -p buzz-relay -p buzz-test-client`
+
+## `crates/buzz-relay/src/handlers/pins.rs`
+
+Process pin commands through the normal relay authorization and visibility rules
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-core -p buzz-db -p buzz-relay -p buzz-test-client`
+
+## `crates/buzz-relay/src/handlers/pins_postgres_tests.rs`
+
+Verify pin authorization and publication with PostgreSQL
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-core -p buzz-db -p buzz-relay -p buzz-test-client`
+
+## `crates/buzz-test-client/tests/e2e_channel_pins.rs`
+
+Exercise the pin protocol end to end on a running relay
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-core -p buzz-db -p buzz-relay -p buzz-test-client`
+
+## `crates/buzz-auth/src/nip_fi/assertion.rs`
+
+Preserve durable federation revocation and mixed-mode relay admission
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-auth -p buzz-pubsub -p buzz-relay`
+
+## `crates/buzz-pubsub/Cargo.toml`
+
+Preserve durable federation revocation and mixed-mode relay admission
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-auth -p buzz-pubsub -p buzz-relay`
+
+## `crates/buzz-relay/src/api/operator/community_policy.rs`
+
+Preserve durable federation revocation and mixed-mode relay admission
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-auth -p buzz-pubsub -p buzz-relay`
+
+## `crates/buzz-relay/src/api/operator/postgres_tests/policy_tests.rs`
+
+Preserve durable federation revocation and mixed-mode relay admission
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-auth -p buzz-pubsub -p buzz-relay`
+
+## `crates/buzz-relay/src/nip_fi_policy.rs`
+
+Preserve durable federation revocation and mixed-mode relay admission
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-auth -p buzz-pubsub -p buzz-relay`
+
+## `crates/buzz-relay/src/nip_fi_policy/postgres_tests.rs`
+
+Preserve durable federation revocation and mixed-mode relay admission
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-auth -p buzz-pubsub -p buzz-relay`
+
+## `crates/buzz-relay/src/nip_fi_policy/tests.rs`
+
+Preserve durable federation revocation and mixed-mode relay admission
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-auth -p buzz-pubsub -p buzz-relay`
+
+## `crates/buzz-relay/src/nip_fi_resolver/tests/router_tests.rs`
+
+Preserve durable federation revocation and mixed-mode relay admission
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-auth -p buzz-pubsub -p buzz-relay`
+
+## `crates/buzz-relay/src/router/tests/policy_sweep_postgres_tests.rs`
+
+Preserve durable federation revocation and mixed-mode relay admission
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-auth -p buzz-pubsub -p buzz-relay`
+
+## `docs/community-auth-upgrades.md`
+
+Preserve durable federation revocation and mixed-mode relay admission
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-auth -p buzz-pubsub -p buzz-relay`
+
+## `docs/multi-tenant-conformance.md`
+
+Preserve durable federation revocation and mixed-mode relay admission
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-auth -p buzz-pubsub -p buzz-relay`
+
+## `docs/operator-nip-fi-bindings.md`
+
+Preserve durable federation revocation and mixed-mode relay admission
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-auth -p buzz-pubsub -p buzz-relay`
+
+## `docs/operator-nip-fi-upgrade.md`
+
+Preserve durable federation revocation and mixed-mode relay admission
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-auth -p buzz-pubsub -p buzz-relay`
+
+## `migrations/20261218221313_channel_artifact_access_loss.sql`
+
+Add channel-scoped artifact access timestamps and their bounded lookup index
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `migrations/20261218221315_index_channel_artifact_access_loss.sql`
+
+Add channel-scoped artifact access timestamps and their bounded lookup index
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `migrations/20261218221312_channel_artifact_access_stamp.sql`
+
+Add channel-scoped artifact access timestamps and their bounded lookup index
+
+New module: `true`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-db/src/store/artifact_sync.rs`
+
+Apply incremental additions and removals to the currently authorized reader
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `crates/buzz-relay/src/api/artifact_sync.rs`
+
+Preserve checkpoint recovery for original writers
+
+New module: `false`.
+
+- Verify: `cargo test -p buzz-db -p buzz-relay`
+
+## `.github/workflows/webhook-gateway-packaging.yml`
+
+Build, smoke test, and deploy the optional webhook gateway
+
+New module: `true`.
+
+- Verify: `helm lint deploy/charts/buzz-webhook-gateway --set image.tag=local`
+
+## `Dockerfile.webhook-gateway`
+
+Build, smoke test, and deploy the optional webhook gateway
+
+New module: `true`.
+
+- Verify: `helm lint deploy/charts/buzz-webhook-gateway --set image.tag=local`
+
+## `crates/buzz-core/Cargo.toml`
+
+Shared HTTP client and relay integration for the optional webhook gateway
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-core -p buzz-ws-client -p buzz-relay`
+
+## `crates/buzz-core/src/http.rs`
+
+Shared HTTP client and relay integration for the optional webhook gateway
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-core -p buzz-ws-client -p buzz-relay`
+
+## `crates/buzz-webhook-gateway/Cargo.toml`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/README.md`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/examples/dev_nip98.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/examples/webhook_subscription.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/migrations/0001_webhook_gateway.sql`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/migrations/0002_remove_message_size_limits.sql`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/migrations/20261211022047_add_join_signed_at.sql`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/migrations/20261216235800_delivery_quotas.sql`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/migrations/AGENTS.md`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/schema/schema.sql`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/schema/tables/public/webhook_gateway_agent_bindings.sql`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/schema/tables/public/webhook_gateway_applied_operations.sql`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/schema/tables/public/webhook_gateway_deliveries.sql`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/schema/tables/public/webhook_gateway_delivery_quotas.sql`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/schema/tables/public/webhook_gateway_integration_secrets.sql`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/schema/tables/public/webhook_gateway_integrations.sql`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/schema/tables/public/webhook_gateway_message_groups.sql`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/schema/tables/public/webhook_gateway_messages.sql`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/schema/tables/public/webhook_gateway_user_proofs.sql`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/channel_subscriptions.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/config.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/fanout.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/filter.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/filter/eval.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/forwarder.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/forwarder/event.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/forwarder/tests.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/forwarder/tests/caller_routing.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/forwarder/tests/registered_subscriptions.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/forwarder/tests/remote_custody.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/forwarder/tests/shared_socket.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/http.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/intake.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/lib.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/main.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/management.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/management/cel_validator.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/management/user.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/management/user/tests.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/metrics.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/postgres.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/postgres/bootstrap_guard.sql`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/postgres/outbox.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/postgres/postgres_tests.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/providers/buildkite.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/providers/github.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/providers/hmac_signature.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/providers/internal.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/providers/mod.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/providers/pagerduty.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/relay_client.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/relay_ws.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/relay_ws/shared.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/remote_signer.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/secrets.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/signer.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/store/grouping_tests.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/store/integration_config.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/store/memory.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/store/memory/tests.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/store/mod.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/store/outbox.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/subscription_artifact.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/src/worker.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `crates/buzz-webhook-gateway/tests/http_error_logs.rs`
+
+Webhook gateway intake, isolated persistence, and authenticated relay delivery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-webhook-gateway`
+
+## `deploy/charts/buzz-webhook-gateway/Chart.yaml`
+
+Build, smoke test, and deploy the optional webhook gateway
+
+New module: `true`.
+
+- Verify: `helm lint deploy/charts/buzz-webhook-gateway --set image.tag=local`
+
+## `deploy/charts/buzz-webhook-gateway/README.md`
+
+Build, smoke test, and deploy the optional webhook gateway
+
+New module: `true`.
+
+- Verify: `helm lint deploy/charts/buzz-webhook-gateway --set image.tag=local`
+
+## `deploy/charts/buzz-webhook-gateway/templates/_helpers.tpl`
+
+Build, smoke test, and deploy the optional webhook gateway
+
+New module: `true`.
+
+- Verify: `helm lint deploy/charts/buzz-webhook-gateway --set image.tag=local`
+
+## `deploy/charts/buzz-webhook-gateway/templates/deployment.yaml`
+
+Build, smoke test, and deploy the optional webhook gateway
+
+New module: `true`.
+
+- Verify: `helm lint deploy/charts/buzz-webhook-gateway --set image.tag=local`
+
+## `deploy/charts/buzz-webhook-gateway/templates/migration-job.yaml`
+
+Build, smoke test, and deploy the optional webhook gateway
+
+New module: `true`.
+
+- Verify: `helm lint deploy/charts/buzz-webhook-gateway --set image.tag=local`
+
+## `deploy/charts/buzz-webhook-gateway/templates/networkpolicy.yaml`
+
+Build, smoke test, and deploy the optional webhook gateway
+
+New module: `true`.
+
+- Verify: `helm lint deploy/charts/buzz-webhook-gateway --set image.tag=local`
+
+## `deploy/charts/buzz-webhook-gateway/templates/service.yaml`
+
+Build, smoke test, and deploy the optional webhook gateway
+
+New module: `true`.
+
+- Verify: `helm lint deploy/charts/buzz-webhook-gateway --set image.tag=local`
+
+## `deploy/charts/buzz-webhook-gateway/values.yaml`
+
+Build, smoke test, and deploy the optional webhook gateway
+
+New module: `true`.
+
+- Verify: `helm lint deploy/charts/buzz-webhook-gateway --set image.tag=local`
+
+## `scripts/smoke-webhook-gateway-image.sh`
+
+Build, smoke test, and deploy the optional webhook gateway
+
+New module: `true`.
+
+- Verify: `helm lint deploy/charts/buzz-webhook-gateway --set image.tag=local`
+
+## `crates/buzz-db/src/runtime/connection_lifetime.rs`
+
+Keep authorization and serving reads responsive during PostgreSQL pool saturation
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db -p buzz-relay`
+
+## `crates/buzz-db/src/runtime/tests/reader_pool_postgres_tests.rs`
+
+Keep authorization and serving reads responsive during PostgreSQL pool saturation
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-db -p buzz-relay`
+
+## `crates/buzz-relay/src/concurrency_limits.rs`
+
+Keep authorization and serving reads responsive during PostgreSQL pool saturation
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-db -p buzz-relay`
+
+## `docs/operator-concurrency-caps.md`
+
+Keep authorization and serving reads responsive during PostgreSQL pool saturation
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-db -p buzz-relay`
+
+## `crates/buzz-db/Cargo.toml`
+
+Expose host-policy lease diagnostics to dependent test suites
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-db -p buzz-relay`
+
+## `crates/buzz-media/src/animated_webp.rs`
+
+Serve image variants with the original media access, resource bounds, and community write lease
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-media -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-media/src/bucket_index.rs`
+
+Serve image variants with the original media access, resource bounds, and community write lease
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-media -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-media/src/lib.rs`
+
+Serve image variants with the original media access, resource bounds, and community write lease
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-media -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-media/src/usage.rs`
+
+Serve image variants with the original media access, resource bounds, and community write lease
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-media -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-media/src/variant_build.rs`
+
+Serve image variants with the original media access, resource bounds, and community write lease
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-media -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-relay/src/handlers/imeta.rs`
+
+Serve image variants with the original media access, resource bounds, and community write lease
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-media -p buzz-relay -p buzz-cli`
+
+## `docs/media-handling.md`
+
+Serve image variants with the original media access, resource bounds, and community write lease
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-media -p buzz-relay -p buzz-cli`
+
+## `docs/nips/NIP-B7-labels.md`
+
+Serve image variants with the original media access, resource bounds, and community write lease
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-media -p buzz-relay -p buzz-cli`
+
+## `SECURITY.md`
+
+Apply the workflow destination policy while preserving public HTTP for existing installations
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-workflow -p buzz-relay`
+
+## `crates/buzz-admin/src/media_backfill.rs`
+
+Recover historical attribution from exact S3 receipt versions with resumable PostgreSQL checkpoints
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-admin -p buzz-db -p buzz-media`
+
+## `crates/buzz-admin/src/media_backfill/report.rs`
+
+Recover historical attribution from exact S3 receipt versions with resumable PostgreSQL checkpoints
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-admin -p buzz-db -p buzz-media`
+
+## `crates/buzz-admin/tests/media_backfill/continuation.rs`
+
+Recover historical attribution from exact S3 receipt versions with resumable PostgreSQL checkpoints
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-admin -p buzz-db -p buzz-media`
+
+## `crates/buzz-admin/tests/postgres_media_backfill.rs`
+
+Recover historical attribution from exact S3 receipt versions with resumable PostgreSQL checkpoints
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-admin -p buzz-db -p buzz-media`
+
+## `crates/buzz-db/src/store/media_backfill.rs`
+
+Recover historical attribution from exact S3 receipt versions with resumable PostgreSQL checkpoints
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-admin -p buzz-db -p buzz-media`
+
+## `migrations/20261218224948_media_backfill_requests.sql`
+
+Recover historical attribution from exact S3 receipt versions with resumable PostgreSQL checkpoints
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-admin -p buzz-db -p buzz-media`
+
+## `schema/seeds/media_backfill_requests.sql`
+
+Recover historical attribution from exact S3 receipt versions with resumable PostgreSQL checkpoints
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-admin -p buzz-db -p buzz-media`
+
+## `schema/tables/public/media_backfill_requests.sql`
+
+Recover historical attribution from exact S3 receipt versions with resumable PostgreSQL checkpoints
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-admin -p buzz-db -p buzz-media`
+
+## `crates/buzz-admin/src/clean_gin.rs`
+
+Bound operator maintenance transactions without changing serving defaults
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-admin -p buzz-db -p buzz-relay`
+
+## `crates/buzz-db/src/store/partition.rs`
+
+Bound operator maintenance transactions without changing serving defaults
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-admin -p buzz-db -p buzz-relay`
+
+## `crates/buzz-db/src/store/partition/gin_pending_lists.rs`
+
+Bound operator maintenance transactions without changing serving defaults
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-admin -p buzz-db -p buzz-relay`
+
+## `crates/buzz-db/src/store/partition/gin_pending_lists/postgres_tests.rs`
+
+Bound operator maintenance transactions without changing serving defaults
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-admin -p buzz-db -p buzz-relay`
+
+## `docs/admin-gin-pending-lists.md`
+
+Bound operator maintenance transactions without changing serving defaults
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-admin -p buzz-db -p buzz-relay`
+
+## `crates/buzz-relay/src/api/operator/members.rs`
+
+Route deployment operator membership writes through existing NIP-43 transaction and live revocation.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-relay/src/api/operator/postgres_tests/member_postgres_tests.rs`
+
+Exercise operator membership paging, authority, and member plus agent socket revocation.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-relay/src/api/operator/postgres_tests/operator_grant_postgres_tests.rs`
+
+Exercise explicit Staff operator authorization with canonical deployment origin.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `docs/admin/README.md`
+
+Document operator membership management alongside existing dashboard authorization.
+
+New module: `false`.
+
+- Verify: `python3 scripts/fork/sync.py validate`
+
+## `crates/buzz-admin/src/membership_policy.rs`
+
+Port per-community membership policy through the existing serving and admission contracts.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-admin/src/nip_fi_policy.rs`
+
+Port per-community membership policy through the existing serving and admission contracts.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/community_auth/membership_policy.rs`
+
+Port per-community membership policy through the existing serving and admission contracts.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/operator_listener.rs`
+
+Port per-community membership policy through the existing serving and admission contracts.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/verified_profiles.rs`
+
+Port per-community membership policy through the existing serving and admission contracts.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-relay/src/api/operator/membership_policy.rs`
+
+Port per-community membership policy through the existing serving and admission contracts.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-relay/src/api/operator/postgres_tests/membership_policy_postgres_tests.rs`
+
+Port per-community membership policy through the existing serving and admission contracts.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-relay/src/host_cache.rs`
+
+Port per-community membership policy through the existing serving and admission contracts.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-relay/src/members_only.rs`
+
+Port per-community membership policy through the existing serving and admission contracts.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-relay/src/router/tests/members_only_postgres_tests.rs`
+
+Port per-community membership policy through the existing serving and admission contracts.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `migrations/20261218233138_community_require_relay_membership.sql`
+
+Port per-community membership policy through the existing serving and admission contracts.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `schema/tables/public/communities.sql`
+
+Port per-community membership policy through the existing serving and admission contracts.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-admin/src/user_deletions.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-admin/tests/postgres_account_output.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-admin/tests/postgres_user_account_batches.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-admin/tests/postgres_user_inventory.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-admin/tests/user_inventory_support/mod.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/admin_moderation.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/deletion/media_uploads.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/entity_deletion/approvals.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/entity_deletion/leases.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/entity_deletion/mod.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/entity_deletion/observations.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/entity_deletion/owned_communities.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/entity_deletion/requests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/entity_deletion/stages.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/entity_deletion/stages_postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/relay_operators.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/account_batches/community_memberships.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/account_batches/community_memberships_postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/account_batches/fixture.sql`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/account_batches/memberships.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/account_batches/memberships_postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/account_batches/mod.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/account_batches/operations.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/account_batches/ownership.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/account_batches/ownership_postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/account_batches/postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/account_batches/postgres_tests/expansion_postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/account_batches/postgres_tests/failures.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/account_batches/postgres_tests/stage.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/account_batches/scope.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/agent_ownership.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/agent_ownership_postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/community_owners.sql`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/account.sql`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/agents_postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/authored.sql`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/copies_postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/execute.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/grouped.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/legacy_replies.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/mod.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/owned.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/ownership.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/private_state_postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/recheck.sql`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/retention.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/retention.sql`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/rows.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/safety_postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/schedule_postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/scrub_postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/workflow_postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/workflows.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/discovery.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/discovery_postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/inventory.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/inventory_postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/media.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/media_ownership_postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/media_query_plan_postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/mod.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/profile_batches/events.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/profile_batches/mod.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/profile_batches/ownership.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/profile_batches/plan.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/profile_batches/postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/profile_batches/rows.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/requests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion_fences_postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/Cargo.toml`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/account_batches.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/account_worker_postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/content_batches.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/delete_account.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/gate.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/gate/transport.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/gate_postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/handlers.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/inventory.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/media.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/media/tests/capacity.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/media/tests/claim_versions.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/media/tests/indexed.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/media/tests/ownership.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/media/tests/s3.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/media_indexed.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/media_inventory.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/media_inventory_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/media_report.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/media_storage_scan.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/owned_community.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/profile_batches.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/row_ids.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/simulation/handlers.rs`
+
+Retain original synthetic user workflows alongside explicit account cleanup.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/simulation/mod.rs`
+
+Retain original synthetic user workflows alongside explicit account cleanup.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/simulation/transition.rs`
+
+Retain original synthetic user workflows alongside explicit account cleanup.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/simulation/workflow.rs`
+
+Retain original synthetic user workflows alongside explicit account cleanup.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/summary.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/transition.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/transition_postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/wait_for_draining.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/wait_for_draining_postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/worker.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/worker_postgres_tests.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/worker_postgres_tests/agent_owners.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/worker_postgres_tests/fixture.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/worker_postgres_tests/media_retry.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/worker_postgres_tests/owned_review.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-deletion/src/user/workflow.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-media/src/storage_checked_delete.rs`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `docs/operator-user-account-cleanup.md`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `docs/operator-user-account-retention.md`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `docs/operator-user-deletion-intake.md`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `docs/operator-user-deletion-inventory.md`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `docs/operator-user-deletion-preview.md`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `docs/operator-user-deletion.md`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `docs/profile-cleanup.md`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `docs/user-deletion-owned-community-handlers.md`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `docs/user-media-upload-draining.md`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `migrations/20261218234012_media_evidence_indexes.sql`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `migrations/20261218234014_entity_deletion_submitted_stage.sql`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `migrations/20261218234015_media_upload_lease_attribution.sql`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `schema/tables/public/audit_log.sql`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `schema/tables/public/community_serving_write_leases.sql`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `schema/tables/public/entity_deletion_stage_history.sql`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `schema/tables/public/media_uploaders.sql`
+
+Port approved user cleanup, bounded media work, and schema compatibility through the fork serving path.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/deletion/search_index.rs`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/search_backfill.rs`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/search_outbox.rs`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/search_outbox_postgres_tests.rs`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/search_postgres_tests.rs`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-deletion/src/search_resweep.rs`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-deletion`
+
+## `crates/buzz-deletion/src/search_resweep/postgres_tests.rs`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-deletion`
+
+## `crates/buzz-relay/src/feature_flags.rs`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/handlers/search_backend_postgres_tests.rs`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-search/Cargo.toml`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-search`
+
+## `crates/buzz-search/src/aws_credentials.rs`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-search`
+
+## `crates/buzz-search/src/backend.rs`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-search`
+
+## `crates/buzz-search/src/error.rs`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-search`
+
+## `crates/buzz-search/src/indexer.rs`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-search`
+
+## `crates/buzz-search/src/lib.rs`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-search`
+
+## `crates/buzz-search/src/opensearch.rs`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-search`
+
+## `crates/buzz-search/src/opensearch/relevance.rs`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-search`
+
+## `crates/buzz-search/src/outbox_metrics.rs`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-search`
+
+## `crates/buzz-search/tests/postgres_opensearch_consistency.rs`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-search`
+
+## `crates/buzz-search/tests/postgres_opensearch_relevance.rs`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-search`
+
+## `crates/buzz-search/tests/postgres_opensearch_search.rs`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-search`
+
+## `crates/buzz-search/tests/search_suite/mod.rs`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-search`
+
+## `deploy/charts/buzz/templates/_operator-jobs.tpl`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `deploy/charts/buzz/tests/deletion_drain_test.yaml`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `docs/opensearch-search-deployment.md`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `migrations/20261218234818_search_outbox.sql`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `migrations/20261218234819_search_backfill.sql`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `migrations/20261218234821_search_index_version.sql`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `migrations/20261218234822_search_outbox_parked.sql`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `schema/sequences/search_index_version.sql`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `schema/tables/public/search_backfill.sql`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `schema/tables/public/search_outbox.sql`
+
+Port the opt-in OpenSearch index and keep PostgreSQL search and existing fork writers available.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `crates/buzz-db/src/runtime/tests/auto_join_index_postgres_tests.rs`
+
+Keep default-channel admission fast using the fork channel visibility predicate.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `migrations/20261219002136_channels_auto_join_index.sql`
+
+Keep default-channel admission fast using the fork channel visibility predicate.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `crates/buzz-db/src/store/user_deletion/event_kinds.rs`
+
+Coordinate membership and event ownership changes with the fork user deletion workflow.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-admin/src/search_index.rs`
+
+Preserve fork search, authorization and migration compatibility during staged index rebuilds.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-admin`
+
+## `crates/buzz-db/src/store/search_index.rs`
+
+Preserve fork search, authorization and migration compatibility during staged index rebuilds.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-search/src/generations.rs`
+
+Preserve fork search, authorization and migration compatibility during staged index rebuilds.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-search`
+
+## `crates/buzz-search/src/indexer/prepare.rs`
+
+Preserve fork search, authorization and migration compatibility during staged index rebuilds.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-search`
+
+## `crates/buzz-search/src/opensearch/config.rs`
+
+Preserve fork search, authorization and migration compatibility during staged index rebuilds.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-search`
+
+## `crates/buzz-search/src/opensearch/errors.rs`
+
+Preserve fork search, authorization and migration compatibility during staged index rebuilds.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-search`
+
+## `crates/buzz-search/src/opensearch/index.rs`
+
+Preserve fork search, authorization and migration compatibility during staged index rebuilds.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-search`
+
+## `crates/buzz-search/src/opensearch/mapping.rs`
+
+Preserve fork search, authorization and migration compatibility during staged index rebuilds.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-search`
+
+## `crates/buzz-search/src/target.rs`
+
+Preserve fork search, authorization and migration compatibility during staged index rebuilds.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-search`
+
+## `crates/buzz-search/tests/opensearch_support/mod.rs`
+
+Preserve fork search, authorization and migration compatibility during staged index rebuilds.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-search`
+
+## `crates/buzz-search/tests/postgres_opensearch_bluegreen.rs`
+
+Preserve fork search, authorization and migration compatibility during staged index rebuilds.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-search`
+
+## `crates/buzz-search/tests/postgres_opensearch_dual_write.rs`
+
+Preserve fork search, authorization and migration compatibility during staged index rebuilds.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-search`
+
+## `crates/buzz-search/tests/postgres_opensearch_generations.rs`
+
+Preserve fork search, authorization and migration compatibility during staged index rebuilds.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-search`
+
+## `migrations/20261219003059_search_index_generations.sql`
+
+Preserve fork search, authorization and migration compatibility during staged index rebuilds.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `migrations/20261219003100_search_outbox_generation.sql`
+
+Preserve fork search, authorization and migration compatibility during staged index rebuilds.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `migrations/20261219003102_search_index_generations_promoted_at.sql`
+
+Preserve fork search, authorization and migration compatibility during staged index rebuilds.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `schema/seeds/search_index_generations.sql`
+
+Preserve fork search, authorization and migration compatibility during staged index rebuilds.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `schema/tables/public/search_index_generations.sql`
+
+Preserve fork search, authorization and migration compatibility during staged index rebuilds.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `crates/buzz-db/src/store/archived_identities.rs`
+
+Preserve signed archive history and scope user cleanup to confirmed agent definitions.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/admin_adds_postgres_tests.rs`
+
+Preserve existing fork membership admission while adding role and read-metrics support.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-relay/src/handlers/admin_adds_postgres_tests.rs`
+
+Preserve existing fork membership admission while adding role and read-metrics support.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/handlers/solo_member_role.rs`
+
+Preserve existing fork membership admission while adding role and read-metrics support.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/handlers/solo_member_role_postgres_tests.rs`
+
+Preserve existing fork membership admission while adding role and read-metrics support.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `docs/nips/NIP-CL.md`
+
+Preserve existing fork membership admission while adding role and read-metrics support.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `docs/solo-mobile-contract.md`
+
+Preserve existing fork membership admission while adding role and read-metrics support.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `migrations/20261219003622_channel_admin_adds.sql`
+
+Preserve existing fork membership admission while adding role and read-metrics support.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `crates/buzz-admin/src/backfills.rs`
+
+Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-admin`
+
+## `crates/buzz-db/src/store/backfill/definition.rs`
+
+Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/backfill/example.rs`
+
+Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/backfill/example/postgres_tests.rs`
+
+Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/backfill/mod.rs`
+
+Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/backfill/operator.rs`
+
+Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/backfill/postgres_tests.rs`
+
+Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/backfill/types.rs`
+
+Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-relay/src/api/admin/backfills.rs`
+
+Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/api/admin/backfills_tests.rs`
+
+Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/api/admin/error.rs`
+
+Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/api/admin/reads_tests.rs`
+
+Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/backfill.rs`
+
+Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/backfill/postgres_tests.rs`
+
+Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/backfill/tests.rs`
+
+Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `docs/data-backfills.md`
+
+Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `migrations/20261219004538_backfills.sql`
+
+Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `migrations/20261219004540_backfill_audit.sql`
+
+Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `schema/seeds/backfill_audit.sql`
+
+Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `schema/seeds/backfills.sql`
+
+Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `schema/tables/public/backfill_audit.sql`
+
+Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `schema/tables/public/backfills.sql`
+
+Port managed data backfills with existing fork trust, cleanup, and shutdown semantics.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `crates/buzz-db/src/runtime/scope.rs`
+
+Integrate the scoped transactional outbox while preserving fork community admission and deletion.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/outbox.rs`
+
+Integrate the scoped transactional outbox while preserving fork community admission and deletion.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/outbox_postgres_tests.rs`
+
+Integrate the scoped transactional outbox while preserving fork community admission and deletion.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-outbox/Cargo.toml`
+
+Integrate the scoped transactional outbox while preserving fork community admission and deletion.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-outbox`
+
+## `crates/buzz-outbox/src/lib.rs`
+
+Integrate the scoped transactional outbox while preserving fork community admission and deletion.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-outbox`
+
+## `crates/buzz-outbox/src/policy.rs`
+
+Integrate the scoped transactional outbox while preserving fork community admission and deletion.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-outbox`
+
+## `crates/buzz-outbox/src/worker.rs`
+
+Integrate the scoped transactional outbox while preserving fork community admission and deletion.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-outbox`
+
+## `crates/buzz-outbox/src/worker_tests.rs`
+
+Integrate the scoped transactional outbox while preserving fork community admission and deletion.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-outbox`
+
+## `migrations/20261219005258_outbox.sql`
+
+Integrate the scoped transactional outbox while preserving fork community admission and deletion.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `schema/tables/public/outbox.sql`
+
+Integrate the scoped transactional outbox while preserving fork community admission and deletion.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `crates/buzz-db/src/runtime/connection_observability.rs`
+
+Adapt independent OpenSearch indexing and runtime controls while preserving PostgreSQL defaults and fork guards.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-feature-flags/README.md`
+
+Adapt independent OpenSearch indexing and runtime controls while preserving PostgreSQL defaults and fork guards.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-feature-flags`
+
+## `crates/buzz-feature-flags/src/launchdarkly.rs`
+
+Adapt independent OpenSearch indexing and runtime controls while preserving PostgreSQL defaults and fork guards.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-feature-flags`
+
+## `crates/buzz-feature-flags/src/lib.rs`
+
+Adapt independent OpenSearch indexing and runtime controls while preserving PostgreSQL defaults and fork guards.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-feature-flags`
+
+## `crates/buzz-search/src/indexer/visibility.rs`
+
+Adapt independent OpenSearch indexing and runtime controls while preserving PostgreSQL defaults and fork guards.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-search`
+
+## `crates/buzz-feature-flags/Cargo.toml`
+
+Keep LaunchDarkly test provider selection consistent when compiling relay and feature flags together.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-feature-flags`
+
+## `crates/buzz-db/src/store/relay_invite/owner_admission_postgres_tests.rs`
+
+Adapt optional invite expiry and issuer revocation while preserving fork rosters and SQL history.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/relay_invite/revocation.rs`
+
+Adapt optional invite expiry and issuer revocation while preserving fork rosters and SQL history.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/relay_invite/revocation_postgres_tests.rs`
+
+Adapt optional invite expiry and issuer revocation while preserving fork rosters and SQL history.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/relay_invite/writer_protocol_postgres_tests.rs`
+
+Adapt optional invite expiry and issuer revocation while preserving fork rosters and SQL history.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `migrations/20261219011714_relay_invites_optional_expiry.sql`
+
+Adapt optional invite expiry and issuer revocation while preserving fork rosters and SQL history.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `schema/tables/public/relay_invites.sql`
+
+Adapt optional invite expiry and issuer revocation while preserving fork rosters and SQL history.
+
+New module: `false`.
+
+- Verify: `just migration-lint`
+
+## `crates/buzz-admin/tests/postgres_drain_claim_log.rs`
+
+Port resumable bounded community purge while keeping strict fork catalog verification and legacy fences.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-admin`
+
+## `crates/buzz-db/src/runtime/cold_start.rs`
+
+Port resumable bounded community purge while keeping strict fork catalog verification and legacy fences.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/nip_fi_disconnect.rs`
+
+Port owner-scoped agent frame delivery and prepare PostgreSQL storage for a later NIP-FI transition.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-relay/src/handlers/observer_postgres_tests.rs`
+
+Port owner-scoped agent frame delivery and prepare PostgreSQL storage for a later NIP-FI transition.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-test-client/tests/e2e_agent_observer.rs`
+
+Port owner-scoped agent frame delivery and prepare PostgreSQL storage for a later NIP-FI transition.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-test-client`
+
+## `migrations/20261219013957_nip_fi_disconnects.sql`
+
+Port owner-scoped agent frame delivery and prepare PostgreSQL storage for a later NIP-FI transition.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `schema/seeds/nip_fi_command_replays.sql`
+
+Port owner-scoped agent frame delivery and prepare PostgreSQL storage for a later NIP-FI transition.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `schema/seeds/nip_fi_disconnects.sql`
+
+Port owner-scoped agent frame delivery and prepare PostgreSQL storage for a later NIP-FI transition.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `schema/tables/public/nip_fi_command_replays.sql`
+
+Port owner-scoped agent frame delivery and prepare PostgreSQL storage for a later NIP-FI transition.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `schema/tables/public/nip_fi_disconnects.sql`
+
+Port owner-scoped agent frame delivery and prepare PostgreSQL storage for a later NIP-FI transition.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `crates/buzz-db/src/store/activity/fill.rs`
+
+Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/activity/mod.rs`
+
+Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/activity/model.rs`
+
+Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/activity/postgres_tests.rs`
+
+Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/activity/read.rs`
+
+Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/activity/writer.rs`
+
+Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/legacy_channel_types_postgres_tests.rs`
+
+Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/personal_read/mod.rs`
+
+Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/personal_read/writes.rs`
+
+Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/activity_postgres_tests.rs`
+
+Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-relay/src/api/buzz_v1/postgres_tests.rs`
+
+Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `docs/buzz-v1-activity.md`
+
+Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `migrations/20261219015039_activity_cache.sql`
+
+Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `migrations/20261219015052_activity_mentions_index.sql`
+
+Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `schema/tables/public/channel_heads.sql`
+
+Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `schema/tables/public/event_mentions.sql`
+
+Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain
+
+New module: `false`.
+
+- Verify: `just migration-lint`
+
+## `schema/tables/public/personal_read_accounts.sql`
+
+Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain
+
+New module: `false`.
+
+- Verify: `just migration-lint`
+
+## `schema/tables/public/personal_read_frontiers.sql`
+
+Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain
+
+New module: `false`.
+
+- Verify: `just migration-lint`
+
+## `schema/tables/public/thread_heads.sql`
+
+Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `scripts/maintenance/backfill-activity.sql`
+
+Bring in the activity storage and mention arrival foundation while retaining the existing sidebar and deploy drain
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/activity/test_hooks.rs`
+
+Serve the additive activity reading endpoints and preserve old sidebar semantics during cache repair
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-relay/src/api/buzz_v1/activity.rs`
+
+Serve the additive activity reading endpoints and preserve old sidebar semantics during cache repair
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/api/buzz_v1/auth.rs`
+
+Serve the additive activity reading endpoints and preserve old sidebar semantics during cache repair
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/api/buzz_v1/mod.rs`
+
+Serve the additive activity reading endpoints and preserve old sidebar semantics during cache repair
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/admission.rs`
+
+Enforce the shared Redis budget only after authorization for signed channel imports and retain committed retries
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/admission/migration.rs`
+
+Enforce the shared Redis budget only after authorization for signed channel imports and retain committed retries
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/api/admin/migration.rs`
+
+Enforce the shared Redis budget only after authorization for signed channel imports and retain committed retries
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/conformance/mod.rs`
+
+Enforce the shared Redis budget only after authorization for signed channel imports and retain committed retries
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/handlers/media_access.rs`
+
+Enforce the shared Redis budget only after authorization for signed channel imports and retain committed retries
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/router/migration_postgres_tests.rs`
+
+Enforce the shared Redis budget only after authorization for signed channel imports and retain committed retries
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/api/typing_postgres_tests.rs`
+
+Introduce the named group channel type additively and enforce group restrictions in existing relay write paths
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/handlers/group_gates_postgres_tests.rs`
+
+Introduce the named group channel type additively and enforce group restrictions in existing relay write paths
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/handlers/groups.rs`
+
+Introduce the named group channel type additively and enforce group restrictions in existing relay write paths
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/handlers/groups_postgres_tests.rs`
+
+Introduce the named group channel type additively and enforce group restrictions in existing relay write paths
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `migrations/20261219021640_group_channel_type.sql`
+
+Introduce the named group channel type additively and enforce group restrictions in existing relay write paths
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `migrations/20261219021700_group_names_unique.sql`
+
+Introduce the named group channel type additively and enforce group restrictions in existing relay write paths
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `schema/types/channel_type.sql`
+
+Introduce the named group channel type additively and enforce group restrictions in existing relay write paths
+
+New module: `false`.
+
+- Verify: `just migration-lint`
+
+## `crates/buzz-cli/src/commands/groups.rs`
+
+Provide group CLI commands with stable existing channel JSON and the shared group creation builder
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-cli`
+
+## `crates/buzz-relay/src/handlers/mentionable_groups_postgres_tests.rs`
+
+Persist and discover mentionable group handles while preserving artifact access changes and actor scope
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `migrations/20261219022837_group_mentionable_handle.sql`
+
+Persist and discover mentionable group handles while preserving artifact access changes and actor scope
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `crates/buzz-cli/src/commands/messages/group_mentions.rs`
+
+Add explicit CLI group mentions without replacing the existing people resolver or managed delivery path
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-cli`
+
+## `crates/buzz-db/src/store/personal_read/model.rs`
+
+Per-message read state and opt-in NIP-RS carryover through the existing accessory API
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-relay/src/api/buzz_v1/handlers.rs`
+
+Per-message read state and opt-in NIP-RS carryover through the existing accessory API
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `migrations/20261219025549_per_message_read.sql`
+
+Per-message read state and opt-in NIP-RS carryover through the existing accessory API
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `migrations/20261219025550_per_message_read_index.sql`
+
+Per-message read state and opt-in NIP-RS carryover through the existing accessory API
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `migrations/20261219025816_read_anchor.sql`
+
+Expose compatible activity read anchors from the current frontier
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `crates/buzz-core/src/attention.rs`
+
+Share the signed audience rule between activity reads and DM discovery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-core`
+
+## `crates/buzz-db/src/store/activity/attention.rs`
+
+Share the signed audience rule between activity reads and DM discovery
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-relay/src/api/buzz_v1/signal.rs`
+
+Publish optional read-state signals only to the actor after commit
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `scripts/ci-required-gates.test.mjs`
+
+Run the existing required runtime checks on merge queue commits
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `scripts/dev-setup.sh`
+
+Expose local PostgreSQL and OpenSearch development and test commands
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `scripts/postgres-test-run.sh`
+
+Expose local PostgreSQL and OpenSearch development and test commands
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `scripts/postgres-test-setup.sh`
+
+Expose local PostgreSQL and OpenSearch development and test commands
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `scripts/postgres-test-wrapper.sh`
+
+Expose local PostgreSQL and OpenSearch development and test commands
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-test-client/tests/e2e_nostr_interop.rs`
+
+Build a shared relay test archive while keeping Desktop artifacts and required checks
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-test-client`
+
+## `scripts/test-ci-required-context-isolation.sh`
+
+Build a shared relay test archive while keeping Desktop artifacts and required checks
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `.github/actions/setup/action.yml`
+
+Reuse pinned Hermit setup without changing release job tooling
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `docs/nips/NIP-PS.md`
+
+Keep upstream protocol specifications and existing formal models with the fork protocol documentation.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `docs/nips/NIP-TT.md`
+
+Keep upstream protocol specifications and existing formal models with the fork protocol documentation.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `docs/spec/MultiTenantAuth.spthy`
+
+Keep upstream protocol specifications and existing formal models with the fork protocol documentation.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `docs/formal/nip-ab/NIP-AB.spthy`
+
+Keep the existing device pairing model with its protocol specification.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-test-client/src/loadgen/corpus.rs`
+
+Keep the synthetic search workload on the fork’s signed relay ingest path.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-test-client`
+
+## `crates/buzz-test-client/src/loadgen/mod.rs`
+
+Keep the synthetic search workload on the fork’s signed relay ingest path.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-test-client`
+
+## `crates/buzz-test-client/src/loadgen/run.rs`
+
+Keep the synthetic search workload on the fork’s signed relay ingest path.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-test-client`
+
+## `crates/buzz-test-client/src/loadgen/scenario.rs`
+
+Keep the synthetic search workload on the fork’s signed relay ingest path.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-test-client`
+
+## `crates/buzz-test-client/src/loadgen/search.rs`
+
+Keep the synthetic search workload on the fork’s signed relay ingest path.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-test-client`
+
+## `crates/buzz-test-client/src/loadgen/seed.rs`
+
+Keep the synthetic search workload on the fork’s signed relay ingest path.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-test-client`
+
+## `crates/buzz-test-client/src/loadgen/stats.rs`
+
+Keep the synthetic search workload on the fork’s signed relay ingest path.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-test-client`
+
+## `crates/buzz-test-client/src/loadgen/visibility.rs`
+
+Keep the synthetic search workload on the fork’s signed relay ingest path.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-test-client`
+
+## `perf/scenarios/local-search.toml`
+
+Keep the synthetic search workload on the fork’s signed relay ingest path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `perf/scenarios/search-ab.toml`
+
+Keep the synthetic search workload on the fork’s signed relay ingest path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `perf/scenarios/staging-search.toml`
+
+Keep the synthetic search workload on the fork’s signed relay ingest path.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/parent_locks_postgres_tests.rs`
+
+Keep reaction target metadata and reference locks compatible with the deployed schema and deletion flow.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `migrations/20261219035310_reaction_target_channel.sql`
+
+Keep reaction target metadata and reference locks compatible with the deployed schema and deletion flow.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `schema/tables/public/reactions.sql`
+
+Keep reaction target metadata and reference locks compatible with the deployed schema and deletion flow.
+
+New module: `false`.
+
+- Verify: `just migration-lint`
+
+## `crates/buzz-core/src/row_id.rs`
+
+Generate tenant storage identifiers in Rust while preserving wire IDs used by existing push clients.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-core`
+
+## `crates/buzz-db/src/store/api_token.rs`
+
+Generate tenant storage identifiers in Rust while preserving wire IDs used by existing push clients.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/row_id_postgres_tests.rs`
+
+Generate tenant storage identifiers in Rust while preserving wire IDs used by existing push clients.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-audit/src/error.rs`
+
+Record datastore route and typed errors while preserving existing client responses and tenant boundaries.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-audit`
+
+## `crates/buzz-audit/src/service.rs`
+
+Record datastore route and typed errors while preserving existing client responses and tenant boundaries.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-audit`
+
+## `crates/buzz-datastore-tracing/Cargo.toml`
+
+Record datastore route and typed errors while preserving existing client responses and tenant boundaries.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-datastore-tracing`
+
+## `crates/buzz-datastore-tracing/src/lib.rs`
+
+Record datastore route and typed errors while preserving existing client responses and tenant boundaries.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-datastore-tracing`
+
+## `crates/buzz-datastore-tracing/tests/runtime.rs`
+
+Record datastore route and typed errors while preserving existing client responses and tenant boundaries.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-datastore-tracing`
+
+## `crates/buzz-db/src/datastore_span.rs`
+
+Record datastore route and typed errors while preserving existing client responses and tenant boundaries.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/event_hydration.rs`
+
+Record datastore route and typed errors while preserving existing client responses and tenant boundaries.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/feed.rs`
+
+Record datastore route and typed errors while preserving existing client responses and tenant boundaries.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `admin-web/package.json`
+
+Keep legacy Desktop and web browser tests on the upstream Playwright release with the fork’s supported Linux runner.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `desktop/package.json`
+
+Keep legacy Desktop and web browser tests on the upstream Playwright release with the fork’s supported Linux runner.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `desktop/tests/e2e/doctor-states.spec.ts`
+
+Keep legacy Desktop and web browser tests on the upstream Playwright release with the fork’s supported Linux runner.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `desktop/tests/e2e/profile.spec.ts`
+
+Keep legacy Desktop and web browser tests on the upstream Playwright release with the fork’s supported Linux runner.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `web/package.json`
+
+Keep legacy Desktop and web browser tests on the upstream Playwright release with the fork’s supported Linux runner.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `admin-web/tests/auth.spec.ts`
+
+Exercise the fork’s verified attachments and interactive profile actions in browser tests.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `admin-web/tests/routes.spec.ts`
+
+Exercise the fork’s verified attachments and interactive profile actions in browser tests.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/runtime/control_plane.rs`
+
+Give the deployment-wide operator roster its own database interface.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/user_deletion/table_registry.rs`
+
+Record deletion coverage and preserve fork retention and audit policies.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/home_channel_postgres_tests.rs`
+
+Read both stored channel-less forms before any writer changes.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/reminder.rs`
+
+Read both stored channel-less forms before any writer changes.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-auth/src/rate_limit.rs`
+
+Deploy operator-set agent message tiers after updating all relay writers.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-auth`
+
+## `crates/buzz-relay/src/admission/agent_tier.rs`
+
+Deploy operator-set agent message tiers after updating all relay writers.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/api/admin/agent_tier.rs`
+
+Deploy operator-set agent message tiers after updating all relay writers.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/rejection.rs`
+
+Deploy operator-set agent message tiers after updating all relay writers.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/rejection/quota_tests.rs`
+
+Deploy operator-set agent message tiers after updating all relay writers.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/router/agent_tier_postgres_tests.rs`
+
+Deploy operator-set agent message tiers after updating all relay writers.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/handlers/push_lease.rs`
+
+Require explicit scoping on push leases, wake jobs, and reactions.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/api/git/cas_publish.rs`
+
+Validate the complete Git ref snapshot before committing the next manifest.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/clippy.toml`
+
+Checks bounded resource usage in production relay code while retaining synchronous test fixtures.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/clippy_ban_witness.rs`
+
+Checks bounded resource usage in production relay code while retaining synchronous test fixtures.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/api/invites/postgres_tests/recovery_postgres_tests.rs`
+
+Keeps invitation recovery assertions on the same home directory scope as live auto-join.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-db/src/store/audit_log.rs`
+
+Keeps audit log SQL, tenant admission and chain appends behind the database store.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-scope-lint/Cargo.toml`
+
+Provides the upstream SQL tenancy analyzer using the current community-deletion catalog.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-scope-lint`
+
+## `crates/buzz-scope-lint/src/lib.rs`
+
+Provides the upstream SQL tenancy analyzer using the current community-deletion catalog.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-scope-lint`
+
+## `crates/buzz-scope-lint/src/main.rs`
+
+Provides the upstream SQL tenancy analyzer using the current community-deletion catalog.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-scope-lint`
+
+## `crates/buzz-scope-lint/src/source.rs`
+
+Provides the upstream SQL tenancy analyzer using the current community-deletion catalog.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-scope-lint`
+
+## `crates/buzz-scope-lint/src/sql.rs`
+
+Provides the upstream SQL tenancy analyzer using the current community-deletion catalog.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-scope-lint`
+
+## `crates/buzz-admin/src/nip_fi.rs`
+
+Exercises scoped community directory lookups in the existing relay and operator fixtures.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-admin`
+
+## `crates/buzz-relay/src/api/operator/postgres_tests/initial_policy_postgres_tests.rs`
+
+Exercises scoped community directory lookups in the existing relay and operator fixtures.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/tenant.rs`
+
+Exercises scoped community directory lookups in the existing relay and operator fixtures.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-pubsub/src/error.rs`
+
+Confirms Redis subscriptions only while they still have a local subscriber.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-pubsub`
+
+## `crates/buzz-core/src/membership_authority.rs`
+
+Adopt the upstream NIP-MA reader and draft while keeping the signed-list writer role separate from the inherited channel authorization model.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-core`
+
+## `docs/nips/NIP-MA.md`
+
+Adopt the upstream NIP-MA reader and draft while keeping the signed-list writer role separate from the inherited channel authorization model.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-core/src/community.rs`
+
+Port signed community maintainer grants against the preserved roster writers and advertise admission after the fleet rollout.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-core`
+
+## `crates/buzz-relay/src/handlers/community_grants_postgres_tests.rs`
+
+Port signed community maintainer grants against the preserved roster writers and advertise admission after the fleet rollout.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `migrations/20261219062436_community_grants.sql`
+
+Port signed community maintainer grants against the preserved roster writers and advertise admission after the fleet rollout.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `schema/tables/public/relay_members.sql`
+
+Port signed community maintainer grants against the preserved roster writers and advertise admission after the fleet rollout.
+
+New module: `false`.
+
+- Verify: `just migration-lint`
+
+## `PLANS/REPLICA_FULL_READ_ROUTING_DESIGN.md`
+
+Adapt upstream NIP-LM replay and live delivery to fork-scoped event reads, retained Redis confirmations, and the existing authenticated connection lifecycle.
+
+New module: `false`.
+
+- Verify: `just ci`
+
+## `crates/buzz-pubsub/src/addressed.rs`
+
+Adapt upstream NIP-LM replay and live delivery to fork-scoped event reads, retained Redis confirmations, and the existing authenticated connection lifecycle.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-pubsub`
+
+## `crates/buzz-pubsub/src/publisher.rs`
+
+Adapt upstream NIP-LM replay and live delivery to fork-scoped event reads, retained Redis confirmations, and the existing authenticated connection lifecycle.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-pubsub`
+
+## `crates/buzz-pubsub/src/topic.rs`
+
+Adapt upstream NIP-LM replay and live delivery to fork-scoped event reads, retained Redis confirmations, and the existing authenticated connection lifecycle.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-pubsub`
+
+## `crates/buzz-relay/src/addressed.rs`
+
+Adapt upstream NIP-LM replay and live delivery to fork-scoped event reads, retained Redis confirmations, and the existing authenticated connection lifecycle.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/handlers/addressed_postgres_tests.rs`
+
+Adapt upstream NIP-LM replay and live delivery to fork-scoped event reads, retained Redis confirmations, and the existing authenticated connection lifecycle.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `docs/nips/NIP-LM.md`
+
+Adapt upstream NIP-LM replay and live delivery to fork-scoped event reads, retained Redis confirmations, and the existing authenticated connection lifecycle.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-core/src/governance/document.rs`
+
+Carry the NIP-GG core wire types alongside staged maintainer grants and live mention subscriptions.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-core`
+
+## `crates/buzz-core/src/governance/evidence.rs`
+
+Carry the NIP-GG core wire types alongside staged maintainer grants and live mention subscriptions.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-core`
+
+## `crates/buzz-core/src/governance/grant.rs`
+
+Carry the NIP-GG core wire types alongside staged maintainer grants and live mention subscriptions.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-core`
+
+## `crates/buzz-core/src/governance/mod.rs`
+
+Carry the NIP-GG core wire types alongside staged maintainer grants and live mention subscriptions.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-core`
+
+## `crates/buzz-core/src/governance/tests.rs`
+
+Carry the NIP-GG core wire types alongside staged maintainer grants and live mention subscriptions.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-core`
+
+## `docs/nips/NIP-GG.md`
+
+Carry the NIP-GG core wire types alongside staged maintainer grants and live mention subscriptions.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `crates/buzz-db/src/store/leader_lock.rs`
+
+Adapt NIP-SL to admitted transactions, retained client compatibility, and the fork deployment drain.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/scheduled_send.rs`
+
+Adapt NIP-SL to admitted transactions, retained client compatibility, and the fork deployment drain.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/scheduled_send/postgres_tests.rs`
+
+Adapt NIP-SL to admitted transactions, retained client compatibility, and the fork deployment drain.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/scheduled_send_postgres_tests.rs`
+
+Adapt NIP-SL to admitted transactions, retained client compatibility, and the fork deployment drain.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-relay/src/handlers/product_feedback.rs`
+
+Adapt NIP-SL to admitted transactions, retained client compatibility, and the fork deployment drain.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/handlers/report.rs`
+
+Adapt NIP-SL to admitted transactions, retained client compatibility, and the fork deployment drain.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/handlers/schedule_privacy_postgres_tests.rs`
+
+Adapt NIP-SL to admitted transactions, retained client compatibility, and the fork deployment drain.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/handlers/scheduled_release.rs`
+
+Adapt NIP-SL to admitted transactions, retained client compatibility, and the fork deployment drain.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/handlers/scheduled_release_postgres_tests.rs`
+
+Adapt NIP-SL to admitted transactions, retained client compatibility, and the fork deployment drain.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/handlers/scheduled_send.rs`
+
+Adapt NIP-SL to admitted transactions, retained client compatibility, and the fork deployment drain.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/handlers/scheduled_send_postgres_tests.rs`
+
+Adapt NIP-SL to admitted transactions, retained client compatibility, and the fork deployment drain.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/nip_fi_gate.rs`
+
+Adapt NIP-SL to admitted transactions, retained client compatibility, and the fork deployment drain.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-sdk/src/nip_oa.rs`
+
+Adapt NIP-SL to admitted transactions, retained client compatibility, and the fork deployment drain.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-sdk`
+
+## `docs/nips/NIP-SL.md`
+
+Adapt NIP-SL to admitted transactions, retained client compatibility, and the fork deployment drain.
+
+New module: `true`.
+
+- Verify: `just ci`
+
+## `migrations/20261219071422_scheduled_sends.sql`
+
+Adapt NIP-SL to admitted transactions, retained client compatibility, and the fork deployment drain.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `schema/tables/public/scheduled_sends.sql`
+
+Adapt NIP-SL to admitted transactions, retained client compatibility, and the fork deployment drain.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `crates/buzz-relay/src/nip_fi_store.rs`
+
+Provide an opt-in PostgreSQL NIP-FI disconnect store with durable deny restoration and bounded pruning.
+
+New module: `true`.
+
+- Required symbol: `pub struct PostgresCommandReplayGuard`
+- Required symbol: `pub async fn run_nip_fi_store_pruner`
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-db/src/store/user_deletion/account_batches/mentions.rs`
+
+Stage the per-user mentions index behind durable activation with fork-compatible event history and deletion ownership.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/user_deletion/account_batches/mentions_postgres_tests.rs`
+
+Stage the per-user mentions index behind durable activation with fork-compatible event history and deletion ownership.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/user_deletion/content_batches/user_mentions_postgres_tests.rs`
+
+Stage the per-user mentions index behind durable activation with fork-compatible event history and deletion ownership.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/user_deletion_fences.rs`
+
+Stage the per-user mentions index behind durable activation with fork-compatible event history and deletion ownership.
+
+New module: `false`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/user_mentions.rs`
+
+Stage the per-user mentions index behind durable activation with fork-compatible event history and deletion ownership.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/user_mentions_activation_postgres_tests.rs`
+
+Stage the per-user mentions index behind durable activation with fork-compatible event history and deletion ownership.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/user_mentions_postgres_tests.rs`
+
+Stage the per-user mentions index behind durable activation with fork-compatible event history and deletion ownership.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/tests/user_mentions_source.rs`
+
+Stage the per-user mentions index behind durable activation with fork-compatible event history and deletion ownership.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-relay/src/user_mentions_index.rs`
+
+Stage the per-user mentions index behind durable activation with fork-compatible event history and deletion ownership.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `migrations/20261219074017_user_mentions.sql`
+
+Stage the per-user mentions index behind durable activation with fork-compatible event history and deletion ownership.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `schema/seeds/user_mentions_activation.sql`
+
+Stage the per-user mentions index behind durable activation with fork-compatible event history and deletion ownership.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `schema/tables/public/user_mentions.sql`
+
+Stage the per-user mentions index behind durable activation with fork-compatible event history and deletion ownership.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `schema/tables/public/user_mentions_activation.sql`
+
+Stage the per-user mentions index behind durable activation with fork-compatible event history and deletion ownership.
+
+New module: `true`.
+
+- Verify: `just migration-lint`
+
+## `crates/buzz-core/src/nip_fi.rs`
+
+Adapt owner-signed agent role grants with tenant admission, durable disconnects, and compatibility with fork membership.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-core`
+
+## `crates/buzz-db/src/store/agent_grant.rs`
+
+Adapt owner-signed agent role grants with tenant admission, durable disconnects, and compatibility with fork membership.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/agent_grant/admission.rs`
+
+Adapt owner-signed agent role grants with tenant admission, durable disconnects, and compatibility with fork membership.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-db/src/store/agent_grant_postgres_tests.rs`
+
+Adapt owner-signed agent role grants with tenant admission, durable disconnects, and compatibility with fork membership.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-db`
+
+## `crates/buzz-relay/src/handlers/agent_grant.rs`
+
+Adapt owner-signed agent role grants with tenant admission, durable disconnects, and compatibility with fork membership.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `crates/buzz-relay/src/handlers/agent_grant_postgres_tests.rs`
+
+Adapt owner-signed agent role grants with tenant admission, durable disconnects, and compatibility with fork membership.
+
+New module: `true`.
+
+- Verify: `cargo test --locked -p buzz-relay`
+
+## `docs/agent-role-grant-deployment.md`
+
+Adapt owner-signed agent role grants with tenant admission, durable disconnects, and compatibility with fork membership.
+
+New module: `true`.
+
+- Verify: `python3 scripts/fork/sync.py validate`
+
+## `docs/nips/NIP-OA.md`
+
+Adapt owner-signed agent role grants with tenant admission, durable disconnects, and compatibility with fork membership.
+
+New module: `false`.
+
+- Verify: `python3 scripts/fork/sync.py validate`
+
+## `migrations/20261219080426_agent_grant_admissions.sql`
+
+Adapt owner-signed agent role grants with tenant admission, durable disconnects, and compatibility with fork membership.
+
+New module: `true`.
+
+- Verify: `python3 scripts/fork/sync.py validate`
+
+## `schema/tables/public/agent_grant_admissions.sql`
+
+Adapt owner-signed agent role grants with tenant admission, durable disconnects, and compatibility with fork membership.
+
+New module: `true`.
+
+- Verify: `python3 scripts/fork/sync.py validate`
+
+## `migrations/20261219082755_governance_audit_indexes.sql`
+
+Expand the fork database for governed Git while retaining the deployed Git writers.
+
+New module: `true`.
+
+- Verify: `cargo run --locked --quiet -p buzz-migration-lint`
+
+## `migrations/20261219082757_git_repo_authority.sql`
+
+Expand the fork database for governed Git while retaining the deployed Git writers.
+
+New module: `true`.
+
+- Verify: `cargo run --locked --quiet -p buzz-migration-lint`
+
+## `migrations/20261219082758_git_grants.sql`
+
+Expand the fork database for governed Git while retaining the deployed Git writers.
+
+New module: `true`.
+
+- Verify: `cargo run --locked --quiet -p buzz-migration-lint`
+
+## `migrations/20261219082759_git_grants_revoke_event.sql`
+
+Expand the fork database for governed Git while retaining the deployed Git writers.
+
+New module: `true`.
+
+- Verify: `cargo run --locked --quiet -p buzz-migration-lint`
+
+## `migrations/20261219082800_git_audit_lookups.sql`
+
+Expand the fork database for governed Git while retaining the deployed Git writers.
+
+New module: `true`.
+
+- Verify: `cargo run --locked --quiet -p buzz-migration-lint`
+
+## `schema/tables/public/git_grants.sql`
+
+Expand the fork database for governed Git while retaining the deployed Git writers.
+
+New module: `true`.
+
+- Verify: `cargo run --locked --quiet -p buzz-migration-lint`
+
+## `schema/tables/public/git_repo_names.sql`
+
+Expand the repository name row for governed Git without requiring legacy writers to populate authority fields.
+
+New module: `false`.
+
+- Verify: `cargo run --locked --quiet -p buzz-migration-lint`
+
+## `migrations/20261219085432_nip_fi_virtual_allowlist.sql`
+
+Expand the fork database for virtual issuer grants and preserve existing identity, scheduler and agent grant writers.
+
+New module: `true`.
+
+- Verify: `cargo run --locked --quiet -p buzz-migration-lint`
+
+## `migrations/20261219085433_index_scheduled_sends_virtual_grant.sql`
+
+Expand the fork database for virtual issuer grants and preserve existing identity, scheduler and agent grant writers.
+
+New module: `true`.
+
+- Verify: `cargo run --locked --quiet -p buzz-migration-lint`
+
+## `migrations/20261219085434_index_agent_grant_admissions_virtual_grant.sql`
+
+Expand the fork database for virtual issuer grants and preserve existing identity, scheduler and agent grant writers.
+
+New module: `true`.
+
+- Verify: `cargo run --locked --quiet -p buzz-migration-lint`
+
+## `schema/sequences/nip_fi_virtual_grant_generation.sql`
+
+Expand the fork database for virtual issuer grants and preserve existing identity, scheduler and agent grant writers.
+
+New module: `true`.
+
+- Verify: `cargo run --locked --quiet -p buzz-migration-lint`
+
+## `schema/tables/public/nip_fi_virtual_grants.sql`
+
+Expand the fork database for virtual issuer grants and preserve existing identity, scheduler and agent grant writers.
+
+New module: `true`.
+
+- Verify: `cargo run --locked --quiet -p buzz-migration-lint`
+
+## `schema/tables/public/nip_fi_virtual_replays.sql`
+
+Expand the fork database for virtual issuer grants and preserve existing identity, scheduler and agent grant writers.
+
+New module: `true`.
+
+- Verify: `cargo run --locked --quiet -p buzz-migration-lint`
+
+## `crates/buzz-cli/src/commands/messages/mention_render.rs`
+
+Resolve verified profile names for CLI mentions while keeping explicit recipient and group support.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-cli`
+
+## `crates/buzz-cli/src/commands/notes.rs`
+
+Resolve verified profile names for CLI mentions while keeping explicit recipient and group support.
+
+New module: `false`.
+
+- Verify: `cargo nextest run --locked -p buzz-cli`
+
+## `bin/.verus-0.2026.10.04.426d8b0.pkg`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `bin/cargo-verus`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `bin/hermit.hcl`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `false`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `bin/packages/verus.hcl`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `bin/verus`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-audit/src/action.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `false`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-cli/src/commands/governance.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-cli/src/commands/repo_grant.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-cli/src/commands/repos.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `false`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-cli/src/credentials.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `false`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-cli/tests/repo_bind.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-cli/tests/repo_grant.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-conformance/src/git_land.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-conformance/src/git_land/tests.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-conformance/src/lib.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `false`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/git_land_bad_expiry_at_read.jsonl`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-conformance/tests/fixtures/git_land_bad_land_without_receipt.jsonl`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-conformance/tests/fixtures/git_land_bad_pointer_out_of_band.jsonl`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-conformance/tests/fixtures/git_land_bad_unlocked_read.jsonl`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-conformance/tests/fixtures/git_land_row.jsonl`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-conformance/tests/git_land_fixtures.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-db/src/store/audit.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-db/src/store/git_evidence.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-db/src/store/git_grants.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-db/src/store/git_land.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-db/src/store/git_land/postgres_tests.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-db/src/store/git_receipts.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-db/src/store/git_repo.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `false`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-db/src/store/git_visibility.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-db/src/store/governance.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-db/src/store/governance/authority_lock_tests.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-db/src/store/governance/document_bytes_tests.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-db/src/store/governance/postgres_tests.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-git-gate/Cargo.toml`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-git-gate/src/lib.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-git-gate/src/tests.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-relay/src/api/bridge/git_effective.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-relay/src/api/bridge/git_grants.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-relay/src/api/bridge/git_receipts.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-relay/src/api/bridge/governance.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-relay/src/api/git/authority.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-relay/src/api/git/binding.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `false`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-relay/src/api/git/gate.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-relay/src/api/git/gate_tests.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-relay/src/api/git/hydrate.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `false`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-relay/src/api/git/introducers.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-relay/src/api/git/land.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-relay/src/api/git/manifest.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `false`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-relay/src/api/git/manifest_event.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `false`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-relay/src/api/git/reads.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-relay/src/api/git/scan.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-relay/src/handlers/git_grant_postgres_tests.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-relay/src/handlers/governance.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-relay/src/handlers/governance_postgres_tests.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-relay/src/handlers/nip34_visibility_postgres_tests.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-test-client/tests/e2e_git.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `false`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-test-client/tests/e2e_git/membership_or_grant.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-test-client/tests/e2e_git/owner_boundaries.rs`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/git-credential-nostr/README.md`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `false`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `docs/git-governance.md`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `docs/git-grants-rollback.md`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `docs/git-on-object-storage.md`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `false`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `docs/spec/GitCache.qnt`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `docs/spec/GitGovernance.tla`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `docs/spec/GitGovernanceLand.cfg`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `docs/spec/GitGovernanceLand.tla`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `docs/spec/GitPushPath.qnt`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `docs/spec/MCGitGovernance.cfg`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `docs/spec/MCGitGovernance.tla`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `docs/spec/MCGitGovernanceLand.cfg`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `docs/spec/MCGitGovernanceLand.tla`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `docs/spec/check.sh`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `scripts/verify-git-gate.sh`
+
+Apply governed Git operations with a compatible rollout for existing repository clients.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-git-gate -p buzz-relay -p buzz-cli`
+
+## `crates/buzz-auth/src/nip_fi/virtual_issuer.rs`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-auth/src/nip_fi/virtual_issuer/tests.rs`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/src/nip_fi.rs`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_after_expiry.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_agent_ok.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_after_removal.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_audience.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_borrow.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_cached.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_client.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_disabled_admit.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_disabled_live.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_disabled_release.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_enable_only.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_expired.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_grant.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_grant_while_off.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_live_regrant.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_member_grant.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_oa.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_operator_grant.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_operator_remove.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_owner.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_owner_conflict.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_owner_disable.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_owner_link_owner.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_owner_link_self.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_owner_link_served.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_owner_switch.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_permissions.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_reenable_enqueue.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_reenable_live.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_reenable_work.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_refused_grant_admits.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_regrant.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_remove_while_off.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_replayed_add.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_replayed_remove.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_self_owner.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_snapshot.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_unlisted_live.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_verify_moved.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_verify_only.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_verify_served.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_bad_verify_transport.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_cross_community.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_disable_then_enable.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_http_only.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_owner_link.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_owner_link_owner.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_refused_edits.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_removal_is_per_community.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_remove_then_regrant.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_self_ok.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_single_denial.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/fixtures/nip_fi_verify_then_decide.jsonl`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-conformance/tests/nip_fi_fixtures.rs`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-db/src/runtime/tests/virtual_allowlist_index_postgres_tests.rs`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-db/src/store/nip_fi_virtual.rs`
+
+Validate virtual issuer assertions and serialize community allowlist changes.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-core -p buzz-conformance -p buzz-db`
+
+## `crates/buzz-relay/src/api/nip_fi_allowlist.rs`
+
+Integrate virtual issuer admission, roster management, and grant revocation with the fork relay.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-relay -p buzz-db -p buzz-pubsub`
+
+## `crates/buzz-relay/src/api/operator/nip_fi_allowlist.rs`
+
+Integrate virtual issuer admission, roster management, and grant revocation with the fork relay.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-relay -p buzz-db -p buzz-pubsub`
+
+## `crates/buzz-relay/src/api/operator/postgres_tests/nip_fi_allowlist_trace_postgres_tests.rs`
+
+Integrate virtual issuer admission, roster management, and grant revocation with the fork relay.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-relay -p buzz-db -p buzz-pubsub`
+
+## `crates/buzz-relay/src/conformance/nip_fi.rs`
+
+Integrate virtual issuer admission, roster management, and grant revocation with the fork relay.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-relay -p buzz-db -p buzz-pubsub`
+
+## `crates/buzz-relay/src/conformance/nip_fi/breakpoint.rs`
+
+Integrate virtual issuer admission, roster management, and grant revocation with the fork relay.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-relay -p buzz-db -p buzz-pubsub`
+
+## `crates/buzz-relay/src/conformance/nip_fi/tests.rs`
+
+Integrate virtual issuer admission, roster management, and grant revocation with the fork relay.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-relay -p buzz-db -p buzz-pubsub`
+
+## `crates/buzz-relay/src/handlers/event_virtual_fanout_postgres_tests.rs`
+
+Integrate virtual issuer admission, roster management, and grant revocation with the fork relay.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-relay -p buzz-db -p buzz-pubsub`
+
+## `crates/buzz-relay/src/handlers/scheduled_release_ungranted_postgres_tests.rs`
+
+Integrate virtual issuer admission, roster management, and grant revocation with the fork relay.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-relay -p buzz-db -p buzz-pubsub`
+
+## `crates/buzz-relay/src/nip_fi_nostr_policy.rs`
+
+Integrate virtual issuer admission, roster management, and grant revocation with the fork relay.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-relay -p buzz-db -p buzz-pubsub`
+
+## `crates/buzz-relay/src/nip_fi_virtual_trust.rs`
+
+Integrate virtual issuer admission, roster management, and grant revocation with the fork relay.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-relay -p buzz-db -p buzz-pubsub`
+
+## `crates/buzz-relay/src/nip_fi_virtual_trust/audio_batch.rs`
+
+Integrate virtual issuer admission, roster management, and grant revocation with the fork relay.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-relay -p buzz-db -p buzz-pubsub`
+
+## `crates/buzz-relay/src/router/tests/nip_fi_admission_trace_postgres_tests.rs`
+
+Integrate virtual issuer admission, roster management, and grant revocation with the fork relay.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-relay -p buzz-db -p buzz-pubsub`
+
+## `docs/nip-fi-virtual-issuer-deployment.md`
+
+Document virtual-issuer admission and rollback with the fork migration sequence.
+
+New module: `true`.
+
+- Verify: `cargo nextest run --locked -p buzz-auth -p buzz-relay -p buzz-db`

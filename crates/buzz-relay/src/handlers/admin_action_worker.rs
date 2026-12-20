@@ -87,7 +87,11 @@ pub(crate) async fn recover_one(state: &Arc<AppState>, claim: StrandedActionClai
 
     // Resolve the community tenant for this action.
     let community_id = buzz_core::CommunityId::from_uuid(rec.report_community_id);
-    let tenant = match state.db.lookup_community_host(community_id).await {
+    let tenant = match state
+        .db
+        .lookup_community_host(buzz_db::Scope::Fleet, community_id)
+        .await
+    {
         Ok(Some(host)) => buzz_core::tenant::TenantContext::resolved(community_id, host),
         Ok(None) => {
             warn!(
