@@ -2353,7 +2353,7 @@ fn handle_switch_model_control(
             "turn_ending"
         }
     } else {
-        // Idle path: validate against the cached catalog before invalidating.
+        // Idle path: validate against the cached catalog before touching the session.
         match pool.switch_idle_agent_model(channel_id, model_id, request_id.clone()) {
             IdleSwitchResult::AmbiguousTarget => "ambiguous_target",
             IdleSwitchResult::Switched => "switched",
