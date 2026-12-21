@@ -554,8 +554,10 @@ order the digest is
 A legacy instance with only `persona_id` has an unresolved definition link and
 blocks release. The relay excludes an instance from the target set when it
 has no definition linkage, or when its canonical `persona_id` and single
-same-owner definition address agree on a different definition. Neither I's
-key nor its ID appears in R.
+same-owner definition address agree on a different definition and no
+revision tag points to A. The same check uses A's ID from R's signed
+`expected-revision` on replay. Malformed or repeated revision tags leave the
+link unresolved. Neither I's key nor its ID appears in R.
 
 The relay serializes instance writes per community and owner. Under that lock
 and the definition's replacement lock, it checks A and the live instance

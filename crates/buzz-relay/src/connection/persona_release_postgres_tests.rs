@@ -399,21 +399,23 @@ async fn persona_release_preserves_records_with_unresolved_instance_links() {
     let f = Fixture::new(true).await;
     let mut writer = f.connect(&f.owner).await;
     let mut observer = f.connect(&f.owner).await;
-    let now = Timestamp::now().as_secs() - 12;
+    let now = Timestamp::now().as_secs() - 60;
     let key = Keys::generate().public_key().to_hex();
     let owner = f.owner.public_key().to_hex();
     let other_address = format!("30175:{owner}:other");
     let third_address = format!("30175:{owner}:third");
     let slots = [&["d", key.as_str()][..]];
-    let unrelated = |time| {
-        f.sign(
-            30177,
-            time,
-            r#"{"persona_id":"other"}"#,
-            &[slots[0], &["a", &other_address]],
-        )
+    let other_instance = |time, digest: Option<&str>| {
+        let address = ["a", &other_address];
+        let mut tags = vec![slots[0], &address];
+        let revision;
+        if let Some(digest) = digest {
+            revision = ["definition-revision-sha256", digest];
+            tags.push(&revision);
+        }
+        f.sign(30177, time, r#"{"persona_id":"other"}"#, &tags)
     };
-    let unclear = |time| {
+    let unclear = |time, digest: &str| {
         [
             f.sign(30177, time, r#"{"persona_id":"CodeReviewer"}"#, &slots),
             f.sign(
@@ -428,13 +430,23 @@ async fn persona_release_preserves_records_with_unresolved_instance_links() {
                 r#"{"persona_id":"other"}"#,
                 &[slots[0], &["a", &third_address]],
             ),
+            other_instance(time + 3, Some(digest)),
         ]
     };
 
     let slug = "codereviewer";
-    for (offset, mode) in [(0, "empty"), (11, "one")] {
+    let other = f.assignment("other", now);
+    assert_eq!(publish(&mut writer, "EVENT", &other).await[2], true);
+    let other_digest = hex::encode(Sha256::digest(other.id.as_bytes()));
+    for (offset, mode, control_digest) in [
+        (0, "empty", None),
+        (13, "empty", Some(other_digest.as_str())),
+        (26, "one", None),
+        (39, "one", Some(other_digest.as_str())),
+    ] {
         let time = now + offset;
         let a = f.assignment(slug, time);
+        let expected_digest = hex::encode(Sha256::digest(a.id.as_bytes()));
         let i = (mode == "one").then(|| f.instance(slug, time + 1, Some(&a)));
         let r = f.release(slug, time + 2, &a, mode);
         let d = i.as_ref().map(|i| f.deletion(time + 2, &r, i));
@@ -449,7 +461,7 @@ async fn persona_release_preserves_records_with_unresolved_instance_links() {
         send(&mut observer, json!(["REQ", "release", {"ids": ids}])).await;
         receive(&mut observer, "EOSE").await;
 
-        for legacy in unclear(time + 2) {
+        for legacy in unclear(time + 2, &expected_digest) {
             assert_eq!(publish(&mut writer, "EVENT", &legacy).await[2], true);
             assert_eq!(
                 release(&mut writer, &r, d.as_ref()).await,
@@ -464,7 +476,7 @@ async fn persona_release_preserves_records_with_unresolved_instance_links() {
             .await
             .is_err());
 
-        let control = unrelated(time + 5);
+        let control = other_instance(time + 6, control_digest);
         assert_eq!(publish(&mut writer, "EVENT", &control).await[2], true);
         assert_eq!(release(&mut writer, &r, d.as_ref()).await[2], true);
         let mut published = vec![receive(&mut observer, "EVENT").await[2]["id"].clone()];
@@ -481,22 +493,22 @@ async fn persona_release_preserves_records_with_unresolved_instance_links() {
             "duplicate: already current"
         );
 
-        for legacy in unclear(time + 6) {
+        for legacy in unclear(time + 7, &expected_digest) {
             assert_eq!(publish(&mut writer, "EVENT", &legacy).await[2], true);
             assert_eq!(
                 release(&mut writer, &r, d.as_ref()).await,
                 json!(["OK", r.id.to_hex(), false, "conflict: instance-set"])
             );
-            assert!(f.live(&r).await && f.live(&legacy).await);
-            if let Some(d) = &d {
-                assert!(f.live(d).await);
+            assert!(f.live(&r).await && f.live(&legacy).await && !f.live(&a).await);
+            if let (Some(i), Some(d)) = (&i, &d) {
+                assert!(!f.live(i).await && f.live(d).await);
             }
         }
         assert!(timeout(Duration::from_millis(200), observer.next())
             .await
             .is_err());
         close_sub(&mut observer, "release").await;
-        let cleared = unrelated(time + 9);
+        let cleared = other_instance(time + 11, None);
         assert_eq!(publish(&mut writer, "EVENT", &cleared).await[2], true);
     }
 }

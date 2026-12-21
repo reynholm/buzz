@@ -154,10 +154,15 @@ impl<'a> Release<'a> {
             ) == non_operation(tags.iter().cloned())
     }
 
+    /// Return the public instance binding for the assigned revision, including on replay.
+    pub fn expected_instance_digest(&self) -> String {
+        hex::encode(Sha256::digest(self.expected.as_bytes()))
+    }
+
     /// Compare the signed public linkage without publishing the assigned event ID.
     pub fn instance_is_bound(&self, tags: &[Vec<String>], slug: &str, key: &str) -> bool {
         let address = format!("{KIND_PERSONA}:{}:{slug}", self.definition.pubkey.to_hex());
-        let digest = hex::encode(Sha256::digest(self.expected.as_bytes()));
+        let digest = self.expected_instance_digest();
         tag_value(tags.iter().map(Vec::as_slice), "a") == Some(address.as_str())
             && tag_value(tags.iter().map(Vec::as_slice), "d") == Some(key)
             && tag_value(tags.iter().map(Vec::as_slice), DEFINITION_HASH) == Some(digest.as_str())
@@ -171,12 +176,22 @@ pub fn instance_matches(
     tags: &[Vec<String>],
     owner: &str,
     slug: &str,
+    expected_digest: &str,
 ) -> Option<bool> {
     if !canonical_hex(tag_value(tags.iter().map(Vec::as_slice), "d")?) {
         return None;
     }
     let value = crate::strict_json::from_slice(content.as_bytes()).ok()?;
     let object = value.as_object()?;
+    let mut digests = tags
+        .iter()
+        .map(Vec::as_slice)
+        .filter(|tag| has_name(tag, DEFINITION_HASH));
+    let digest = match (digests.next(), digests.next()) {
+        (None, None) => None,
+        (Some([_, digest]), None) if canonical_hex(digest) => Some(digest.as_str()),
+        _ => return None,
+    };
     let mut coordinates = tags
         .iter()
         .map(Vec::as_slice)
@@ -186,18 +201,19 @@ pub fn instance_matches(
         coordinates.next(),
         coordinates.next(),
     ) {
-        (None | Some(Value::Null), None, None)
-            if !tags.iter().any(|tag| has_name(tag, DEFINITION_HASH)) =>
-        {
-            Some(false)
-        }
+        (None | Some(Value::Null), None, None) if digest.is_none() => Some(false),
         (Some(Value::String(persona)), Some([_, coordinate]), None) => {
             // Desktop may export a local definition ID in persona_id. Only an
             // already canonical slug with a matching signed address resolves it.
             let (address_owner, address_slug) =
                 coordinate.strip_prefix("30175:")?.split_once(':')?;
-            (address_owner == owner && address_slug == persona && canonical_persona_slug(persona))
-                .then_some(persona == slug)
+            let matches_slug = persona == slug;
+            let contradicts_address = !matches_slug && digest == Some(expected_digest);
+            (address_owner == owner
+                && address_slug == persona
+                && canonical_persona_slug(persona)
+                && !contradicts_address)
+                .then_some(matches_slug)
         }
         _ => None,
     }
@@ -224,6 +240,7 @@ mod tests {
         let owner = Keys::generate().public_key().to_hex();
         let address = |slug: &str| format!("30175:{owner}:{slug}");
         let key = Keys::generate().public_key().to_hex();
+        let digest = "0".repeat(64);
         let target = address("codereviewer");
         let other = address("other");
         let cases = [
@@ -269,12 +286,45 @@ mod tests {
             let mut tags = vec![vec!["d".into(), key.clone()]];
             tags.extend(coordinates.into_iter().map(|a| vec!["a".into(), a]));
             assert_eq!(
-                instance_matches(content, &tags, &owner, "codereviewer"),
+                instance_matches(content, &tags, &owner, "codereviewer", &digest),
                 expected,
                 "{content} {tags:?}"
             );
         }
-        assert_eq!(instance_matches("{}", &[], &owner, "codereviewer"), None);
+        assert_eq!(
+            instance_matches("{}", &[], &owner, "codereviewer", &digest),
+            None
+        );
+    }
+
+    #[test]
+    fn instance_set_checks_signed_revision_before_excluding_other_addresses() {
+        let owner = Keys::generate().public_key().to_hex();
+        let digest = "0".repeat(64);
+        let other_digest = "1".repeat(64);
+        let base = [
+            vec!["d".into(), Keys::generate().public_key().to_hex()],
+            vec!["a".into(), format!("30175:{owner}:other")],
+        ];
+        for (values, expected) in [
+            (vec![], Some(false)),
+            (vec![other_digest.as_str()], Some(false)),
+            (vec![digest.as_str()], None),
+            (vec![other_digest.as_str(), digest.as_str()], None),
+            (vec!["invalid"], None),
+        ] {
+            let mut tags = base.to_vec();
+            tags.extend(
+                values
+                    .into_iter()
+                    .map(|value| vec![DEFINITION_HASH.into(), value.into()]),
+            );
+            assert_eq!(
+                instance_matches(r#"{"persona_id":"other"}"#, &tags, &owner, "agent", &digest),
+                expected,
+                "{tags:?}"
+            );
+        }
     }
 
     #[test]

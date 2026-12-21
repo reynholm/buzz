@@ -112,6 +112,7 @@ async fn release_inside(
     }
 
     let owner_hex = request.definition.pubkey.to_hex();
+    let expected_digest = request.expected_instance_digest();
     let instance = {
         // A bounded-memory scan of the full owner set. A limit would make
         // absence unknowable. The writer's statement timeout bounds the scan.
@@ -126,7 +127,7 @@ async fn release_inside(
         .fetch(tx.conn());
         let mut found = None;
         while let Some(row) = rows.try_next().await? {
-            match instance_matches(&row.4, &row.3 .0, &owner_hex, slug) {
+            match instance_matches(&row.4, &row.3 .0, &owner_hex, slug, &expected_digest) {
                 Some(false) => (),
                 Some(true) if !replay && request.deletion.is_some() && found.is_none() => {
                     found = Some(row);
