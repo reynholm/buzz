@@ -206,6 +206,8 @@ pub struct Config {
     pub db_primary_search_pool_size: Option<u32>,
     /// Enable repository grants and authoritative Git visibility.
     pub git_governance_enabled: bool,
+    /// Allow NIP-AP EVENT-RELEASE on an isolated, fully upgraded relay.
+    pub persona_release_enabled: bool,
     /// Warm floor of the read-replica pool (`BUZZ_DB_READ_POOL_MIN`). `None`
     /// keeps one fifth of the reader ceiling. See
     /// [`buzz_db::DbConfig::read_min_connections`].
@@ -1018,6 +1020,7 @@ impl Config {
         let db_primary_search_pool_size = std::env::var_os("BUZZ_DB_PRIMARY_SEARCH_POOL_SIZE")
             .map(|_| parse_positive_pool_size("BUZZ_DB_PRIMARY_SEARCH_POOL_SIZE", 2))
             .transpose()?;
+        let persona_release_enabled = parse_bool("BUZZ_PERSONA_RELEASE_ENABLED", false)?;
         let git_governance_enabled = parse_bool("BUZZ_GIT_GOVERNANCE_ENABLED", false)?;
 
         let db_read_pool_min = std::env::var("BUZZ_DB_READ_POOL_MIN")
@@ -1829,6 +1832,7 @@ impl Config {
             db_audit_pool_size,
             db_primary_search_pool_size,
             git_governance_enabled,
+            persona_release_enabled,
             db_read_pool_min,
             db_max_lifetime_secs,
             db_max_lifetime_jitter_secs,

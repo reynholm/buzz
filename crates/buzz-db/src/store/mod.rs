@@ -92,6 +92,8 @@ pub mod outbox;
 mod outbox_postgres_tests;
 /// Monthly table partition management.
 pub mod partition;
+/// NIP-AP checked definition and instance release.
+pub mod persona_release;
 /// Private signer-owned accessory read progress.
 pub mod personal_read;
 /// NIP-PM channel pin list persistence.

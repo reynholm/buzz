@@ -22,6 +22,7 @@ use buzz_pubsub::EventTopic;
 use nostr::{Event, PublicKey};
 
 use crate::connection::{AuthState, ConnectionState};
+use crate::protocol::EventSubmission;
 use crate::state::AppState;
 use crate::subscription::FanoutMatch;
 
@@ -837,15 +838,19 @@ pub(crate) async fn dispatch_persistent_event(
     threaded_visibility: Option<crate::state::ThreadedChannelVisibility>,
 ) -> usize {
     let event_id_hex = stored_event.event.id.to_hex();
-    enqueue_event_created_audit(
-        tenant,
-        state,
-        stored_event,
-        kind_u32,
-        actor_pubkey_hex,
-        &event_id_hex,
-    )
-    .await;
+    if kind_u32 != buzz_core::kind::KIND_DELETION
+        || !buzz_core::persona_release::is_component(&stored_event.event)
+    {
+        enqueue_event_created_audit(
+            tenant,
+            state,
+            stored_event,
+            kind_u32,
+            actor_pubkey_hex,
+            &event_id_hex,
+        )
+        .await;
+    }
 
     let tenant = tenant.clone();
     let state = Arc::clone(state);
@@ -965,7 +970,9 @@ async fn dispatch_persistent_event_inner(
     // out-of-band index to feed. The old Typesense `index_event` worker and its
     // `search_index_tx` mpsc are gone with the Typesense backend.
 
-    if enqueue_audit {
+    let private_release_deletion = kind_u32 == buzz_core::kind::KIND_DELETION
+        && buzz_core::persona_release::is_component(&stored_event.event);
+    if enqueue_audit && !private_release_deletion {
         enqueue_event_created_audit(
             tenant,
             state,
@@ -985,7 +992,8 @@ async fn dispatch_persistent_event_inner(
             .iter()
             .any(|t| t.as_slice().first().map(|s| s.as_str()) == Some("buzz:workflow"));
 
-    if !buzz_core::kind::is_workflow_execution_kind(kind_u32)
+    if !private_release_deletion
+        && !buzz_core::kind::is_workflow_execution_kind(kind_u32)
         && !buzz_core::kind::is_command_kind(kind_u32)
         && !is_relay_workflow_msg
         && kind_u32 != KIND_GIFT_WRAP
@@ -1079,7 +1087,7 @@ async fn enqueue_event_created_audit(
 /// Extracts auth from the WS connection, dispatches ephemeral events locally,
 /// and delegates persistent events to [`super::ingest::ingest_event`].
 pub async fn handle_event(event: Event, conn: Arc<ConnectionState>, state: Arc<AppState>) {
-    handle_event_submission(event, conn, state, false).await;
+    handle_event_submission(event, conn, state, EventSubmission::Ordinary).await;
 }
 
 #[tracing::instrument(skip_all, fields(event_id, kind))]
@@ -1087,7 +1095,7 @@ pub(crate) async fn handle_event_submission(
     event: Event,
     conn: Arc<ConnectionState>,
     state: Arc<AppState>,
-    conditional: bool,
+    submission: EventSubmission,
 ) {
     let start = std::time::Instant::now();
     let event_id_hex = event.id.to_hex();
@@ -1174,15 +1182,17 @@ pub(crate) async fn handle_event_submission(
         return;
     }
 
-    if conditional && kind_u32 != buzz_core::kind::KIND_PERSONA {
-        reject("invalid");
-        write.ok(
-            &conn,
-            &event_id_hex,
-            false,
-            "invalid: EVENT-CAS requires kind 30175",
-        );
-        return;
+    if kind_u32 != buzz_core::kind::KIND_PERSONA {
+        let invalid = match &submission {
+            EventSubmission::Ordinary => None,
+            EventSubmission::Cas => Some("invalid: EVENT-CAS requires kind 30175"),
+            EventSubmission::Release(_) => Some("invalid: EVENT-RELEASE requires kind 30175"),
+        };
+        if let Some(message) = invalid {
+            reject("invalid");
+            write.ok(&conn, &event_id_hex, false, message);
+            return;
+        }
     }
 
     if let Err(message) = crate::admission::migration::validate_kind(&event) {
@@ -1442,7 +1452,7 @@ pub(crate) async fn handle_event_submission(
         event,
         ingest_auth,
         deferred,
-        conditional,
+        &submission,
     )
     .await
     {

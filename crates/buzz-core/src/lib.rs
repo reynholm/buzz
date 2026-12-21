@@ -48,6 +48,8 @@ pub mod nip_fi;
 pub mod observer;
 /// NIP-AB device pairing — crypto primitives, message types, and errors.
 pub mod pairing;
+/// NIP-AP release envelope and definition/instance bindings.
+pub mod persona_release;
 /// Presence status types shared across crates.
 pub mod presence;
 /// NIP-PMA owner-encrypted private managed-agent wire codec.
@@ -60,6 +62,7 @@ pub mod row_id;
 pub mod session_control;
 /// Shared session-status contract: snapshot format, identity, scope names and wire tags.
 pub mod session_status;
+mod strict_json;
 /// Tenant identity — the server-resolved community key carried on scoped paths.
 pub mod tenant;
 /// NIP-CW thread-mode normalized newest-first window contract.

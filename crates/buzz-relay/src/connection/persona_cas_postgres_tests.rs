@@ -12,17 +12,17 @@ use tokio_tungstenite::{
 
 use crate::api::bridge::{nip42_expected_relay_url, postgres_tests::bridge_handler_test_state};
 
-type Socket = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
+pub(super) type Socket = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
 const DEADLINE: Duration = Duration::from_secs(5);
 
-async fn send(socket: &mut Socket, frame: Value) {
+pub(super) async fn send(socket: &mut Socket, frame: Value) {
     socket
         .send(Message::Text(frame.to_string().into()))
         .await
         .unwrap();
 }
 
-async fn receive(socket: &mut Socket, command: &str) -> Value {
+pub(super) async fn receive(socket: &mut Socket, command: &str) -> Value {
     timeout(DEADLINE, async {
         loop {
             let frame = socket.next().await.expect("open socket").unwrap();
@@ -40,7 +40,7 @@ async fn receive(socket: &mut Socket, command: &str) -> Value {
     .expect("relay response")
 }
 
-async fn connect(url: &str, host: &str, nip42_url: &str, owner: &Keys) -> Socket {
+pub(super) async fn connect(url: &str, host: &str, nip42_url: &str, owner: &Keys) -> Socket {
     let mut request = url.into_client_request().unwrap();
     request.headers_mut().insert("host", host.parse().unwrap());
     let (mut socket, _) = connect_async(request).await.unwrap();
@@ -57,7 +57,7 @@ async fn connect(url: &str, host: &str, nip42_url: &str, owner: &Keys) -> Socket
     socket
 }
 
-async fn publish(socket: &mut Socket, command: &str, event: &Event) -> Value {
+pub(super) async fn publish(socket: &mut Socket, command: &str, event: &Event) -> Value {
     send(socket, json!([command, event])).await;
     let response = receive(socket, "OK").await;
     assert_eq!(response[1], event.id.to_hex());

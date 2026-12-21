@@ -234,7 +234,7 @@ pub async fn list_reports(
               AND e.kind <> ALL($10)
               AND NOT (e.kind = 5 AND EXISTS (
                   SELECT 1 FROM jsonb_array_elements(e.tags) t
-                  WHERE t->>0 = 'k' AND t->>1 = ANY($11::text[])))
+                  WHERE t->>0 = 'release-revision' OR (t->>0 = 'k' AND t->>1 = ANY($11::text[]))))
             ORDER BY e.created_at DESC
             LIMIT 1
         ) target ON TRUE
@@ -309,7 +309,7 @@ async fn get_report(
               AND e.kind <> ALL($2)
               AND NOT (e.kind = 5 AND EXISTS (
                   SELECT 1 FROM jsonb_array_elements(e.tags) t
-                  WHERE t->>0 = 'k' AND t->>1 = ANY($3::text[])))
+                  WHERE t->>0 = 'release-revision' OR (t->>0 = 'k' AND t->>1 = ANY($3::text[]))))
             ORDER BY e.created_at DESC
             LIMIT 1
         ) target ON TRUE
@@ -557,7 +557,7 @@ pub async fn get_event_preview(
           AND pubkey <> ''::bytea
           AND NOT (kind = 5 AND EXISTS (
               SELECT 1 FROM jsonb_array_elements(tags) t
-              WHERE t->>0 = 'k' AND t->>1 = ANY($4::text[])))
+              WHERE t->>0 = 'release-revision' OR (t->>0 = 'k' AND t->>1 = ANY($4::text[]))))
         ORDER BY created_at DESC
         LIMIT 1
         "#,

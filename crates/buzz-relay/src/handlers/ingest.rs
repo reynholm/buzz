@@ -51,6 +51,7 @@ use crate::conformance::{
     self as conf, channel_label, claimed_community_from_event, emit, msg_id_label,
     state_for_request, EmitGuard, TraceAction, Verdict,
 };
+use crate::protocol::EventSubmission;
 
 fn huddle_backing_channel_id(event: &Event) -> Result<Uuid, IngestError> {
     let content: serde_json::Value = serde_json::from_str(&event.content).map_err(|_| {
@@ -2761,7 +2762,15 @@ pub(crate) async fn ingest_event_with_deferred_admission(
     auth: IngestAuth,
     deferred: Option<DeferredActionAdmission>,
 ) -> Result<IngestResult, IngestError> {
-    ingest_live_event(state, tenant, event, auth, deferred, false).await
+    ingest_live_event(
+        state,
+        tenant,
+        event,
+        auth,
+        deferred,
+        &EventSubmission::Ordinary,
+    )
+    .await
 }
 
 pub(crate) async fn ingest_live_event(
@@ -2770,7 +2779,7 @@ pub(crate) async fn ingest_live_event(
     event: Event,
     auth: IngestAuth,
     deferred: Option<DeferredActionAdmission>,
-    conditional: bool,
+    submission: &EventSubmission,
 ) -> Result<IngestResult, IngestError> {
     // Captured before `event` moves into the inner fn: the stored-events
     // counter below is emitted at this shared seam so WebSocket and HTTP
@@ -2793,7 +2802,7 @@ pub(crate) async fn ingest_live_event(
         tenant,
         event,
         auth,
-        IngestMode::Live { conditional },
+        IngestMode::Live { submission },
         deferred.as_ref(),
     ))
     .await;
@@ -2839,7 +2848,7 @@ pub(crate) async fn ingest_live_event(
 #[derive(Clone, Copy)]
 enum IngestMode<'a> {
     /// Its author submitted it to be stored now.
-    Live { conditional: bool },
+    Live { submission: &'a EventSubmission },
     /// It is the message inside a schedule instruction: it meets every check
     /// a live send meets except the timestamp window, and is not stored.
     ScheduledCheck,
@@ -3000,7 +3009,9 @@ async fn ingest_event_inner(
         tenant,
         event,
         auth,
-        IngestMode::Live { conditional: false },
+        IngestMode::Live {
+            submission: &EventSubmission::Ordinary,
+        },
         None,
     )
     .await
@@ -3043,6 +3054,18 @@ async fn ingest_event_in_mode(
     let event_id_hex = event.id.to_hex();
     let kind_u32 = event_kind_u32(&event);
     debug!(event_id = %event_id_hex, kind = kind_u32, "ingest_event");
+
+    let release = match mode {
+        IngestMode::Live {
+            submission: EventSubmission::Release(deletion),
+        } => Some(deletion.as_ref().map(|value| value.as_deref())),
+        _ => None,
+    };
+    if release.is_none() && buzz_core::persona_release::is_component(&event) {
+        return Err(IngestError::Rejected(
+            "invalid: EVENT-RELEASE component".into(),
+        ));
+    }
 
     // Durable community write fence: persistent ingest is a DB write the
     // deletion engine cannot exclude via serving-write leases (those cover
@@ -3167,6 +3190,7 @@ async fn ingest_event_in_mode(
     let now = chrono::Utc::now().timestamp();
     let event_ts = event.created_at.as_secs() as i64;
     if matches!(mode, IngestMode::Live { .. })
+        && release.is_none()
         && kind_u32 != buzz_core::kind::KIND_SCHEDULE_INSTRUCTION
     {
         timestamp::validate(&event, &auth, nostr::Timestamp::now().as_secs())?;
@@ -3240,10 +3264,36 @@ async fn ingest_event_in_mode(
     )
     .await?;
 
+    if let Some(deletion) = release {
+        if !state.config.persona_release_enabled {
+            return Err(IngestError::Rejected(
+                "restricted: EVENT-RELEASE is disabled".into(),
+            ));
+        }
+        validate_persona_envelope(&event)
+            .map_err(|error| IngestError::Rejected(format!("invalid: {error}")))?;
+        let deletion = deletion.map_err(|message| IngestError::Rejected((*message).into()))?;
+        let result = persona_release::submit(state, tenant, &auth, &event, deletion).await?;
+        emit(
+            tracer,
+            TraceAction::WriteInsertGlobal {
+                msg_id: msg_id_label(event.id.as_bytes()),
+                claimed_community: claimed_community_from_event(&event),
+            },
+            state_for_request(tenant, auth.pubkey()),
+        );
+        return Ok(result);
+    }
+
     let persona_revision = if kind_u32 == KIND_PERSONA {
         persona_expected_revision(
             &event,
-            matches!(mode, IngestMode::Live { conditional: true }),
+            matches!(
+                mode,
+                IngestMode::Live {
+                    submission: EventSubmission::Cas
+                }
+            ),
         )?
     } else {
         None
@@ -9718,3 +9768,6 @@ mod postgres_tests {
             .await;
     }
 }
+
+#[path = "ingest/persona_release.rs"]
+mod persona_release;

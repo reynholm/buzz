@@ -171,13 +171,16 @@ pub const AUTHOR_ONLY_KINDS: &[u32] = &[
 /// A deletion request reveals its targets' ids and deletion timing, so it
 /// inherits the target's privacy. It is classified by its own `k` tag, not by
 /// a target lookup, so it stays private after the target is gone; ingest
-/// rejects a deletion of a stored author-only event without that tag.
+/// rejects a deletion of a stored author-only event without that tag. Signed
+/// NIP-AP release deletions also have an author-only marker of their own.
 pub fn is_author_only_event_kind(event: &nostr::Event) -> bool {
     let kind = event_kind_u32(event);
     if AUTHOR_ONLY_KINDS.contains(&kind) {
         return true;
     }
-    kind == KIND_DELETION && k_tag_kinds(event).any(|k| AUTHOR_ONLY_KINDS.contains(&k))
+    kind == KIND_DELETION
+        && (crate::persona_release::is_component(event)
+            || k_tag_kinds(event).any(|k| AUTHOR_ONLY_KINDS.contains(&k)))
 }
 
 /// Kinds named by an event's well-formed `["k", "<kind>"]` tags.

@@ -119,6 +119,9 @@ async fn replace_parameterized_event_in_transaction_impl(
         .ok_or(DbError::InvalidTimestamp(created_at_secs))?;
     let received_at = Utc::now();
 
+    if kind_i32 == buzz_core::kind::KIND_MANAGED_AGENT as i32 {
+        crate::persona_release::lock_instance_set(tx, &pubkey_bytes).await?;
+    }
     let lock_key = event_replacement_lock_key(
         community_id,
         kind_i32,

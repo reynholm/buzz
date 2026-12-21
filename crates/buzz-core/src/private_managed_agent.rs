@@ -4,7 +4,7 @@
 //! not accept [`KIND_PRIVATE_MANAGED_AGENT`](crate::kind::KIND_PRIVATE_MANAGED_AGENT)
 //! until the dedicated privacy and aggregate-CAS transactions are deployed.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::fmt;
 use std::str::FromStr;
 
@@ -12,7 +12,6 @@ use nostr::nips::nip44::{self, Version};
 use nostr::secp256k1::schnorr::Signature;
 use nostr::secp256k1::Message;
 use nostr::{Event, EventBuilder, EventId, Keys, Kind, PublicKey, Tag, SECP256K1};
-use serde::de::{DeserializeSeed, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -726,74 +725,7 @@ fn parse_tag<const N: usize>(parts: [&str; N]) -> Result<Tag, Error> {
 }
 
 fn parse_strict_json(bytes: &[u8]) -> Result<Value, Error> {
-    struct StrictValue;
-    impl<'de> DeserializeSeed<'de> for StrictValue {
-        type Value = Value;
-        fn deserialize<D: Deserializer<'de>>(self, d: D) -> Result<Value, D::Error> {
-            d.deserialize_any(self)
-        }
-    }
-    impl<'de> Visitor<'de> for StrictValue {
-        type Value = Value;
-        fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
-            f.write_str("valid JSON with unique object keys")
-        }
-        fn visit_bool<E>(self, v: bool) -> Result<Value, E> {
-            Ok(Value::Bool(v))
-        }
-        fn visit_i64<E>(self, v: i64) -> Result<Value, E> {
-            Ok(Value::Number(v.into()))
-        }
-        fn visit_u64<E>(self, v: u64) -> Result<Value, E> {
-            Ok(Value::Number(v.into()))
-        }
-        fn visit_f64<E: serde::de::Error>(self, v: f64) -> Result<Value, E> {
-            serde_json::Number::from_f64(v)
-                .map(Value::Number)
-                .ok_or_else(|| E::custom("non-finite float"))
-        }
-        fn visit_str<E>(self, v: &str) -> Result<Value, E> {
-            Ok(Value::String(v.to_owned()))
-        }
-        fn visit_string<E>(self, v: String) -> Result<Value, E> {
-            Ok(Value::String(v))
-        }
-        fn visit_unit<E>(self) -> Result<Value, E> {
-            Ok(Value::Null)
-        }
-        fn visit_none<E>(self) -> Result<Value, E> {
-            Ok(Value::Null)
-        }
-        fn visit_some<D: Deserializer<'de>>(self, d: D) -> Result<Value, D::Error> {
-            d.deserialize_any(self)
-        }
-        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Value, A::Error> {
-            let mut out = Vec::new();
-            while let Some(value) = seq.next_element_seed(StrictValue)? {
-                out.push(value);
-            }
-            Ok(Value::Array(out))
-        }
-        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Value, A::Error> {
-            let mut seen = HashSet::new();
-            let mut out = serde_json::Map::new();
-            while let Some(key) = map.next_key::<String>()? {
-                if !seen.insert(key.clone()) {
-                    return Err(serde::de::Error::custom(format!("duplicate key: {key}")));
-                }
-                out.insert(key, map.next_value_seed(StrictValue)?);
-            }
-            Ok(Value::Object(out))
-        }
-    }
-    let mut deserializer = serde_json::Deserializer::from_slice(bytes);
-    let value = StrictValue
-        .deserialize(&mut deserializer)
-        .map_err(|e| Error::InvalidPayload(e.to_string()))?;
-    deserializer
-        .end()
-        .map_err(|e| Error::InvalidPayload(e.to_string()))?;
-    Ok(value)
+    crate::strict_json::from_slice(bytes).map_err(|error| Error::InvalidPayload(error.to_string()))
 }
 
 #[cfg(test)]

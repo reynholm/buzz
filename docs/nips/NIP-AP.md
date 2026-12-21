@@ -55,7 +55,7 @@ The d-tag is deliberately NOT blinded (contrast with [NIP-AE](NIP-AE.md) which H
 
 There MUST be exactly one `d` tag and it MUST contain a valid slug per the grammar above. The relay enforces this constraint on ingest. There is no `p` tag — persona events are owner-to-self definitions, not directed at a counterparty.
 
-Implementations MAY include a [NIP-31](31.md) `["alt", "agent persona definition"]` tag to give unknown-kind viewers a non-leaking summary. The `expected-revision` tag is reserved for the conditional write below. Additional tags outside the rules in this NIP have no effect on validity under this NIP.
+Implementations MAY include a [NIP-31](31.md) `["alt", "agent persona definition"]` tag to give unknown-kind viewers a non-leaking summary. The `expected-revision` and `release` tags are reserved for the conditional operations below. Additional tags outside the rules in this NIP have no effect on validity under this NIP.
 
 ## Content body
 
@@ -515,6 +515,72 @@ previously accepted claim. A `30177` instance can arrive independently,
 including after a different claim becomes current. The acknowledgement confirms
 only the definition update. Clients check the current definition, the relevant
 instance and their device execution policy before launch.
+
+### Conditional definition release
+
+A relay can enable `EVENT-RELEASE` for an isolated instance with
+`BUZZ_PERSONA_RELEASE_ENABLED=true`. All serving readers and writers of the
+database must support the operation. The default is off. This operation covers
+the NIP-AP `30175` and `30177` projections.
+
+The owner authorizes one release on an authenticated WebSocket.
+
+- `["EVENT-RELEASE", R]` requires no live linked instance. Signed definition
+  R carries `["release","empty"]`.
+- `["EVENT-RELEASE", R, D]` requires exactly one live linked instance. R carries
+  `["release","one"]`. Signed deletion D is `kind:5` with empty content and
+  three signed tags.
+
+  ```json
+  [
+    ["a", "30177:<owner>:<agent-public-key>"],
+    ["expected-revision", "<I.id>"],
+    ["release-revision", "<R.id>"]
+  ]
+  ```
+
+R is `kind:30175` at the assigned definition's coordinate. It carries one
+`["expected-revision","<A.id>"]` and changes `origin_released` to `true`.
+The other content fields and non-operation tags stay the same, including the
+sharing policy and tag. The event IDs and the agent key in this contract are
+64 lowercase hexadecimal characters. D's time must cover I's creation time.
+
+For a new instance eligible for this release, sign I with `persona_id` equal
+to A's `d`, one `["a","30175:<owner>:<d>"]` and one
+`["definition-revision-sha256","<digest>"]`. The digest is lowercase SHA-256
+hex over the 32 **decoded bytes** of A's ID. For bytes `00` through `1f` in
+order the digest is
+`630dcd2966c4336691125448bbb25b4ff412a49c732db2c8abc1b8581bd710dd`.
+A legacy instance with only `persona_id` has an unresolved definition link and
+blocks release. The relay excludes an instance from the target set when it
+has no definition linkage, or when its canonical `persona_id` and single
+same-owner definition address agree on a different definition. Neither I's
+key nor its ID appears in R.
+
+The relay serializes instance writes per community and owner. Under that lock
+and the definition's replacement lock, it checks A and the live instance
+set. It stores R following NIP-33 ordering and, when requested, stores D and
+retires only the checked I in the same transaction. D is readable only by
+its authenticated author, including by ID, in history, in counts and on live
+subscriptions. Fan-out begins after commit. Conflicts leave storage and
+subscriptions unchanged.
+
+Responses use `["OK","<R.id>",<accepted>,"<message>"]`. An empty message with
+`true` confirms a new commit. An exact repeat confirms
+`duplicate: already current` only while R is live, D is present when required,
+and there are no linked live instances. With valid signatures and current
+authority, this check can succeed after the timestamp window closes. A new
+write still needs timestamps within the ordinary window. Definition conflicts
+use the existing revision and ordering codes. An unexpected, ambiguous or
+nonempty instance set uses `conflict: instance-set`. An absent or changed
+required instance, or a mismatched deletion, uses `conflict: instance-mismatch`.
+
+Standalone submission of a release component is invalid over `EVENT`,
+`EVENT-CAS` and `POST /events`, even when release is off. Older relays reject
+the frame before writing anything. Clients keep the full frame for recovery
+and never send its components independently. An ordinary legacy writer can
+later replace the definition or publish an instance. Runtime authority still
+depends on the client's current definition, instance and device policy.
 
 ### Ingest validation: kind:30178
 

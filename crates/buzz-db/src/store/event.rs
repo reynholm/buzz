@@ -531,6 +531,9 @@ async fn insert_event_on(
 
     let id_bytes = event.id.as_bytes();
     let pubkey_bytes = event.pubkey.to_bytes();
+    if kind_u32 == buzz_core::kind::KIND_MANAGED_AGENT {
+        crate::persona_release::lock_instance_set(tx, &pubkey_bytes).await?;
+    }
     let sig_bytes = event.sig.serialize();
     let tags_json = serde_json::to_value(&event.tags)?;
     // Cast chain: nostr Kind (u16) → i32 (Postgres INT column). Safe: all Buzz kinds fit in i32.
@@ -1434,10 +1437,12 @@ fn push_author_only_visibility(
     }
     qb.push(format!(") OR ({col_prefix}kind = "));
     qb.push_bind(KIND_DELETION as i32);
-    qb.push(" AND ");
+    qb.push(" AND (");
     let kinds: Vec<String> = AUTHOR_ONLY_KINDS.iter().map(u32::to_string).collect();
     push_exact_tag_match(qb, col_prefix, "k", &kinds);
-    qb.push("))");
+    qb.push(format!(
+        " OR {col_prefix}tags @? '$[*] ? (@[0] == \"release-revision\")')))"
+    ));
     if let Some(ref reader) = q.reader {
         qb.push(format!(" OR {col_prefix}pubkey = "));
         qb.push_bind(reader.clone());

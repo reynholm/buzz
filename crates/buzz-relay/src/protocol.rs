@@ -11,6 +11,17 @@ const MAX_SUB_ID_LENGTH: usize = 256;
 /// NIP-11 advertised limit: REQ messages with more filters than this are rejected.
 const MAX_FILTERS_PER_REQ: usize = 10;
 
+/// How the WebSocket submits the signed event.
+#[derive(Debug, Clone)]
+pub enum EventSubmission {
+    /// A standard NIP-01 EVENT.
+    Ordinary,
+    /// A conditional NIP-AP definition replacement.
+    Cas,
+    /// A NIP-AP release with an optional signed instance deletion.
+    Release(std::result::Result<Option<Box<Event>>, &'static str>),
+}
+
 /// A message sent by a NIP-01 client to the relay.
 #[derive(Debug, Clone)]
 pub enum ClientMessage {
@@ -18,8 +29,8 @@ pub enum ClientMessage {
     Event {
         /// The signed event submitted for storage.
         event: Event,
-        /// Whether this is the NIP-AP EVENT-CAS frame.
-        conditional: bool,
+        /// The wire operation selected by the client.
+        submission: EventSubmission,
     },
     /// A REQ message opening a subscription with one or more filters.
     Req {
@@ -89,9 +100,8 @@ impl ClientMessage {
         })?;
 
         match msg_type {
-            "EVENT" | "EVENT-CAS" => {
-                let conditional = msg_type == "EVENT-CAS";
-                if conditional && arr.len() != 2 {
+            "EVENT" | "EVENT-CAS" | "EVENT-RELEASE" => {
+                if msg_type == "EVENT-CAS" && arr.len() != 2 {
                     return Err(RelayError::InvalidMessage(
                         "EVENT-CAS requires exactly one event object".into(),
                     ));
@@ -103,7 +113,19 @@ impl ClientMessage {
                 }
                 let event: Event = serde_json::from_value(arr[1].clone())
                     .map_err(|e| RelayError::InvalidMessage(format!("invalid event: {e}")))?;
-                Ok(ClientMessage::Event { event, conditional })
+                let submission = match msg_type {
+                    "EVENT-CAS" => EventSubmission::Cas,
+                    "EVENT-RELEASE" => EventSubmission::Release(if arr.len() > 3 {
+                        Err("invalid: release envelope")
+                    } else {
+                        arr.get(2)
+                            .map(|value| serde_json::from_value(value.clone()).map(Box::new))
+                            .transpose()
+                            .map_err(|_| "invalid: release deletion event")
+                    }),
+                    _ => EventSubmission::Ordinary,
+                };
+                Ok(ClientMessage::Event { event, submission })
             }
             "REQ" => {
                 if arr.len() < 2 {
@@ -388,7 +410,7 @@ mod tests {
                 Box::new(move |m| match m {
                     ClientMessage::Event {
                         event: e,
-                        conditional: false,
+                        submission: super::EventSubmission::Ordinary,
                     } => {
                         assert_eq!(e.id, event.id)
                     }
