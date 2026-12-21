@@ -22450,3 +22450,104 @@ Document virtual-issuer admission and rollback with the fork migration sequence.
 New module: `true`.
 
 - Verify: `cargo nextest run --locked -p buzz-auth -p buzz-relay -p buzz-db`
+
+## `crates/buzz-core/src/persona_release.rs`
+
+Validate NIP-AP release envelopes and match instances to the signed assignment revision.
+
+New module: `true`.
+
+- Required symbol: `pub fn instance_matches(`
+- Required symbol: `pub fn releases_assignment(`
+- Invocation: `crates/buzz-db/src/store/persona_release.rs` → `instance_matches`; exact call `instance_matches(&row.4, &row.3 .0, &owner_hex, slug, &expected_digest)`; behavior test `persona_release_one_is_atomic_and_only_owner_reads_deletion`; verify `cargo test --locked -p buzz-relay persona_release_one_is_atomic_and_only_owner_reads_deletion -- --ignored`
+- Verify: `cargo test --locked -p buzz-core instance_set_requires_consistent_canonical_linkage`
+
+## `crates/buzz-core/src/private_managed_agent.rs`
+
+Preserve strict JSON decoding of private agent payloads with the shared parser.
+
+New module: `false`.
+
+- Required symbol: `fn parse_strict_json(`
+- Verify: `cargo test --locked -p buzz-core duplicate_and_unknown_json_fields_are_rejected`
+
+## `crates/buzz-core/src/strict_json.rs`
+
+Reject duplicate JSON keys in private agent records and persona releases.
+
+New module: `true`.
+
+- Required symbol: `pub(crate) fn from_slice(`
+- Invocation: `crates/buzz-core/src/private_managed_agent.rs` → `from_slice`; exact call `crate::strict_json::from_slice(bytes)`; behavior test `duplicate_and_unknown_json_fields_are_rejected`; verify `cargo test --locked -p buzz-core duplicate_and_unknown_json_fields_are_rejected`
+- Invocation: `crates/buzz-core/src/persona_release.rs` → `from_slice`; exact call `crate::strict_json::from_slice(content.as_bytes())`; behavior test `instance_set_requires_consistent_canonical_linkage`; verify `cargo test --locked -p buzz-core instance_set_requires_consistent_canonical_linkage`
+- Verify: `cargo test --locked -p buzz-core instance_set_requires_consistent_canonical_linkage`
+- Verify: `cargo test --locked -p buzz-core duplicate_and_unknown_json_fields_are_rejected`
+
+## `crates/buzz-db/src/store/persona_release.rs`
+
+Serialize changes to the owner’s instance set and commit the release and optional deletion together.
+
+New module: `true`.
+
+- Required symbol: `pub async fn release_persona(`
+- Required symbol: `async fn lock_instance_set(`
+- Invocation: `crates/buzz-relay/src/handlers/ingest/persona_release.rs` → `release_persona`; exact call `.release_persona(tenant.community(), &slug, &request, timestamps_valid)`; behavior test `persona_release_one_is_atomic_and_only_owner_reads_deletion`; verify `cargo test --locked -p buzz-relay persona_release_one_is_atomic_and_only_owner_reads_deletion -- --ignored`
+- Verify: `cargo test --locked -p buzz-db persona_release_holds_the_owner_set_lock_against_a_new_instance_key -- --ignored`
+
+## `crates/buzz-db/src/store/persona_release/postgres_tests.rs`
+
+Exercise release ordering against a concurrent instance creation.
+
+New module: `true`.
+
+- Required symbol: `async fn persona_release_holds_the_owner_set_lock_against_a_new_instance_key(`
+- Verify: `cargo test --locked -p buzz-db persona_release_holds_the_owner_set_lock_against_a_new_instance_key -- --ignored`
+
+## `crates/buzz-relay/src/connection/persona_cas_postgres_tests.rs`
+
+Check conditional assignment over WebSocket and reject ordinary writes carrying the precondition.
+
+New module: `true`.
+
+- Required symbol: `async fn persona_cas_through_websocket_and_http(`
+- Verify: `cargo test --locked -p buzz-relay persona_cas_through_websocket_and_http -- --ignored`
+
+## `crates/buzz-relay/src/connection/persona_release_postgres_tests.rs`
+
+Verify atomic release, retry, competing writes and owner-only deletion delivery.
+
+New module: `true`.
+
+- Required symbol: `async fn persona_release_one_is_atomic_and_only_owner_reads_deletion(`
+- Verify: `cargo test --locked -p buzz-relay persona_release_one_is_atomic_and_only_owner_reads_deletion -- --ignored`
+
+## `crates/buzz-relay/src/connection/repo_cas_postgres_tests.rs`
+
+Check revision conflicts and the first repository binding with and without Git governance.
+
+New module: `true`.
+
+- Required symbol: `async fn repo_cas_through_websocket_in_both_governance_modes(`
+- Verify: `cargo test --locked -p buzz-relay repo_cas_through_websocket_in_both_governance_modes -- --ignored`
+
+## `crates/buzz-relay/src/handlers/ingest/persona_release.rs`
+
+Validate the signed release and deliver its events after commit.
+
+New module: `true`.
+
+- Required symbol: `pub(super) async fn submit(`
+- Invocation: `crates/buzz-relay/src/handlers/ingest.rs` → `submit`; exact call `persona_release::submit(state, tenant, &auth, &event, deletion)`; behavior test `persona_release_one_is_atomic_and_only_owner_reads_deletion`; verify `cargo test --locked -p buzz-relay persona_release_one_is_atomic_and_only_owner_reads_deletion -- --ignored`
+- Verify: `cargo test --locked -p buzz-relay persona_release_one_is_atomic_and_only_owner_reads_deletion -- --ignored`
+
+## `crates/buzz-relay/src/protocol.rs`
+
+Distinguish ordinary events, conditional writes and atomic persona releases on the wire.
+
+New module: `false`.
+
+- Required symbol: `"EVENT-CAS" => EventSubmission::Cas`
+- Required symbol: `"EVENT-RELEASE" => EventSubmission::Release`
+- Verify: `cargo test --locked -p buzz-relay persona_cas_through_websocket_and_http -- --ignored`
+- Verify: `cargo test --locked -p buzz-relay persona_release_one_is_atomic_and_only_owner_reads_deletion -- --ignored`
+- Verify: `cargo test --locked -p buzz-relay repo_cas_through_websocket_in_both_governance_modes -- --ignored`

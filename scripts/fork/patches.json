@@ -30820,6 +30820,171 @@
       "verification_commands": [
         "cargo nextest run --locked -p buzz-auth -p buzz-relay -p buzz-db"
       ]
+    },
+    {
+      "path": "crates/buzz-core/src/persona_release.rs",
+      "responsibility": "Validate NIP-AP release envelopes and match instances to the signed assignment revision.",
+      "is_new": true,
+      "required_symbols": [
+        "pub fn instance_matches(",
+        "pub fn releases_assignment("
+      ],
+      "invocation_seams": [
+        {
+          "caller_path": "crates/buzz-db/src/store/persona_release.rs",
+          "callee_symbol": "instance_matches",
+          "invocation": "instance_matches(&row.4, &row.3 .0, &owner_hex, slug, &expected_digest)",
+          "behavior_test": "persona_release_one_is_atomic_and_only_owner_reads_deletion",
+          "verification_command": "cargo test --locked -p buzz-relay persona_release_one_is_atomic_and_only_owner_reads_deletion -- --ignored"
+        }
+      ],
+      "verification_commands": [
+        "cargo test --locked -p buzz-core instance_set_requires_consistent_canonical_linkage"
+      ]
+    },
+    {
+      "path": "crates/buzz-core/src/private_managed_agent.rs",
+      "responsibility": "Preserve strict JSON decoding of private agent payloads with the shared parser.",
+      "is_new": false,
+      "required_symbols": [
+        "fn parse_strict_json("
+      ],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-core duplicate_and_unknown_json_fields_are_rejected"
+      ]
+    },
+    {
+      "path": "crates/buzz-core/src/strict_json.rs",
+      "responsibility": "Reject duplicate JSON keys in private agent records and persona releases.",
+      "is_new": true,
+      "required_symbols": [
+        "pub(crate) fn from_slice("
+      ],
+      "invocation_seams": [
+        {
+          "caller_path": "crates/buzz-core/src/private_managed_agent.rs",
+          "callee_symbol": "from_slice",
+          "invocation": "crate::strict_json::from_slice(bytes)",
+          "behavior_test": "duplicate_and_unknown_json_fields_are_rejected",
+          "verification_command": "cargo test --locked -p buzz-core duplicate_and_unknown_json_fields_are_rejected"
+        },
+        {
+          "caller_path": "crates/buzz-core/src/persona_release.rs",
+          "callee_symbol": "from_slice",
+          "invocation": "crate::strict_json::from_slice(content.as_bytes())",
+          "behavior_test": "instance_set_requires_consistent_canonical_linkage",
+          "verification_command": "cargo test --locked -p buzz-core instance_set_requires_consistent_canonical_linkage"
+        }
+      ],
+      "verification_commands": [
+        "cargo test --locked -p buzz-core instance_set_requires_consistent_canonical_linkage",
+        "cargo test --locked -p buzz-core duplicate_and_unknown_json_fields_are_rejected"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/persona_release.rs",
+      "responsibility": "Serialize changes to the owner’s instance set and commit the release and optional deletion together.",
+      "is_new": true,
+      "required_symbols": [
+        "pub async fn release_persona(",
+        "async fn lock_instance_set("
+      ],
+      "invocation_seams": [
+        {
+          "caller_path": "crates/buzz-relay/src/handlers/ingest/persona_release.rs",
+          "callee_symbol": "release_persona",
+          "invocation": ".release_persona(tenant.community(), &slug, &request, timestamps_valid)",
+          "behavior_test": "persona_release_one_is_atomic_and_only_owner_reads_deletion",
+          "verification_command": "cargo test --locked -p buzz-relay persona_release_one_is_atomic_and_only_owner_reads_deletion -- --ignored"
+        }
+      ],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db persona_release_holds_the_owner_set_lock_against_a_new_instance_key -- --ignored"
+      ]
+    },
+    {
+      "path": "crates/buzz-db/src/store/persona_release/postgres_tests.rs",
+      "responsibility": "Exercise release ordering against a concurrent instance creation.",
+      "is_new": true,
+      "required_symbols": [
+        "async fn persona_release_holds_the_owner_set_lock_against_a_new_instance_key("
+      ],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-db persona_release_holds_the_owner_set_lock_against_a_new_instance_key -- --ignored"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/connection/persona_cas_postgres_tests.rs",
+      "responsibility": "Check conditional assignment over WebSocket and reject ordinary writes carrying the precondition.",
+      "is_new": true,
+      "required_symbols": [
+        "async fn persona_cas_through_websocket_and_http("
+      ],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay persona_cas_through_websocket_and_http -- --ignored"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/connection/persona_release_postgres_tests.rs",
+      "responsibility": "Verify atomic release, retry, competing writes and owner-only deletion delivery.",
+      "is_new": true,
+      "required_symbols": [
+        "async fn persona_release_one_is_atomic_and_only_owner_reads_deletion("
+      ],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay persona_release_one_is_atomic_and_only_owner_reads_deletion -- --ignored"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/connection/repo_cas_postgres_tests.rs",
+      "responsibility": "Check revision conflicts and the first repository binding with and without Git governance.",
+      "is_new": true,
+      "required_symbols": [
+        "async fn repo_cas_through_websocket_in_both_governance_modes("
+      ],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay repo_cas_through_websocket_in_both_governance_modes -- --ignored"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/handlers/ingest/persona_release.rs",
+      "responsibility": "Validate the signed release and deliver its events after commit.",
+      "is_new": true,
+      "required_symbols": [
+        "pub(super) async fn submit("
+      ],
+      "invocation_seams": [
+        {
+          "caller_path": "crates/buzz-relay/src/handlers/ingest.rs",
+          "callee_symbol": "submit",
+          "invocation": "persona_release::submit(state, tenant, &auth, &event, deletion)",
+          "behavior_test": "persona_release_one_is_atomic_and_only_owner_reads_deletion",
+          "verification_command": "cargo test --locked -p buzz-relay persona_release_one_is_atomic_and_only_owner_reads_deletion -- --ignored"
+        }
+      ],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay persona_release_one_is_atomic_and_only_owner_reads_deletion -- --ignored"
+      ]
+    },
+    {
+      "path": "crates/buzz-relay/src/protocol.rs",
+      "responsibility": "Distinguish ordinary events, conditional writes and atomic persona releases on the wire.",
+      "is_new": false,
+      "required_symbols": [
+        "\"EVENT-CAS\" => EventSubmission::Cas",
+        "\"EVENT-RELEASE\" => EventSubmission::Release"
+      ],
+      "invocation_seams": [],
+      "verification_commands": [
+        "cargo test --locked -p buzz-relay persona_cas_through_websocket_and_http -- --ignored",
+        "cargo test --locked -p buzz-relay persona_release_one_is_atomic_and_only_owner_reads_deletion -- --ignored",
+        "cargo test --locked -p buzz-relay repo_cas_through_websocket_in_both_governance_modes -- --ignored"
+      ]
     }
   ],
   "base_ref": "upstream/main integration snapshot e2dc54e22"
