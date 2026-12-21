@@ -396,10 +396,18 @@ async fn persona_release_serializes_two_requests_and_late_legacy_instances() {
 #[tokio::test]
 #[ignore = "requires Postgres and Redis"]
 async fn persona_release_preserves_records_with_unresolved_instance_links() {
+    for mode in ["empty", "one"] {
+        for include_other_digest in [false, true] {
+            check_release_with_unresolved_links(mode, include_other_digest).await;
+        }
+    }
+}
+
+async fn check_release_with_unresolved_links(mode: &str, include_other_digest: bool) {
     let f = Fixture::new(true).await;
     let mut writer = f.connect(&f.owner).await;
     let mut observer = f.connect(&f.owner).await;
-    let now = Timestamp::now().as_secs() - 60;
+    let time = Timestamp::now().as_secs() - 12;
     let key = Keys::generate().public_key().to_hex();
     let owner = f.owner.public_key().to_hex();
     let other_address = format!("30175:{owner}:other");
@@ -435,82 +443,78 @@ async fn persona_release_preserves_records_with_unresolved_instance_links() {
     };
 
     let slug = "codereviewer";
-    let other = f.assignment("other", now);
-    assert_eq!(publish(&mut writer, "EVENT", &other).await[2], true);
-    let other_digest = hex::encode(Sha256::digest(other.id.as_bytes()));
-    for (offset, mode, control_digest) in [
-        (0, "empty", None),
-        (13, "empty", Some(other_digest.as_str())),
-        (26, "one", None),
-        (39, "one", Some(other_digest.as_str())),
-    ] {
-        let time = now + offset;
-        let a = f.assignment(slug, time);
-        let expected_digest = hex::encode(Sha256::digest(a.id.as_bytes()));
-        let i = (mode == "one").then(|| f.instance(slug, time + 1, Some(&a)));
-        let r = f.release(slug, time + 2, &a, mode);
-        let d = i.as_ref().map(|i| f.deletion(time + 2, &r, i));
-        assert_eq!(publish(&mut writer, "EVENT", &a).await[2], true);
-        if let Some(i) = &i {
-            assert_eq!(publish(&mut writer, "EVENT", i).await[2], true);
-        }
-        let mut ids = vec![r.id.to_hex()];
-        if let Some(d) = &d {
-            ids.push(d.id.to_hex());
-        }
-        send(&mut observer, json!(["REQ", "release", {"ids": ids}])).await;
-        receive(&mut observer, "EOSE").await;
+    let control_digest = if include_other_digest {
+        let other = f.assignment("other", time);
+        assert_eq!(publish(&mut writer, "EVENT", &other).await[2], true);
+        Some(hex::encode(Sha256::digest(other.id.as_bytes())))
+    } else {
+        None
+    };
+    let a = f.assignment(slug, time);
+    let expected_digest = hex::encode(Sha256::digest(a.id.as_bytes()));
+    let i = (mode == "one").then(|| f.instance(slug, time + 1, Some(&a)));
+    let r = f.release(slug, time + 2, &a, mode);
+    let d = i.as_ref().map(|i| f.deletion(time + 2, &r, i));
+    assert_eq!(publish(&mut writer, "EVENT", &a).await[2], true);
+    if let Some(i) = &i {
+        assert_eq!(publish(&mut writer, "EVENT", i).await[2], true);
+    }
+    let mut ids = vec![r.id.to_hex()];
+    if let Some(d) = &d {
+        ids.push(d.id.to_hex());
+    }
+    send(&mut observer, json!(["REQ", "release", {"ids": ids}])).await;
+    receive(&mut observer, "EOSE").await;
 
-        for legacy in unclear(time + 2, &expected_digest) {
-            assert_eq!(publish(&mut writer, "EVENT", &legacy).await[2], true);
-            assert_eq!(
-                release(&mut writer, &r, d.as_ref()).await,
-                json!(["OK", r.id.to_hex(), false, "conflict: instance-set"])
-            );
-            assert!(f.live(&a).await && f.live(&legacy).await && !f.live(&r).await);
-            if let (Some(i), Some(d)) = (&i, &d) {
-                assert!(f.live(i).await && !f.live(d).await);
-            }
+    for legacy in unclear(time + 2, &expected_digest) {
+        let ack = publish(&mut writer, "EVENT", &legacy).await;
+        assert_eq!(ack[2], true, "{mode}: {ack}");
+        assert_eq!(
+            release(&mut writer, &r, d.as_ref()).await,
+            json!(["OK", r.id.to_hex(), false, "conflict: instance-set"])
+        );
+        assert!(f.live(&a).await && f.live(&legacy).await && !f.live(&r).await);
+        if let (Some(i), Some(d)) = (&i, &d) {
+            assert!(f.live(i).await && !f.live(d).await);
         }
-        assert!(timeout(Duration::from_millis(200), observer.next())
-            .await
-            .is_err());
+    }
+    assert!(timeout(Duration::from_millis(200), observer.next())
+        .await
+        .is_err());
 
-        let control = other_instance(time + 6, control_digest);
-        assert_eq!(publish(&mut writer, "EVENT", &control).await[2], true);
-        assert_eq!(release(&mut writer, &r, d.as_ref()).await[2], true);
-        let mut published = vec![receive(&mut observer, "EVENT").await[2]["id"].clone()];
-        if d.is_some() {
-            published.push(receive(&mut observer, "EVENT").await[2]["id"].clone());
-        }
-        assert!(ids.iter().all(|id| published.contains(&json!(id))));
-        assert!(f.live(&control).await && f.live(&r).await && !f.live(&a).await);
+    let control = other_instance(time + 6, control_digest.as_deref());
+    assert_eq!(publish(&mut writer, "EVENT", &control).await[2], true);
+    assert_eq!(release(&mut writer, &r, d.as_ref()).await[2], true);
+    let mut published = vec![receive(&mut observer, "EVENT").await[2]["id"].clone()];
+    if d.is_some() {
+        published.push(receive(&mut observer, "EVENT").await[2]["id"].clone());
+    }
+    assert!(ids.iter().all(|id| published.contains(&json!(id))));
+    assert!(f.live(&control).await && f.live(&r).await && !f.live(&a).await);
+    if let (Some(i), Some(d)) = (&i, &d) {
+        assert!(!f.live(i).await && f.live(d).await);
+    }
+    assert_eq!(
+        release(&mut writer, &r, d.as_ref()).await[3],
+        "duplicate: already current"
+    );
+
+    for legacy in unclear(time + 7, &expected_digest) {
+        let ack = publish(&mut writer, "EVENT", &legacy).await;
+        assert_eq!(ack[2], true, "{mode}: {ack}");
+        assert_eq!(
+            release(&mut writer, &r, d.as_ref()).await,
+            json!(["OK", r.id.to_hex(), false, "conflict: instance-set"])
+        );
+        assert!(f.live(&r).await && f.live(&legacy).await && !f.live(&a).await);
         if let (Some(i), Some(d)) = (&i, &d) {
             assert!(!f.live(i).await && f.live(d).await);
         }
-        assert_eq!(
-            release(&mut writer, &r, d.as_ref()).await[3],
-            "duplicate: already current"
-        );
-
-        for legacy in unclear(time + 7, &expected_digest) {
-            assert_eq!(publish(&mut writer, "EVENT", &legacy).await[2], true);
-            assert_eq!(
-                release(&mut writer, &r, d.as_ref()).await,
-                json!(["OK", r.id.to_hex(), false, "conflict: instance-set"])
-            );
-            assert!(f.live(&r).await && f.live(&legacy).await && !f.live(&a).await);
-            if let (Some(i), Some(d)) = (&i, &d) {
-                assert!(!f.live(i).await && f.live(d).await);
-            }
-        }
-        assert!(timeout(Duration::from_millis(200), observer.next())
-            .await
-            .is_err());
-        close_sub(&mut observer, "release").await;
-        let cleared = other_instance(time + 11, None);
-        assert_eq!(publish(&mut writer, "EVENT", &cleared).await[2], true);
     }
+    assert!(timeout(Duration::from_millis(200), observer.next())
+        .await
+        .is_err());
+    close_sub(&mut observer, "release").await;
 }
 
 #[tokio::test]
