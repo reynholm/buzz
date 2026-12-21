@@ -46,13 +46,12 @@ async fn announce(
             tenant.community(),
             &announcement,
             name,
-            binding,
-            100,
+            buzz_db::git_repo::AnnouncementOptions::unconditional(binding, 100),
             super::side_effects::initial_ref_state(state, tenant, &owner.public_key(), name),
         )
         .await
         .expect("store announcement");
-    assert!(announced.inserted);
+    assert!(announced.inserted());
     announced.event
 }
 

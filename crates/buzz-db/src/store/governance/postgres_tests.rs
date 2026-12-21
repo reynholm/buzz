@@ -375,14 +375,17 @@ async fn reannouncement_uses_stored_channel_for_unpinned_repo() {
                 .tag(Tag::parse(["buzz-channel", &channel.to_string()]).expect("channel tag"));
         }
         let event = builder.sign_with_keys(&f.owner).expect("announcement");
-        let result = f
-            .db
-            .store_git_repo_announcement(f.community, &event, &f.repo.name, channel, 10, |_| {
-                panic!("an existing repository does not create initial state")
-            })
+        let result =
+            f.db.store_git_repo_announcement(
+                f.community,
+                &event,
+                &f.repo.name,
+                crate::git_repo::AnnouncementOptions::unconditional(channel, 10),
+                |_| panic!("an existing repository does not create initial state"),
+            )
             .await;
         if channel == Some(f.channel) {
-            assert!(result.expect("same-channel update").inserted);
+            assert!(result.expect("same-channel update").inserted());
         } else {
             assert!(
                 matches!(result, Err(DbError::GitAnnouncementRejected(ref reason))

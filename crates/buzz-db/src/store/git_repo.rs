@@ -230,13 +230,57 @@ pub async fn release_repo_name(
 pub struct Announced {
     /// The announcement as stored.
     pub event: StoredEvent,
-    /// Whether it was new.
-    pub inserted: bool,
+    /// The result of applying announcement ordering and any precondition.
+    pub status: ParameterizedReplaceStatus,
     /// Whether it reserved the name.
     pub reserved: bool,
     /// The kind:30618 committed with a reservation: the new repository's
     /// empty ref state.
     pub ref_state: Option<StoredEvent>,
+}
+
+impl Announced {
+    /// Whether the announcement was stored as the new head.
+    pub fn inserted(&self) -> bool {
+        self.status == ParameterizedReplaceStatus::Inserted
+    }
+}
+
+/// Binding, quota and optional revision precondition for a governed announcement.
+pub struct AnnouncementOptions<'a> {
+    /// Channel named by the proposed announcement.
+    pub channel: Option<uuid::Uuid>,
+    /// Maximum names an author can reserve.
+    pub name_limit: i64,
+    /// Exact live announcement required by EVENT-CAS.
+    pub expected_revision: Option<&'a nostr::EventId>,
+    /// Media publication markers to commit with a successful replacement.
+    pub media_hashes: &'a [String],
+}
+
+impl AnnouncementOptions<'_> {
+    /// Use the existing unconditional announcement behavior.
+    pub fn unconditional(channel: Option<uuid::Uuid>, name_limit: i64) -> Self {
+        Self {
+            channel,
+            name_limit,
+            expected_revision: None,
+            media_hashes: &[],
+        }
+    }
+}
+
+fn check_announcement_channel(
+    channel: Option<uuid::Uuid>,
+    announced: Option<uuid::Uuid>,
+) -> Result<()> {
+    if let Some(pin) = channel.filter(|pin| Some(*pin) != announced) {
+        return Err(DbError::GitAnnouncementRejected(format!(
+            "repository is bound to channel {pin}; announce that buzz-channel, \
+             or move it with a governed bind first"
+        )));
+    }
+    Ok(())
 }
 
 impl Db {
@@ -251,8 +295,7 @@ impl Db {
         community: CommunityId,
         event: &nostr::Event,
         repo_id: &str,
-        announced: Option<uuid::Uuid>,
-        limit: i64,
+        options: AnnouncementOptions<'_>,
         ref_state: impl Fn(u64) -> std::result::Result<nostr::Event, String>,
     ) -> Result<Announced> {
         let mut tx = self
@@ -264,6 +307,12 @@ impl Db {
             owner: event.pubkey.to_hex(),
             name: repo_id.to_owned(),
         };
+        let AnnouncementOptions {
+            channel: announced,
+            name_limit: limit,
+            expected_revision,
+            media_hashes,
+        } = options;
         let reservation = reserve_repo_name_in_transaction(&mut tx, repo_id, &repo.owner).await?;
         if reservation == ReserveOutcome::TakenByOther {
             return Err(DbError::GitAnnouncementRejected(format!(
@@ -284,9 +333,21 @@ impl Db {
                 )));
             }
         }
-        // An upgraded reservation can still have a NULL pin. Its stored
-        // announcement supplies the binding before any replacement can move it.
-        let seed = if reserved {
+        let stored_binding = if expected_revision.is_some() {
+            // Preserve the effective binding of an older, still-unpinned
+            // reservation. Hold the coordinate before reading the old tags.
+            crate::replaceable::lock_parameterized_coordinate(
+                &mut tx,
+                buzz_core::kind::KIND_GIT_REPO_ANNOUNCEMENT as i32,
+                &event.pubkey.to_bytes(),
+                repo_id,
+            )
+            .await?;
+            crate::git_land::announcement_tags(&mut tx, &repo)
+                .await?
+                .as_deref()
+                .and_then(crate::git_land::announced_channel)
+        } else if reserved {
             announced
         } else {
             crate::git_land::announcement_tags(&mut tx, &repo)
@@ -295,28 +356,43 @@ impl Db {
                 .and_then(crate::git_land::announced_channel)
                 .or(announced)
         };
-        let pin = crate::git_land::bind_channel(&mut tx, &repo, seed).await?;
-        if let Some(pin) = pin.filter(|pin| Some(*pin) != announced) {
-            return Err(DbError::GitAnnouncementRejected(format!(
-                "repository is bound to channel {pin}; announce that buzz-channel, \
-                 or move it with a governed bind first"
-            )));
+        if expected_revision.is_none() {
+            let pin = crate::git_land::bind_channel(&mut tx, &repo, stored_binding).await?;
+            check_announcement_channel(pin, announced)?;
         }
+        let precondition = expected_revision.map_or(
+            ParameterizedReplacePrecondition::Unconditional,
+            |revision| ParameterizedReplacePrecondition::ExpectedRevision(revision.as_bytes()),
+        );
         let result = self
-            .replace_parameterized_event_in_transaction(
-                &mut tx,
-                event,
-                repo_id,
-                None,
-                ParameterizedReplacePrecondition::Unconditional,
-            )
+            .replace_parameterized_event_in_transaction(&mut tx, event, repo_id, None, precondition)
             .await?;
-        let inserted = result.status == ParameterizedReplaceStatus::Inserted;
-        if !inserted {
+        let status = if expected_revision.is_some() {
+            let status = result.conditional_status();
+            if matches!(
+                status,
+                ParameterizedReplaceStatus::Inserted | ParameterizedReplaceStatus::Duplicate
+            ) {
+                // The reservation row stays locked. Read the pin without
+                // seeding it from a CAS payload or changing it.
+                let pin = crate::git_land::bind_channel(&mut tx, &repo, None).await?;
+                let binding = pin.or(stored_binding);
+                check_announcement_channel(binding, announced)?;
+                if binding.is_none() && announced.is_some() {
+                    return Err(DbError::GitAnnouncementRejected(
+                        "repository has no pinned channel; bind it before changing the announcement".into(),
+                    ));
+                }
+            }
+            status
+        } else {
+            result.status
+        };
+        if status != ParameterizedReplaceStatus::Inserted {
             tx.rollback().await?;
             return Ok(Announced {
                 event: result.event,
-                inserted,
+                status,
                 reserved: false,
                 ref_state: None,
             });
@@ -346,10 +422,11 @@ impl Db {
             }
             stored_state = Some(stored);
         }
+        crate::media::record_media_publications_in_transaction(&mut tx, media_hashes).await?;
         tx.commit().await?;
         Ok(Announced {
             event: result.event,
-            inserted,
+            status,
             reserved,
             ref_state: stored_state,
         })

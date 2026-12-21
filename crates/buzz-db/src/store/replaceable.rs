@@ -48,6 +48,14 @@ pub struct ParameterizedReplaceResult {
 }
 
 impl ParameterizedReplaceResult {
+    pub(crate) fn conditional_status(&self) -> ParameterizedReplaceStatus {
+        if self.status == ParameterizedReplaceStatus::Duplicate && !self.live_replay {
+            ParameterizedReplaceStatus::Superseded
+        } else {
+            self.status
+        }
+    }
+
     fn new(
         event: &nostr::Event,
         received_at: DateTime<Utc>,
@@ -122,20 +130,7 @@ async fn replace_parameterized_event_in_transaction_impl(
     if kind_i32 == buzz_core::kind::KIND_MANAGED_AGENT as i32 {
         crate::persona_release::lock_instance_set(tx, &pubkey_bytes).await?;
     }
-    let lock_key = event_replacement_lock_key(
-        community_id,
-        kind_i32,
-        pubkey_bytes.as_slice(),
-        Some(d_tag.as_bytes()),
-    );
-    observability::observe_event_lock(
-        LockType::Replacement,
-        kind_i32,
-        sqlx::query("SELECT pg_advisory_xact_lock($1)")
-            .bind(lock_key)
-            .execute(tx.conn()),
-    )
-    .await?;
+    lock_parameterized_coordinate(tx, kind_i32, &pubkey_bytes, d_tag).await?;
 
     let d_tag_count = event
         .tags
@@ -183,12 +178,14 @@ async fn replace_parameterized_event_in_transaction_impl(
         };
     }
     // An ID-based soft delete can run outside the coordinate lock. Hold the
-    // live persona row until a conditional write commits or refuses the claim.
-    let head_query = if kind_i32 == buzz_core::kind::KIND_PERSONA as i32
-        && matches!(
-            precondition,
-            ParameterizedReplacePrecondition::ExpectedRevision(_)
-        ) {
+    // live row until a conditional write commits or refuses the replacement.
+    let head_query = if matches!(
+        buzz_core::kind::event_kind_u32(event),
+        buzz_core::kind::KIND_PERSONA | buzz_core::kind::KIND_GIT_REPO_ANNOUNCEMENT
+    ) && matches!(
+        precondition,
+        ParameterizedReplacePrecondition::ExpectedRevision(_)
+    ) {
         live_head_sql!(" FOR UPDATE")
     } else {
         live_head_sql!("")
@@ -428,6 +425,24 @@ async fn replace_parameterized_event_in_transaction_impl(
         channel_id,
         status,
     ))
+}
+
+pub(crate) async fn lock_parameterized_coordinate(
+    tx: &mut AdmittedTx,
+    kind: i32,
+    pubkey: &[u8],
+    d_tag: &str,
+) -> Result<()> {
+    let key = event_replacement_lock_key(tx.community(), kind, pubkey, Some(d_tag.as_bytes()));
+    observability::observe_event_lock(
+        LockType::Replacement,
+        kind,
+        sqlx::query("SELECT pg_advisory_xact_lock($1)")
+            .bind(key)
+            .execute(tx.conn()),
+    )
+    .await?;
+    Ok(())
 }
 
 /// The `WHERE` scope of one replaceable coordinate's head read and supersede.
@@ -808,9 +823,7 @@ impl Db {
                 media_hashes,
             )
             .await?;
-        if result.status == ParameterizedReplaceStatus::Duplicate && !result.live_replay {
-            result.status = ParameterizedReplaceStatus::Superseded;
-        }
+        result.status = result.conditional_status();
         Ok(result)
     }
 

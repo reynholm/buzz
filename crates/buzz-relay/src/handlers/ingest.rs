@@ -1906,7 +1906,7 @@ fn single_bounded_d_tag<'a>(event: &'a Event, label: &str) -> Result<&'a str, St
 }
 
 /// Interpret the signed revision tag only for the dedicated WebSocket frame.
-fn persona_expected_revision(
+fn expected_replacement_revision(
     event: &Event,
     conditional: bool,
 ) -> Result<Option<nostr::EventId>, IngestError> {
@@ -1938,6 +1938,24 @@ fn persona_expected_revision(
     nostr::EventId::from_hex(id)
         .map(Some)
         .map_err(|_| invalid())
+}
+
+fn check_conditional_replacement(
+    status: buzz_db::replaceable::ParameterizedReplaceStatus,
+) -> Result<(), IngestError> {
+    use buzz_db::replaceable::ParameterizedReplaceStatus as Status;
+    let conflict = match status {
+        Status::Inserted | Status::Duplicate => return Ok(()),
+        Status::RevisionMissing => "conflict: revision-missing",
+        Status::RevisionMismatch => "conflict: revision-mismatch",
+        Status::Superseded => "conflict: superseded",
+        Status::ReplayOnlyMiss => {
+            return Err(IngestError::Internal(
+                "unexpected conditional replacement status".into(),
+            ));
+        }
+    };
+    Err(IngestError::Rejected(conflict.into()))
 }
 
 /// Validate the envelope of a kind:30175 persona event.
@@ -3285,8 +3303,8 @@ async fn ingest_event_in_mode(
         return Ok(result);
     }
 
-    let persona_revision = if kind_u32 == KIND_PERSONA {
-        persona_expected_revision(
+    let conditional_revision = if matches!(kind_u32, KIND_PERSONA | KIND_GIT_REPO_ANNOUNCEMENT) {
+        expected_replacement_revision(
             &event,
             matches!(
                 mode,
@@ -3298,6 +3316,15 @@ async fn ingest_event_in_mode(
     } else {
         None
     };
+    if kind_u32 == KIND_GIT_REPO_ANNOUNCEMENT && conditional_revision.is_some() {
+        let repo_id = single_bounded_d_tag(&event, "repository announcement")
+            .map_err(|error| IngestError::Rejected(format!("invalid: {error}")))?;
+        if !super::side_effects::validate_repo_id(repo_id) {
+            return Err(IngestError::Rejected(
+                "invalid: repository identifier".into(),
+            ));
+        }
+    }
     let migration_write = matches!(kind_u32, KIND_NIP29_CREATE_GROUP | KIND_NIP29_PUT_USER)
         && crate::admission::migration::is_labeled(&event);
     // Outer `kind:30360` instructions defer media checks to NIP-SL check 11
@@ -3305,10 +3332,10 @@ async fn ingest_event_in_mode(
     // run in spec order. Both check-only acceptance and scheduled release
     // validate read-only here so uploader previews are not consumed before
     // `scheduled_release::store` commits `MarkSentOutcome::Sent`.
-    let mut persona_media = Vec::new();
-    if persona_revision.is_some() {
+    let mut conditional_media = Vec::new();
+    if conditional_revision.is_some() {
         // A losing claim or exact replay must not consume uploader previews.
-        persona_media =
+        conditional_media =
             super::media_access::authorize_media_references(tenant, state, &event).await?;
     } else if kind_u32 == buzz_core::kind::KIND_SCHEDULE_INSTRUCTION {
         // Validated on the opened inner message inside `scheduled_send::accept`.
@@ -4531,6 +4558,7 @@ async fn ingest_event_in_mode(
             .map_err(|e| IngestError::Internal(format!("error: {}", e.kind())))?
     } else if kind_u32 == KIND_GIT_REPO_ANNOUNCEMENT && state.config.git_governance_enabled {
         use crate::api::git::binding::{resolve_repo_binding, RepoBinding};
+        use buzz_db::git_repo::AnnouncementOptions;
 
         let repo_id = buzz_db::event::extract_d_tag(&event).unwrap_or_default();
         if !super::side_effects::validate_repo_id(&repo_id) {
@@ -4550,8 +4578,18 @@ async fn ingest_event_in_mode(
                 tenant.community(),
                 &event,
                 &repo_id,
-                announced,
-                i64::from(state.config.git_max_repos_per_pubkey),
+                AnnouncementOptions {
+                    channel: announced,
+                    name_limit: i64::from(state.config.git_max_repos_per_pubkey),
+                    expected_revision: conditional_revision.as_ref(),
+                    media_hashes: if state.config.media_read_mode
+                        == crate::api::media_access::MediaReadMode::Enforce
+                    {
+                        &conditional_media
+                    } else {
+                        &[]
+                    },
+                },
                 super::side_effects::initial_ref_state(state, tenant, &event.pubkey, &repo_id),
             )
             .await
@@ -4564,7 +4602,11 @@ async fn ingest_event_in_mode(
         repo_reservation = Some(super::side_effects::RepoReservation::from(
             &stored_announcement,
         ));
-        (stored_announcement.event, stored_announcement.inserted)
+        if conditional_revision.is_some() {
+            check_conditional_replacement(stored_announcement.status)?;
+        }
+        let inserted = stored_announcement.inserted();
+        (stored_announcement.event, inserted)
     } else if is_parameterized_replaceable(kind_u32) {
         // NIP-33 parameterized replaceable — keyed by (kind, pubkey, d_tag).
         let d_tag = buzz_db::event::extract_d_tag(&event).unwrap_or_default();
@@ -4575,12 +4617,11 @@ async fn ingest_event_in_mode(
                 buzz_db::event::D_TAG_MAX_LEN,
             )));
         }
-        if let Some(revision) = persona_revision {
+        if let Some(revision) = &conditional_revision {
             use crate::api::media_access::MediaReadMode;
-            use buzz_db::replaceable::ParameterizedReplaceStatus;
             let media_mode = state.config.media_read_mode;
             let enforced_media = if media_mode == MediaReadMode::Enforce {
-                persona_media.as_slice()
+                conditional_media.as_slice()
             } else {
                 &[]
             };
@@ -4591,45 +4632,16 @@ async fn ingest_event_in_mode(
                     &event,
                     &d_tag,
                     channel_id,
-                    &revision,
+                    revision,
                     enforced_media,
                 )
                 .await
                 .map_err(|e| IngestError::Internal(format!("error: {}", e.kind())))?;
-            let conflict = match result.status {
-                ParameterizedReplaceStatus::Inserted => None,
-                ParameterizedReplaceStatus::Duplicate => {
-                    emit(
-                        tracer,
-                        TraceAction::WriteInsertGlobal {
-                            msg_id: msg_id_label(event.id.as_bytes()),
-                            claimed_community: claimed_community_from_event(&event),
-                        },
-                        state_for_request(tenant, auth.pubkey()),
-                    );
-                    return Ok(IngestResult {
-                        event_id: event_id_hex,
-                        accepted: true,
-                        message: "duplicate: already current".into(),
-                    });
-                }
-                ParameterizedReplaceStatus::RevisionMissing => Some("conflict: revision-missing"),
-                ParameterizedReplaceStatus::RevisionMismatch => Some("conflict: revision-mismatch"),
-                ParameterizedReplaceStatus::Superseded => Some("conflict: superseded"),
-                ParameterizedReplaceStatus::ReplayOnlyMiss => {
-                    return Err(IngestError::Internal(
-                        "unexpected persona replacement status".into(),
-                    ));
-                }
-            };
-            if let Some(reason) = conflict {
-                return Err(IngestError::Rejected(reason.into()));
-            }
-            if media_mode == MediaReadMode::Shadow {
-                super::media_access::record_media_publications(tenant, state, persona_media)
-                    .await?;
-            }
-            (result.event, true)
+            check_conditional_replacement(result.status)?;
+            (
+                result.event,
+                result.status == buzz_db::replaceable::ParameterizedReplaceStatus::Inserted,
+            )
         } else {
             state
                 .db
@@ -4774,6 +4786,28 @@ async fn ingest_event_in_mode(
             }
         }
     };
+
+    if conditional_revision.is_some() {
+        if !was_inserted {
+            emit(
+                tracer,
+                TraceAction::WriteInsertGlobal {
+                    msg_id: msg_id_label(event.id.as_bytes()),
+                    claimed_community: claimed_community_from_event(&event),
+                },
+                state_for_request(tenant, auth.pubkey()),
+            );
+            return Ok(IngestResult {
+                event_id: event_id_hex,
+                accepted: true,
+                message: "duplicate: already current".into(),
+            });
+        }
+        if state.config.media_read_mode == crate::api::media_access::MediaReadMode::Shadow {
+            super::media_access::record_media_publications(tenant, state, conditional_media)
+                .await?;
+        }
+    }
 
     let managed_receipt = if buzz_core::managed_delivery::delivery_key(&event).is_some() {
         format!(

@@ -6452,3 +6452,7 @@ mod persona_cas_postgres_tests;
 #[cfg(test)]
 #[path = "connection/persona_release_postgres_tests.rs"]
 mod persona_release_postgres_tests;
+
+#[cfg(test)]
+#[path = "connection/repo_cas_postgres_tests.rs"]
+mod repo_cas_postgres_tests;

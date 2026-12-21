@@ -13,6 +13,38 @@ transaction and receipt path. Their authorization uses the credited channel
 admin check in `api/git/settings.rs`, outside that evaluator and its Verus
 proof.
 
+## Conditional repository announcements
+
+To update an existing kind:30617 on a supporting relay, sign the replacement
+with one valid repository `d` tag and exactly one
+`["expected-revision","<current-event-id>"]` tag. The ID has 64 lowercase
+hexadecimal characters. Send `["EVENT-CAS", <signed-event>]` on an
+authenticated WebSocket with repository write permission. Use a current
+timestamp that wins the normal NIP-33 ordering. A stale timestamp obtained
+by adding one second to an old announcement is still refused.
+
+The reply uses the replacement's signed ID. An empty message with
+`accepted=true` confirms the replacement. A repeat of the exact live
+replacement returns `duplicate: already current` without fan-out, within
+the normal timestamp window. Missing and changed heads return
+`conflict: revision-missing` and `conflict: revision-mismatch`, respectively.
+A replacement that loses ordering or cannot insert its historical ID returns
+`conflict: superseded`. Read the current head after an uncertain response
+once the original submission is outside the timestamp window.
+
+With governance enabled, a CAS must match the pinned channel, or the stored
+announcement's effective channel on an unpinned reservation. Use the
+governed bind before reflecting a changed pin in an announcement. In legacy
+mode the announcement still supplies its channel binding. Ordinary
+untagged writes retain their normal ordering and can supersede an accepted
+CAS later.
+
+An ordinary `EVENT` or `POST /events` carrying this tag is refused.
+Clients that modify a fetched announcement with an ordinary write must
+omit the operation tag from their newly signed event. A relay that lacks
+kind:30617 CAS support refuses the frame. Keep the conditional submission
+on its original socket and never resend it as an ordinary `EVENT`.
+
 ## Governance rollout preflight
 
 Run these read-only `psql` queries on the primary or a current database

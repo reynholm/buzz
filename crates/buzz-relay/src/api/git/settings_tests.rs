@@ -7521,8 +7521,7 @@ mod external_infra {
                 f.tenant.community(),
                 event,
                 &f.repo,
-                Some(f.channel),
-                10,
+                buzz_db::git_repo::AnnouncementOptions::unconditional(Some(f.channel), 10),
                 crate::handlers::side_effects::initial_ref_state(
                     &f.state,
                     &f.tenant,
@@ -7568,7 +7567,7 @@ mod external_infra {
         let mut f = Fixture::governed().await;
         let event = announce_fresh(&mut f, nostr::Timestamp::now());
         let announced = store_announcement(&f, &event).await;
-        assert!(announced.inserted && announced.reserved);
+        assert!(announced.inserted() && announced.reserved);
         let gate = Arc::new(crate::handlers::side_effects::GitRepoAnnouncementGate::default());
         let seeding = {
             let (state, tenant, gate) = (f.state.clone(), f.tenant.clone(), gate.clone());

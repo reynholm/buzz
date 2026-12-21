@@ -271,7 +271,7 @@ async fn persona_cas_through_websocket_and_http() {
     let late_instance = event(30177, "late-instance", 4, "late instance", vec![]);
     assert_eq!(
         publish(&mut first, "EVENT-CAS", &late_instance).await[3],
-        "invalid: EVENT-CAS requires kind 30175"
+        "invalid: EVENT-CAS requires kind 30175 or 30617"
     );
     assert_eq!(publish(&mut first, "EVENT", &late_instance).await[2], true);
     assert_eq!(

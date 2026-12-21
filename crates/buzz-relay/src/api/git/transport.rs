@@ -4270,8 +4270,7 @@ mod track_c_tests {
                     announce_tenant.community(),
                     &event,
                     &repo_id,
-                    None,
-                    1,
+                    buzz_db::git_repo::AnnouncementOptions::unconditional(None, 1),
                     crate::handlers::side_effects::initial_ref_state(
                         &announce_state,
                         &announce_tenant,
@@ -4281,7 +4280,7 @@ mod track_c_tests {
                 )
                 .await
                 .expect("store announcement");
-            assert!(announced.inserted && announced.reserved);
+            assert!(announced.inserted() && announced.reserved);
             let result = crate::handlers::side_effects::seed_repo_announcement(
                 &announce_tenant,
                 &event,
@@ -4780,8 +4779,7 @@ mod track_c_tests {
                 tenant.community(),
                 event,
                 repo,
-                binding,
-                10,
+                buzz_db::git_repo::AnnouncementOptions::unconditional(binding, 10),
                 crate::handlers::side_effects::initial_ref_state(
                     state,
                     tenant,
@@ -4790,7 +4788,7 @@ mod track_c_tests {
                 ),
             )
             .await?;
-        assert!(announced.inserted && announced.reserved);
+        assert!(announced.inserted() && announced.reserved);
         crate::handlers::side_effects::seed_repo_announcement(
             tenant,
             event,

@@ -1182,17 +1182,24 @@ pub(crate) async fn handle_event_submission(
         return;
     }
 
-    if kind_u32 != buzz_core::kind::KIND_PERSONA {
-        let invalid = match &submission {
-            EventSubmission::Ordinary => None,
-            EventSubmission::Cas => Some("invalid: EVENT-CAS requires kind 30175"),
-            EventSubmission::Release(_) => Some("invalid: EVENT-RELEASE requires kind 30175"),
-        };
-        if let Some(message) = invalid {
-            reject("invalid");
-            write.ok(&conn, &event_id_hex, false, message);
-            return;
+    let invalid = match &submission {
+        EventSubmission::Cas
+            if !matches!(
+                kind_u32,
+                buzz_core::kind::KIND_PERSONA | buzz_core::kind::KIND_GIT_REPO_ANNOUNCEMENT
+            ) =>
+        {
+            Some("invalid: EVENT-CAS requires kind 30175 or 30617")
         }
+        EventSubmission::Release(_) if kind_u32 != buzz_core::kind::KIND_PERSONA => {
+            Some("invalid: EVENT-RELEASE requires kind 30175")
+        }
+        _ => None,
+    };
+    if let Some(message) = invalid {
+        reject("invalid");
+        write.ok(&conn, &event_id_hex, false, message);
+        return;
     }
 
     if let Err(message) = crate::admission::migration::validate_kind(&event) {
