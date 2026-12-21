@@ -373,15 +373,16 @@ impl Db {
                 status,
                 ParameterizedReplaceStatus::Inserted | ParameterizedReplaceStatus::Duplicate
             ) {
-                // The reservation row stays locked. Read the pin without
-                // seeding it from a CAS payload or changing it.
+                // The reservation row stays locked. The pin or old
+                // announcement decides whether this really is a first bind.
                 let pin = crate::git_land::bind_channel(&mut tx, &repo, None).await?;
                 let binding = pin.or(stored_binding);
                 check_announcement_channel(binding, announced)?;
-                if binding.is_none() && announced.is_some() {
-                    return Err(DbError::GitAnnouncementRejected(
-                        "repository has no pinned channel; bind it before changing the announcement".into(),
-                    ));
+                if status == ParameterizedReplaceStatus::Inserted
+                    && binding.is_none()
+                    && announced.is_some()
+                {
+                    crate::git_land::bind_channel(&mut tx, &repo, announced).await?;
                 }
             }
             status

@@ -96,7 +96,11 @@ async fn exercise(governance: bool) {
     let mut second = connect(&url, tenant.host(), &nip42, &owner).await;
     let mut observer = connect(&url, tenant.host(), &nip42, &owner).await;
     let now = Timestamp::now().as_secs() - 10;
-    let a = announcement(&owner, now - 920, &channel.to_string(), None, "Old");
+    let a = if governance {
+        sign(&owner, 30617, now - 920, "Old", &[&["d", REPO]])
+    } else {
+        announcement(&owner, now - 920, &channel.to_string(), None, "Old")
+    };
     let final_channel = if governance { channel } else { other }.to_string();
     let b = announcement(&owner, now, &final_channel, Some(&a), "Updated");
     let live = |event: &Event| {
@@ -108,6 +112,17 @@ async fn exercise(governance: bool) {
                 .unwrap()
                 .is_some()
         }
+    };
+    let repo = buzz_core::governance::RepoCoordinate {
+        owner: owner.public_key().to_hex(),
+        name: REPO.into(),
+    };
+    let pin = || async {
+        state
+            .db
+            .git_repo_channel(community, &repo, None)
+            .await
+            .unwrap()
     };
 
     check(
@@ -125,7 +140,7 @@ async fn exercise(governance: bool) {
         .unwrap()
         .is_none());
     if governance {
-        // Create the governed registration including its pin and ref state.
+        // Create the governed registration and ref state before the first bind.
         // No object store is needed to test an announcement replacement.
         let registered = state
             .db
@@ -133,7 +148,7 @@ async fn exercise(governance: bool) {
                 community,
                 &a,
                 REPO,
-                AnnouncementOptions::unconditional(Some(channel), 10),
+                AnnouncementOptions::unconditional(None, 10),
                 crate::handlers::side_effects::initial_ref_state(
                     &state,
                     &tenant,
@@ -210,14 +225,17 @@ async fn exercise(governance: bool) {
     assert!(refused[3].as_str().unwrap().contains("exactly one `d` tag"));
 
     if governance {
-        let move_pin = announcement(&owner, now + 1, &other.to_string(), Some(&a), "Wrong pin");
-        let refused = publish(&mut first, "EVENT-CAS", &move_pin).await;
-        assert_eq!(refused[2], false, "{refused}");
-        assert!(refused[3]
-            .as_str()
-            .unwrap()
-            .contains("repository is bound to channel"));
-        assert!(live(&a).await && !live(&move_pin).await);
+        let stale = announcement(&owner, now + 1, &other.to_string(), Some(&b), "Stale bind");
+        check(
+            &mut first,
+            "EVENT-CAS",
+            &stale,
+            false,
+            "conflict: revision-mismatch",
+        )
+        .await;
+        assert!(live(&a).await && !live(&stale).await);
+        assert_eq!(pin().await, None);
     }
     let outsider = Keys::generate();
     let mut unauthorized = connect(&url, tenant.host(), &nip42, &outsider).await;
@@ -250,6 +268,18 @@ async fn exercise(governance: bool) {
         .await
         .is_err());
     assert!(live(&b).await && !live(&a).await);
+    if governance {
+        assert_eq!(pin().await, Some(channel));
+        let move_pin = announcement(&owner, now + 1, &other.to_string(), Some(&b), "Wrong pin");
+        let refused = publish(&mut first, "EVENT-CAS", &move_pin).await;
+        assert_eq!(refused[2], false, "{refused}");
+        assert!(refused[3]
+            .as_str()
+            .unwrap()
+            .contains("repository is bound to channel"));
+        assert!(live(&b).await && !live(&move_pin).await);
+        assert_eq!(pin().await, Some(channel));
+    }
     let superseded = announcement(&owner, now - 1, &final_channel, Some(&b), "Loses ordering");
     check(
         &mut first,
@@ -260,20 +290,6 @@ async fn exercise(governance: bool) {
     )
     .await;
     assert!(live(&b).await && !live(&superseded).await);
-    if governance {
-        let repo = buzz_core::governance::RepoCoordinate {
-            owner: owner.public_key().to_hex(),
-            name: REPO.into(),
-        };
-        assert_eq!(
-            state
-                .db
-                .git_repo_channel(community, &repo, None)
-                .await
-                .unwrap(),
-            Some(channel)
-        );
-    }
 
     let left = announcement(&owner, now + 1, &final_channel, Some(&b), "Left");
     let right = announcement(&owner, now + 1, &final_channel, Some(&b), "Right");

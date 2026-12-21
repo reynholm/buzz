@@ -32,12 +32,14 @@ A replacement that loses ordering or cannot insert its historical ID returns
 `conflict: superseded`. Read the current head after an uncertain response
 once the original submission is outside the timestamp window.
 
-With governance enabled, a CAS must match the pinned channel, or the stored
-announcement's effective channel on an unpinned reservation. Use the
-governed bind before reflecting a changed pin in an announcement. In legacy
-mode the announcement still supplies its channel binding. Ordinary
-untagged writes retain their normal ordering and can supersede an accepted
-CAS later.
+With governance enabled, a CAS can set the first pin when the reservation
+has no pin and the current announcement has no effective channel. The first
+pin commits with the replacement. Otherwise the CAS must match the pinned
+channel, or the current announcement's effective channel on an unpinned
+reservation. Use the governed bind before reflecting a changed pin in an
+announcement. In legacy mode the announcement supplies its channel binding.
+Ordinary untagged writes retain their normal ordering and can supersede an
+accepted CAS later.
 
 An ordinary `EVENT` or `POST /events` carrying this tag is refused.
 Clients that modify a fetched announcement with an ordinary write must
