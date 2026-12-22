@@ -5380,12 +5380,14 @@ fn native_steer_body(
         &[("type", be.prompt_tag.as_str())],
         &event_block,
     );
-    let mut body = format!("{new_message}\n\n{event_section}\n\n{closing}");
-    if let Some(anchor) = reply_anchor {
-        body.push_str("\n\n");
-        body.push_str(&queue::steer_reply_instruction(anchor));
-    }
-    body
+    let context = reply_anchor.map_or_else(String::new, |anchor| {
+        let instruction = queue::steer_reply_instruction(anchor);
+        format!(
+            "{}\n\n",
+            prompt_framing::semantic_section("context", &instruction)
+        )
+    });
+    format!("{new_message}\n\n{context}{event_section}\n\n{closing}")
 }
 
 // ── try_native_steer fallback-log tests ───────────────────────────────────────
@@ -12046,7 +12048,12 @@ mod edit_native_steer_tests {
             "native steer must not cancel the running turn"
         );
         let body = steer.expect("native steer").prompt_blocks.join("\n");
-        assert!(body.contains(&format!("--reply-to {root}")), "{body}");
+        let context = body
+            .split_once("<context>")
+            .and_then(|(_, rest)| rest.split_once("</context>"))
+            .map(|(context, _)| context)
+            .expect("the reply destination is stated as turn context");
+        assert!(context.contains(&format!("--reply-to {root}")), "{body}");
     }
 
     /// An orchestrating agent's follow-up must not cancel the turn it opened.

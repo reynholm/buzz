@@ -1335,7 +1335,7 @@ impl EventQueue {
     /// `scope`'s in-flight turn anchors replies to its own trigger (see
     /// [`reply_anchor_is_trigger`]). It is the thread root: right for humans,
     /// who read the thread flat, and for agents alike. `None` when the turn's
-    /// `<context>` already routes replies to `incoming` correctly.
+    /// `<context>` has no such anchor and the steer leaves it as it is.
     pub(crate) fn in_flight_steer_reply_anchor(
         &self,
         scope: &SessionScope,
@@ -5477,8 +5477,9 @@ mod tests {
     #[test]
     fn test_human_merged_into_agent_thread_turn_anchors_to_root() {
         // An agent↔agent turn in a thread anchors to its trigger. When a
-        // human's message in that thread joins the batch (the steer guard's
-        // cancel+merge path), the merged prompt anchors to the root again.
+        // human's message in that thread joins the batch (the cancel+merge
+        // fallback of a native steer), the merged prompt anchors to the root
+        // again.
         let ch = Uuid::new_v4();
         let root = "a".repeat(64);
         let agent = Keys::generate();

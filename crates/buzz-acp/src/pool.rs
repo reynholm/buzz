@@ -755,8 +755,9 @@ pub enum ControlSignal {
 /// The read loop owns the `AcpClient`'s reader/writer for the duration of the
 /// turn, so we cannot drive a steer write from the main thread directly. The
 /// main loop carries the steer prompt body (already framed by
-/// `queue::native_steer_framing()` + `queue::format_event_block`); the read
-/// loop completes `sessionId` (lexical) and `expectedRunId`
+/// `queue::native_steer_framing()` + `queue::format_event_block`, plus
+/// `queue::steer_reply_instruction` when the turn needs another reply
+/// destination); the read loop completes `sessionId` (lexical) and `expectedRunId`
 /// (`AcpClient::active_run_id` at write time) when it actually emits the
 /// JSON-RPC request. The main loop awaits a `SteerAck` on the `ack_tx`
 /// oneshot.
