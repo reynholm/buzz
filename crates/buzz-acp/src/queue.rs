@@ -182,7 +182,9 @@ impl BatchEvent {
 ///
 /// A native steer adds a message to a running turn without a new `<context>`,
 /// so the turn keeps replying where its own `<context>` points. A message may
-/// be steered natively only when that destination is also right for it.
+/// be steered natively only when that destination is also right for it, or when
+/// the steer states the right one for the same thread (see
+/// [`EventQueue::in_flight_steer_reply_anchor`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReplyRoute {
     /// Routed thread root, lowercase; `None` for a top-level message.
@@ -1302,8 +1304,10 @@ impl EventQueue {
     ///
     /// A channel turn inside a thread may anchor replies to its own trigger
     /// (see [`reply_anchor_is_trigger`]), a destination no other message
-    /// shares. Such a turn accepts no native steer, and neither does one whose
-    /// prompt has not yet recorded its anchor.
+    /// shares. It still accepts a same-thread steer, which then has to carry
+    /// its own reply destination (see
+    /// [`in_flight_steer_reply_anchor`](Self::in_flight_steer_reply_anchor)).
+    /// A turn whose prompt has not yet recorded its anchor accepts none.
     pub fn in_flight_accepts_steer(
         &self,
         scope: &SessionScope,
@@ -1320,11 +1324,25 @@ impl EventQueue {
         };
         if !is_dm
             && running.route.root_event_id.is_some()
-            && running.prompt.trigger_anchor() != Some(false)
+            && running.prompt.trigger_anchor().is_none()
         {
             return false;
         }
         running.route.accepts_steer(incoming, is_dm)
+    }
+
+    /// The reply destination a native steer of `incoming` must state, because
+    /// `scope`'s in-flight turn anchors replies to its own trigger (see
+    /// [`reply_anchor_is_trigger`]). It is the thread root: right for humans,
+    /// who read the thread flat, and for agents alike. `None` when the turn's
+    /// `<context>` already routes replies to `incoming` correctly.
+    pub(crate) fn in_flight_steer_reply_anchor(
+        &self,
+        scope: &SessionScope,
+        incoming: &BatchEvent,
+    ) -> Option<String> {
+        let running = self.in_flight_reply_routes.get(scope)?;
+        (running.prompt.trigger_anchor() == Some(true)).then(|| incoming.reply_thread())
     }
 
     /// The cell in which the prompt task for `scope`'s in-flight turn records
@@ -2021,6 +2039,19 @@ fn append_reply_instruction(s: &mut String, event_id: &str) {
          or broadcast post, send that message without `--reply-to`. \
          If the requested destination is ambiguous, ask before sending."
     ));
+}
+
+/// Reply instruction for a native steer into a turn whose `<context>` anchors
+/// replies to its own trigger. It replaces that destination for the rest of the
+/// turn (see [`EventQueue::in_flight_steer_reply_anchor`]).
+pub(crate) fn steer_reply_instruction(event_id: &str) -> String {
+    format!(
+        "IMPORTANT: From now on in this turn, use `--reply-to {event_id}` on \
+         `buzz messages send` for ordinary replies, instead of the `--reply-to` \
+         given earlier in this turn. If the human explicitly asks for a \
+         channel-root, top-level, or broadcast post, send that message without \
+         `--reply-to`."
+    )
 }
 
 /// Append a new-thread reply instruction for a human-facing top-level mention.

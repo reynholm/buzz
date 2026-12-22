@@ -883,7 +883,7 @@ impl QueuedNormalListenerEvent {
             return;
         };
         // A native steer keeps the running turn's `<context>`, so it may only
-        // carry a message that replies in the same place. A channel-policy or
+        // carry a message that replies in the same thread. A channel-policy or
         // DM session spans several destinations; a message for another one
         // takes the cancel+merge path, whose re-prompt carries its own
         // `<context>`. The DM rule applies only when the running turn's
@@ -893,7 +893,15 @@ impl QueuedNormalListenerEvent {
             &self.steer_event.reply_route(),
             self.channel_is_dm,
         );
-        if queue.has_logical_work_in_flight(&self.scope) && !same_reply_route {
+        // Recoverable work replays its original request, whose `<context>` keeps
+        // the original destination, so a message that needs another one waits
+        // for its own turn.
+        if queue.has_logical_work_in_flight(&self.scope)
+            && (!same_reply_route
+                || queue
+                    .in_flight_steer_reply_anchor(&self.scope, &self.steer_event)
+                    .is_some())
+        {
             return;
         }
         let native_attempted = matches!(signal, ControlSignal::Steer)
@@ -5270,12 +5278,15 @@ fn try_native_steer(
     // channel context and the actor's profile in the original prompt,
     // duplicating it here would defeat the point of non-cancelling
     // steering (which is to inject only what's new).
-    // The caller steers natively only a message that replies where the
-    // running turn replies (`ReplyRoute::accepts_steer`), so the turn's own
-    // `<context>` still routes the reply. An edit's
-    // block names its original (`Edit of:`) and the original's thread root.
+    // The caller steers natively only a message in the running turn's reply
+    // thread (`ReplyRoute::accepts_steer`), so the turn's own `<context>`
+    // still routes the reply. The exception is an agent↔agent turn, anchored
+    // to its own trigger: the steer then states the reply destination. An
+    // edit's block names its original (`Edit of:`) and the original's thread
+    // root.
     let event_id_hex = be.event.id.to_hex();
-    let body = native_steer_body(channel_id, &be);
+    let reply_anchor = queue.in_flight_steer_reply_anchor(&scope, &be);
+    let body = native_steer_body(channel_id, &be, reply_anchor.as_deref());
 
     let (ack_tx, ack_rx) = tokio::sync::oneshot::channel::<pool::SteerAck>();
     let request = pool::SteerRequest {
@@ -5354,8 +5365,13 @@ fn try_native_steer(
     }
 }
 
-/// Render the prompt delta sent by [`try_native_steer`].
-fn native_steer_body(channel_id: Uuid, be: &queue::BatchEvent) -> String {
+/// Render the prompt delta sent by [`try_native_steer`]. `reply_anchor` is the
+/// reply destination to state when the turn's `<context>` has a different one.
+fn native_steer_body(
+    channel_id: Uuid,
+    be: &queue::BatchEvent,
+    reply_anchor: Option<&str>,
+) -> String {
     let (tag, closing) = queue::native_steer_framing();
     let event_block = queue::format_event_block(channel_id, None, be, None);
     let new_message = prompt_framing::semantic_section(tag, "");
@@ -5364,7 +5380,12 @@ fn native_steer_body(channel_id: Uuid, be: &queue::BatchEvent) -> String {
         &[("type", be.prompt_tag.as_str())],
         &event_block,
     );
-    format!("{new_message}\n\n{event_section}\n\n{closing}")
+    let mut body = format!("{new_message}\n\n{event_section}\n\n{closing}");
+    if let Some(anchor) = reply_anchor {
+        body.push_str("\n\n");
+        body.push_str(&queue::steer_reply_instruction(anchor));
+    }
+    body
 }
 
 // ── try_native_steer fallback-log tests ───────────────────────────────────────
@@ -11447,7 +11468,7 @@ mod edit_native_steer_tests {
                 target_thread_tags: queue::parse_thread_tags(&original),
             }),
         };
-        let body = native_steer_body(Uuid::new_v4(), &be);
+        let body = native_steer_body(Uuid::new_v4(), &be, None);
         assert!(
             body.contains(&format!("Edit of: {}", original.id.to_hex())),
             "{body}"
@@ -11676,6 +11697,28 @@ mod edit_native_steer_tests {
         incoming: nostr::Event,
         profiles: &[nostr::Event],
     ) -> (Option<pool::SteerRequest>, Option<ControlSignal>) {
+        steer_into_turn_dispatched_from(
+            EventQueue::new(config::DedupMode::Queue),
+            channel_type,
+            initial_message,
+            hold_at,
+            running_event,
+            incoming,
+            profiles,
+        )
+        .await
+    }
+
+    /// [`steer_into_dispatched_turn`] with the queue that dispatches the turn.
+    async fn steer_into_turn_dispatched_from(
+        mut queue: EventQueue,
+        channel_type: &str,
+        initial_message: Option<&str>,
+        hold_at: HoldAt,
+        running_event: nostr::Event,
+        incoming: nostr::Event,
+        profiles: &[nostr::Event],
+    ) -> (Option<pool::SteerRequest>, Option<ControlSignal>) {
         let channel_id = Uuid::new_v4();
         let is_dm = channel_type == "dm";
         let capture = std::env::temp_dir().join(format!(
@@ -11771,7 +11814,6 @@ mod edit_native_steer_tests {
         );
         let ctx = Arc::new(ctx);
         let mut pool = AgentPool::from_slots(vec![Some(agent)]);
-        let mut queue = EventQueue::new(config::DedupMode::Queue);
         running.push(&mut queue, scope.clone(), is_dm);
         let mut last_activity = tokio::time::Instant::now();
         let dispatched = dispatch_pending(&mut pool, &mut queue, &ctx, &mut last_activity, None);
@@ -11931,20 +11973,29 @@ mod edit_native_steer_tests {
         )
         .await;
 
-        assert!(steer.is_some(), "same-thread follow-up is a native steer");
+        let body = steer
+            .expect("same-thread follow-up is a native steer")
+            .prompt_blocks
+            .join("\n");
+        assert!(
+            !body.contains("--reply-to"),
+            "the turn's own context already routes replies: {body}"
+        );
         assert_eq!(
             control, None,
             "native steer must not cancel the running turn"
         );
     }
 
-    /// An agent↔agent thread turn replies under its own trigger. A human's
-    /// message in that thread must reply at the thread root, so it takes the
-    /// cancel+merge path, whose re-prompt carries its own `<context>`.
-    #[tokio::test]
-    async fn human_follow_up_to_agent_thread_turn_cancels_and_merges() {
+    /// Dispatch an agent↔agent turn in thread `root`, whose `<context>` anchors
+    /// replies to its own trigger, then deliver `follow_up` from the listener.
+    /// `follow_up` receives the keys of the agent that opened the turn.
+    async fn follow_up_to_agent_thread_turn(
+        queue: EventQueue,
+        root: &str,
+        follow_up: impl FnOnce(&nostr::Keys) -> nostr::Event,
+    ) -> (Option<pool::SteerRequest>, Option<ControlSignal>) {
         use nostr::{EventBuilder, Keys, Kind, Tag};
-        let root = "ab".repeat(32);
         let agent = Keys::generate();
         let other_agent = Keys::generate();
         let agent_profile = |keys: &Keys| {
@@ -11958,23 +12009,104 @@ mod edit_native_steer_tests {
             "agent asks",
         )
         .tags([
-            Tag::parse(["e", root.as_str(), "", "reply"]).unwrap(),
+            Tag::parse(["e", root, "", "reply"]).unwrap(),
             Tag::parse(["p", other_agent.public_key().to_hex().as_str()]).unwrap(),
         ])
         .sign_with_keys(&agent)
         .unwrap();
-        let (steer, control) = steer_into_dispatched_turn(
+        let incoming = follow_up(&agent);
+        steer_into_turn_dispatched_from(
+            queue,
             "stream",
             None,
             HoldAt::Prompt,
             running,
-            message(Some(&root)),
+            incoming,
             &[agent_profile(&agent), agent_profile(&other_agent)],
+        )
+        .await
+    }
+
+    /// Cancelling a turn makes some adapters kill its background subagents, so
+    /// a human's message in an agent↔agent thread turn is steered natively. The
+    /// turn's `<context>` anchors replies to its own trigger, so the steer
+    /// itself redirects them to the thread root, where humans read.
+    #[tokio::test]
+    async fn human_follow_up_to_agent_thread_turn_steers_to_the_thread_root() {
+        let root = "ab".repeat(32);
+        let (steer, control) = follow_up_to_agent_thread_turn(
+            EventQueue::new(config::DedupMode::Queue),
+            &root,
+            |_| message(Some(&root)),
         )
         .await;
 
-        assert!(steer.is_none(), "no native steer into an agent-only turn");
+        assert_eq!(
+            control, None,
+            "native steer must not cancel the running turn"
+        );
+        let body = steer.expect("native steer").prompt_blocks.join("\n");
+        assert!(body.contains(&format!("--reply-to {root}")), "{body}");
+    }
+
+    /// An orchestrating agent's follow-up must not cancel the turn it opened.
+    #[tokio::test]
+    async fn agent_follow_up_to_agent_thread_turn_steers_to_the_thread_root() {
+        use nostr::{EventBuilder, Kind, Tag};
+        let root = "ab".repeat(32);
+        let (steer, control) = follow_up_to_agent_thread_turn(
+            EventQueue::new(config::DedupMode::Queue),
+            &root,
+            |agent| {
+                EventBuilder::new(
+                    Kind::Custom(buzz_core::kind::KIND_STREAM_MESSAGE as u16),
+                    "agent follows up",
+                )
+                .tags([Tag::parse(["e", root.as_str(), "", "reply"]).unwrap()])
+                .sign_with_keys(agent)
+                .unwrap()
+            },
+        )
+        .await;
+
+        assert_eq!(
+            control, None,
+            "native steer must not cancel the running turn"
+        );
+        let body = steer.expect("native steer").prompt_blocks.join("\n");
+        assert!(body.contains(&format!("--reply-to {root}")), "{body}");
+    }
+
+    /// Under the channel policy one session spans several threads. A message
+    /// for another thread needs its own `<context>`, so it still takes the
+    /// cancel+merge path.
+    #[tokio::test]
+    async fn other_thread_message_during_agent_thread_turn_cancels_and_merges() {
+        let (steer, control) = follow_up_to_agent_thread_turn(
+            EventQueue::new(config::DedupMode::Queue),
+            &"ab".repeat(32),
+            |_| message(Some(&"cd".repeat(32))),
+        )
+        .await;
+
+        assert!(steer.is_none(), "another thread is not a native steer");
         assert_eq!(control, Some(ControlSignal::Steer));
+    }
+
+    /// Recoverable logical work replays its original request, whose `<context>`
+    /// keeps the trigger anchor. A follow-up that needs another destination
+    /// waits for its own turn instead of preempting that work.
+    #[tokio::test]
+    async fn follow_up_waits_behind_recoverable_agent_thread_work() {
+        let dir = tempfile::tempdir().unwrap();
+        let queue = EventQueue::new(config::DedupMode::Queue)
+            .with_kimi_recovery(Default::default(), dir.path().to_str().unwrap());
+        let root = "ab".repeat(32);
+        let (steer, control) =
+            follow_up_to_agent_thread_turn(queue, &root, |_| message(Some(&root))).await;
+
+        assert!(steer.is_none(), "the follow-up is not steered natively");
+        assert_eq!(control, None, "the recoverable work is not cancelled");
     }
 
     /// A DM thread reply needs a `--reply-to` the running top-level turn's
