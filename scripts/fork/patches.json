@@ -5203,7 +5203,7 @@
     },
     {
       "path": "crates/buzz-acp/src/pool.rs",
-      "responsibility": "Integrate existing reynholm/buzz main 33f54de2 without retiring fork patches Expose already-known DM metadata for display-only restart activity routing. Kimi recovery: preserve original logical work and delivery identity across bounded retries, permission and checked child retirement. Preserve terminal resource failures through idle-timeout cancellation on ordinary and bootstrap prompts. Exclude failed Codex workers from new requests while allowing their original background collection. Retain the original background session across interruption and capture child PIDs before publishing metrics on a missing-host warning. Keep a provider session live across automatic transitions (stop, steer, stale dispatch, recoverable errors, model switch, token and turn limits): release in-memory state while keeping the durable record, and discard only with an explicit cause. An exited adapter (closed stdout) is not a confirmed stop: its sessions are released from memory with their leases kept and depart only once its process was reaped. Releasing every session before a stop marks the records departing; a batch of such a scope is held, for any scope variant and at most HOLD_DEPARTING_HOLDER_TIMEOUT, until the record departs, then resumes it. Registering a worker's leased records as departing is shared by release_all and a deliberate retirement of the worker.",
+      "responsibility": "Integrate existing reynholm/buzz main 33f54de2 without retiring fork patches Expose already-known DM metadata for display-only restart activity routing. Kimi recovery: preserve original logical work and delivery identity across bounded retries, permission and checked child retirement. Preserve terminal resource failures through idle-timeout cancellation on ordinary and bootstrap prompts. Exclude failed Codex workers from new requests while allowing their original background collection. Retain the original background session across interruption and capture child PIDs before publishing metrics on a missing-host warning. Keep a provider session live across automatic transitions (stop, steer, stale dispatch, recoverable errors, model switch, token and turn limits): release in-memory state while keeping the durable record, and discard only with an explicit cause. An exited adapter (closed stdout) is not a confirmed stop: its sessions are released from memory with their leases kept and depart only once its process was reaped. Releasing every session before a stop marks the records departing; a batch of such a scope is held, for any scope variant and at most HOLD_DEPARTING_HOLDER_TIMEOUT, until the record departs, then resumes it. Registering a worker's leased records as departing is shared by release_all and a deliberate retirement of the worker. A turn without a session of its own goes to an idle worker that holds no scope's session, else to the one unused for longest, so it does not occupy another thread's worker while others are free; heartbeats prefer the worker of their session.",
       "is_new": false,
       "required_symbols": [
         "pub(crate) fn discard_retired_output(self) -> Self",
@@ -5218,7 +5218,8 @@
         "Some(model_id) if live.model_overridden => Some(DesiredModel {",
         "|| agent.state.deliveries.get(scope).is_some_and(|delivery| delivery.initial_message_pending));",
         "AwaitDeparture { waited: Duration },",
-        "pub(crate) const HOLD_DEPARTING_HOLDER_TIMEOUT: Duration"
+        "pub(crate) const HOLD_DEPARTING_HOLDER_TIMEOUT: Duration",
+        "fn latest_scope_generation(&self) -> Option<u64>"
       ],
       "invocation_seams": [
         {
@@ -5435,6 +5436,13 @@
           "behavior_test": "batch_waits_for_the_departing_holder_then_resumes_its_session",
           "verification_command": "cargo test --locked -p buzz-acp --lib batch_waits_for_the_departing_holder_then_resumes_its_session -- --test-threads=1",
           "coverage": "release_all registers every leased record as departing before memory is cleared."
+        },
+        {
+          "caller_path": "crates/buzz-acp/src/pool.rs",
+          "callee_symbol": "latest_scope_generation",
+          "invocation": "agent.state.latest_scope_generation(),",
+          "behavior_test": "new_thread_leaves_the_worker_of_an_idle_thread_session_free",
+          "verification_command": "cargo test --locked -p buzz-acp --lib new_thread_leaves_the_worker_of_an_idle_thread_session_free -- --test-threads=1"
         }
       ],
       "verification_commands": [
@@ -5450,7 +5458,10 @@
         "cargo test --locked -p buzz-acp --lib resume_applies_the_recorded_pick_over_the_worker_model -- --test-threads=1",
         "cargo test --locked -p buzz-acp --lib resumed_session_with_pending_setup_gets_it_first -- --test-threads=1",
         "cargo test --locked -p buzz-acp --lib batch_waits_for_the_departing_holder_then_resumes_its_session -- --test-threads=1",
-        "cargo test --locked -p buzz-acp --lib batch_runs_unpersisted_when_the_holder_outlasts_the_wait -- --test-threads=1"
+        "cargo test --locked -p buzz-acp --lib batch_runs_unpersisted_when_the_holder_outlasts_the_wait -- --test-threads=1",
+        "cargo test --locked -p buzz-acp --lib new_thread_leaves_the_worker_of_an_idle_thread_session_free -- --test-threads=1",
+        "cargo test --locked -p buzz-acp --lib new_thread_shares_the_worker_unused_for_longest_when_all_hold_sessions -- --test-threads=1",
+        "cargo test --locked -p buzz-acp --lib heartbeat_and_new_threads_keep_to_separate_workers -- --test-threads=1"
       ]
     },
     {
