@@ -46,6 +46,11 @@ const MAX_LINE_SIZE: usize = 10_000_000; // 10 MB
 /// Package and binary name used by Buzz's Pi ACP fork.
 pub(crate) const BUZZ_PI_ACP_NAME: &str = "buzz-pi-acp";
 
+/// How long an unregistered MCP service counts as still starting. Generous next
+/// to provider startup timeouts; past it the handshake was missed, not pending.
+pub(crate) const SERVICE_STARTUP_LIMIT: std::time::Duration =
+    std::time::Duration::from_secs(5 * 60);
+
 /// An MCP server configuration passed to `session/new`.
 ///
 /// Corresponds to the `McpServerStdio` variant in the ACP schema.
@@ -356,6 +361,8 @@ pub struct AcpClient {
     /// Prepared by the prompt task; returning it to the pool never runs ps.
     pub(crate) return_children: Option<Option<HashSet<u32>>>,
     pub(crate) observed_background_instances: HashMap<u32, crate::process_tree::ProcessInstance>,
+    /// When each unregistered MCP service was first seen, by wrapper PID.
+    service_startups: HashMap<u32, tokio::time::Instant>,
     #[cfg(unix)]
     pub(crate) service_registry: Option<std::sync::Arc<crate::mcp_service::ServiceRegistry>>,
     /// Status snapshots of this worker's provider sessions, keyed by the
@@ -872,6 +879,7 @@ impl AcpClient {
             process_instance: uuid::Uuid::new_v4(),
             return_children: None,
             observed_background_instances: HashMap::new(),
+            service_startups: HashMap::new(),
             #[cfg(unix)]
             service_registry,
             session_status: HashMap::new(),
@@ -985,6 +993,8 @@ impl AcpClient {
         }
         let live = tree.descendant_pids(pid);
         self.resident_pids.retain(|pid| live.contains(pid));
+        self.service_startups
+            .retain(|pid, _| live.contains(pid) && !tree.is_registered_service(*pid));
         let mut pending = vec![pid];
         let mut visited = HashSet::new();
         let mut blocking = tracked;
@@ -1000,8 +1010,9 @@ impl AcpClient {
                     && !tree.is_registered_service(child.pid)
                     && child.command.split_whitespace().nth(1) == Some("__mcp-service")
                 {
-                    // Service startup completes registration only after MCP initialize.
-                    uncertain = true;
+                    // Service startup completes registration only after the MCP
+                    // handshake. One that never registers is not pending work.
+                    uncertain |= self.service_starting(child.pid);
                     blocking.remove(&child.pid);
                     continue;
                 }
@@ -1040,6 +1051,14 @@ impl AcpClient {
             }
             Some(blocking)
         }
+    }
+
+    /// Whether an unregistered service may still be starting. Without a bound,
+    /// one unrecognized handshake would hold every worker it is attached to.
+    fn service_starting(&mut self, pid: u32) -> bool {
+        let now = tokio::time::Instant::now();
+        let first_seen = *self.service_startups.entry(pid).or_insert(now);
+        now.saturating_duration_since(first_seen) < SERVICE_STARTUP_LIMIT
     }
 
     /// Adopt processes born during successful session setup, traversing only

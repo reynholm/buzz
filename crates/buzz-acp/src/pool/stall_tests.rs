@@ -87,6 +87,54 @@ async fn unregistered_mcp_service_does_not_become_background_work() {
     assert!(!pool.has_runtime_hold());
 }
 
+/// A service whose handshake the wrapper never recognizes must not hold its
+/// worker forever, while real work next to it keeps its protection.
+#[tokio::test]
+async fn service_startup_uncertainty_is_bounded_without_hiding_work() {
+    let original = scope();
+    let mut pool = AgentPool::from_slots(vec![Some(worker(0).await)]);
+    bind(&mut pool, &original, 0);
+    let mut agent = pool.try_claim(Some(&original)).unwrap();
+    let session = agent.state.sessions[&original].clone();
+    agent.remember_background_context(&PromptSource::Channel(original.clone()), None, &session);
+    let pid = agent.acp.process_id().unwrap();
+    let service = format!(
+        "{pid} 1 S Mon Oct 26 10:00:00 2026 adapter\n424242 {pid} S Mon Oct 26 10:00:01 2026 buzz-acp __mcp-service /tmp/registry node ./src/index.mjs\n424243 424242 S Mon Oct 26 10:00:01 2026 node ./src/index.mjs\n"
+    );
+    let starting = crate::process_tree::parse_instance_snapshot(&service).unwrap();
+    let working = crate::process_tree::parse_instance_snapshot(&format!(
+        "{service}424244 {pid} S Mon Oct 26 10:00:02 2026 sleep 60\n"
+    ))
+    .unwrap();
+    assert_eq!(agent.acp.background_child_pids_in(&starting), None);
+    pool.return_agent(agent);
+    let requests = pool.background_poll_requests();
+    let mut queue = EventQueue::new(DedupMode::Queue);
+
+    tokio::time::pause();
+    tokio::time::advance(crate::acp::SERVICE_STARTUP_LIMIT - Duration::from_secs(1)).await;
+    pool.apply_background_snapshot(&requests, Some(&starting), &mut queue);
+    assert!(pool.has_runtime_hold(), "a service may still be starting");
+
+    tokio::time::advance(Duration::from_secs(2)).await;
+    pool.apply_background_snapshot(&requests, Some(&working), &mut queue);
+    assert!(pool.has_runtime_hold(), "real work must stay protected");
+    assert!(!queue.has_pending_continuation(&original));
+
+    pool.apply_background_snapshot(&requests, Some(&starting), &mut queue);
+    assert!(
+        queue.has_pending_continuation(&original),
+        "finished work must still be collected next to an unrecognized service"
+    );
+
+    let mut agent = pool.try_claim(Some(&original)).unwrap();
+    assert_eq!(
+        agent.acp.background_child_pids_in(&starting),
+        Some(HashSet::new()),
+        "an expired startup must not hold later turns"
+    );
+}
+
 #[tokio::test]
 async fn failed_registration_keeps_unregistered_service_work_conservative() {
     let original = scope();

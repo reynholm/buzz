@@ -193,3 +193,67 @@ async fn real_npm_service_registers_before_tools_and_excludes_actual_work() {
     let _ = child.wait().await;
     outcome.unwrap();
 }
+
+/// MCP 2026-07-28 clients open with `server/discover` and send no `initialize`
+/// to a server that answers it; older servers reject it and get `initialize`.
+#[tokio::test]
+async fn either_mcp_handshake_registers_the_service_before_its_response() {
+    let server = r#"
+import json, sys
+for line in sys.stdin:
+    request = json.loads(line)
+    reply = {'jsonrpc': '2.0', 'id': request['id']}
+    if request['method'] == sys.argv[1]:
+        reply['result'] = {}
+    else:
+        reply['error'] = {'code': -32601, 'message': 'Method not found'}
+    print(json.dumps(reply), flush=True)
+"#;
+    for (supported, requests) in [
+        ("server/discover", vec!["server/discover"]),
+        ("initialize", vec!["server/discover", "initialize"]),
+    ] {
+        let directory = tempfile::tempdir().unwrap();
+        let mut child = tokio::process::Command::new(env!("CARGO_BIN_EXE_buzz-acp"))
+            .arg("__mcp-service")
+            .arg(directory.path())
+            .arg(uuid::Uuid::new_v4().to_string())
+            .arg(uuid::Uuid::new_v4().to_string())
+            .args(["python3", "-u", "-c", server, supported])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .kill_on_drop(true)
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let mut group = ProcessGroup(child.id());
+        let outcome = tokio::time::timeout(Duration::from_secs(15), async {
+            let mut input = child.stdin.take().unwrap();
+            let mut output = BufReader::new(child.stdout.take().unwrap()).lines();
+            for (id, method) in requests.into_iter().enumerate() {
+                let request = serde_json::json!({"jsonrpc":"2.0", "id":id, "method":method});
+                input
+                    .write_all(format!("{request}\n").as_bytes())
+                    .await
+                    .unwrap();
+                let response: serde_json::Value =
+                    serde_json::from_str(&output.next_line().await.unwrap().unwrap()).unwrap();
+                assert_eq!(response["id"], id);
+                let registered = std::fs::read_dir(directory.path())
+                    .unwrap()
+                    .filter_map(Result::ok)
+                    .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "json"))
+                    .count();
+                assert_eq!(
+                    registered,
+                    usize::from(method == supported),
+                    "server supporting {supported}, after the response to {method}"
+                );
+            }
+        })
+        .await;
+        group.kill();
+        let _ = child.wait().await;
+        outcome.expect("handshake must complete");
+    }
+}

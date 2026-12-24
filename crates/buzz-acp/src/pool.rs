@@ -220,6 +220,12 @@ impl SessionState {
         self.scope_owner_generations.insert(scope, generation);
     }
 
+    /// Generation of the last dispatch among the sessions this worker holds;
+    /// `None` when it holds none. Generations grow with every dispatch.
+    fn latest_scope_generation(&self) -> Option<u64> {
+        self.scope_owner_generations.values().copied().max()
+    }
+
     /// Invalidate the session (and turn counter) for a specific prompt source.
     /// `cause` names why a durable record is discarded; a heartbeat source is
     /// memory-only and has none.
@@ -1432,7 +1438,8 @@ impl AgentPool {
     /// Pass 1: prefer an agent that already has a session for this exact scope
     /// (thread affinity — repeated activity in a thread reuses that thread's
     /// provider session).
-    /// Pass 2: any idle agent.
+    /// Pass 2: an idle agent, preferring one that holds no scope's session and
+    /// then the one unused for longest. Heartbeats prefer their own worker.
     ///
     /// Returns `None` if all agents are checked out.
     pub fn try_claim(&mut self, scope: Option<&SessionScope>) -> Option<OwnedAgent> {
@@ -1474,14 +1481,26 @@ impl AgentPool {
         if collection_worker.is_some() {
             return None;
         }
-        // Pass 2: first idle agent that is not waiting on background children.
+        // Pass 2: an idle agent that is not waiting on background children.
         // Stealing that worker would kill the process group under it.
-        let idx = self.agents.iter().position(|slot| {
-            slot.as_ref().is_some_and(|agent| {
+        // Prefer one without sessions, then the one unused for longest: a turn
+        // on another scope's worker makes that scope wait and then fork.
+        let idx = self
+            .agents
+            .iter()
+            .flatten()
+            .filter(|agent| {
                 !agent.acp.codex_host_failed && self.runtime_claim_allowed(agent.index, None)
             })
-        });
-        idx.map(|i| self.agents[i].take().unwrap())
+            .min_by_key(|agent| {
+                let has_heartbeat = agent.state.heartbeat_session.is_some();
+                (
+                    agent.state.latest_scope_generation(),
+                    has_heartbeat == scope.is_some(),
+                )
+            })
+            .map(|agent| agent.index)?;
+        self.agents[idx].take()
     }
 
     /// Return an agent to its slot after a task completes.
@@ -9950,6 +9969,97 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
             .try_claim(Some(&scope))
             .expect("authoritative owner remains claimable");
         assert_eq!(claimed.index, 1, "next turn resumes the forked session");
+    }
+
+    async fn pool_without_sessions(workers: usize) -> AgentPool {
+        let mut slots = Vec::new();
+        for index in 0..workers {
+            let mut agent = idle_agent_with_session(index, conv(Uuid::new_v4())).await;
+            agent.state.sessions.clear();
+            slots.push(Some(agent));
+        }
+        AgentPool::from_slots(slots)
+    }
+
+    /// Claim a worker for `scope` and open its session, as a dispatch does.
+    fn start_turn(pool: &mut AgentPool, scope: &SessionScope) -> OwnedAgent {
+        let mut agent = pool.try_claim(Some(scope)).expect("an idle worker");
+        let generation = pool.record_scope_owner(scope.clone(), agent.index);
+        agent
+            .state
+            .set_scope_owner_generation(scope.clone(), generation);
+        agent.state.sessions.insert(scope.clone(), "sess".into());
+        agent
+    }
+
+    #[tokio::test]
+    async fn new_thread_leaves_the_worker_of_an_idle_thread_session_free() {
+        let channel_id = Uuid::new_v4();
+        let first = thread_scope(channel_id, &"a".repeat(64));
+        let second = thread_scope(channel_id, &"b".repeat(64));
+        let mut pool = pool_without_sessions(2).await;
+
+        let agent = start_turn(&mut pool, &first);
+        let first_worker = agent.index;
+        pool.return_agent(agent);
+
+        let running = start_turn(&mut pool, &second);
+        mark_agent_busy(&mut pool, running.index, second);
+        assert_ne!(running.index, first_worker);
+
+        // The first thread continues its session while the second one runs.
+        assert!(matches!(
+            pool.hold_decision(&first, tokio::time::Instant::now(), HOLD_BUSY_OWNER_TIMEOUT),
+            HoldDecision::Dispatch
+        ));
+        let resumed = pool.try_claim(Some(&first)).expect("its idle owner");
+        assert_eq!(resumed.index, first_worker);
+        assert!(resumed.state.sessions.contains_key(&first));
+    }
+
+    #[tokio::test]
+    async fn new_thread_shares_the_worker_unused_for_longest_when_all_hold_sessions() {
+        let channel_id = Uuid::new_v4();
+        let first = thread_scope(channel_id, &"a".repeat(64));
+        let second = thread_scope(channel_id, &"b".repeat(64));
+        let mut pool = pool_without_sessions(2).await;
+
+        let mut workers = Vec::new();
+        for scope in [&first, &second, &first] {
+            let agent = start_turn(&mut pool, scope);
+            workers.push(agent.index);
+            pool.return_agent(agent);
+        }
+        assert_eq!(workers[0], workers[2], "a thread keeps its worker");
+        assert_ne!(workers[0], workers[1]);
+
+        let third = start_turn(&mut pool, &thread_scope(channel_id, &"c".repeat(64)));
+        assert_eq!(third.index, workers[1]);
+    }
+
+    #[tokio::test]
+    async fn heartbeat_and_new_threads_keep_to_separate_workers() {
+        let channel_id = Uuid::new_v4();
+        let mut pool = pool_without_sessions(3).await;
+        let agent = start_turn(&mut pool, &thread_scope(channel_id, &"a".repeat(64)));
+        let first_worker = agent.index;
+        pool.return_agent(agent);
+
+        let mut heartbeat = pool.try_claim(None).expect("an idle worker");
+        let heartbeat_worker = heartbeat.index;
+        assert_ne!(heartbeat_worker, first_worker);
+        heartbeat.state.heartbeat_session = Some("sess-hb".into());
+        pool.return_agent(heartbeat);
+
+        let agent = start_turn(&mut pool, &thread_scope(channel_id, &"b".repeat(64)));
+        assert!(![first_worker, heartbeat_worker].contains(&agent.index));
+        pool.return_agent(agent);
+
+        let heartbeat = pool.try_claim(None).expect("an idle worker");
+        assert_eq!(
+            heartbeat.index, heartbeat_worker,
+            "heartbeat keeps its session"
+        );
     }
 
     #[test]

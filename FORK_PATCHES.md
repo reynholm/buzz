@@ -2798,7 +2798,7 @@ New module: `false`.
 
 ## `crates/buzz-acp/src/acp.rs`
 
-Integrate existing reynholm/buzz main 33f54de2 without retiring fork patches Route standard usage_update occupancy to the status binding of its own session ID; the harness owns BUZZ_SESSION_STATUS_DIR in adapter spawns. Negotiate structured terminal provider failures and propagate them through the existing queue retry and authentication paths, carrying whether the adapter classified the failure as provider-side. Kimi recovery: preserve original logical work and delivery identity across bounded retries, permission and checked child retirement. Linux worker memory containment: opt-in cgroup v2 scope per ACP worker, terminal OOM/isolation failures without automatic replay, and checked retirement that retains ownership until cleanup is verified. Drain the Codex prompt and retain the missing-host failure for worker replacement. Keep missing-host warnings local to the prompt and release unsent steers without dropping an accepted acknowledgment. Report whether shutdown reaped the adapter process, so its sessions depart only after a confirmed stop.
+Integrate existing reynholm/buzz main 33f54de2 without retiring fork patches Route standard usage_update occupancy to the status binding of its own session ID; the harness owns BUZZ_SESSION_STATUS_DIR in adapter spawns. Negotiate structured terminal provider failures and propagate them through the existing queue retry and authentication paths, carrying whether the adapter classified the failure as provider-side. Kimi recovery: preserve original logical work and delivery identity across bounded retries, permission and checked child retirement. Linux worker memory containment: opt-in cgroup v2 scope per ACP worker, terminal OOM/isolation failures without automatic replay, and checked retirement that retains ownership until cleanup is verified. Drain the Codex prompt and retain the missing-host failure for worker replacement. Keep missing-host warnings local to the prompt and release unsent steers without dropping an accepted acknowledgment. Report whether shutdown reaped the adapter process, so its sessions depart only after a confirmed stop. Count an unregistered MCP service as still starting for at most SERVICE_STARTUP_LIMIT (5 min), so an unrecognized handshake cannot hold a worker forever.
 
 New module: `false`.
 
@@ -2820,6 +2820,7 @@ New module: `false`.
 - Required symbol: `pub async fn shutdown(&mut self) -> bool {`
 - Required symbol: `provider_side: bool,`
 - Required symbol: `pub(crate) fn try_reaped(&mut self) -> bool {`
+- Required symbol: `pub(crate) const SERVICE_STARTUP_LIMIT: std::time::Duration`
 - Invocation: `crates/buzz-acp/src/acp.rs` → `record_usage_update`; exact call `crate::session_status::record_usage_update(&self.session_status, msg);`; behavior test `claude_usage_updates_route_by_their_own_session_id`; verify `cargo test -p buzz-acp -- --test-threads=1`
 - Invocation: `crates/buzz-acp/src/acp.rs` → `apply_status_dir_env`; exact call `crate::session_status::apply_status_dir_env(&mut cmd, extra_env);`; behavior test `status_dir_env_is_owned_by_the_harness`; verify `cargo test -p buzz-acp -- --test-threads=1`
 - Invocation: `crates/buzz-acp/src/acp.rs` → `update`; exact call `self.compactions.update(session, update)`; behavior test `compaction_standard_dispatch_terminal_only_duplicate_and_next_request`; verify `cargo test --locked -p buzz-acp --lib compaction_standard_dispatch_terminal_only_duplicate_and_next_request -- --test-threads=1`
@@ -2836,6 +2837,7 @@ New module: `false`.
 - Invocation: `crates/buzz-acp/src/acp.rs` → `trace_outgoing`; exact call `self.trace_outgoing(&msg, false);
                             match self.write_ndjson(&msg).await {`; behavior test `kimi_native_steer_keeps_safe_logs_and_ack_variants`; verify `BUZZ_TEST_BIN_DIR="$PWD/target/debug" env -u BUZZ_ACP_ALLOWED_RESPOND_TO -u BUZZ_ACP_LAZY_POOL -u BUZZ_ACP_IDLE_POOL_SLEEP -u BUZZ_ACP_SESSION_POLICY cargo test --locked -p buzz-acp -- --test-threads=4`
 - Invocation: `crates/buzz-acp/src/acp.rs` → `send`; exact call `let _ = req.ack_tx.send(crate::pool::SteerAck::PromptCompletedNeutral);`; behavior test `codex_host_warning_releases_only_unsent_steer`; verify `cargo test --locked -p buzz-acp --lib codex_host_recovery_tests -- --test-threads=1`
+- Invocation: `crates/buzz-acp/src/acp.rs` → `service_starting`; exact call `uncertain |= self.service_starting(child.pid);`; behavior test `service_startup_uncertainty_is_bounded_without_hiding_work`; verify `cargo test --locked -p buzz-acp --lib service_startup_uncertainty_is_bounded_without_hiding_work -- --test-threads=1`
 - Verify: `just ci`
 - Verify: `BUZZ_TEST_BIN_DIR="$PWD/target/debug" env -u BUZZ_ACP_ALLOWED_RESPOND_TO -u BUZZ_ACP_LAZY_POOL -u BUZZ_ACP_IDLE_POOL_SLEEP -u BUZZ_ACP_SESSION_POLICY cargo test --locked -p buzz-acp -- --test-threads=4`
 - Verify: `cargo test --locked -p buzz-acp --lib linux_resources -- --test-threads=1`
@@ -2843,6 +2845,7 @@ New module: `false`.
 - Verify: `cargo test --locked -p buzz-acp -- --test-threads=1`
 - Verify: `cargo test --locked -p buzz-acp --lib codex_host_loss_does_not_replay_and_replaces_only_after_collection -- --test-threads=1`
 - Verify: `cargo test --locked -p buzz-acp --lib codex_host_recovery_tests -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib service_startup_uncertainty_is_bounded_without_hiding_work -- --test-threads=1`
 
 ## `crates/buzz-acp/src/acp/launch.rs`
 
@@ -2998,7 +3001,7 @@ New module: `false`.
 
 ## `crates/buzz-acp/src/pool.rs`
 
-Integrate existing reynholm/buzz main 33f54de2 without retiring fork patches Expose already-known DM metadata for display-only restart activity routing. Kimi recovery: preserve original logical work and delivery identity across bounded retries, permission and checked child retirement. Preserve terminal resource failures through idle-timeout cancellation on ordinary and bootstrap prompts. Exclude failed Codex workers from new requests while allowing their original background collection. Retain the original background session across interruption and capture child PIDs before publishing metrics on a missing-host warning. Keep a provider session live across automatic transitions (stop, steer, stale dispatch, recoverable errors, model switch, token and turn limits): release in-memory state while keeping the durable record, and discard only with an explicit cause. An exited adapter (closed stdout) is not a confirmed stop: its sessions are released from memory with their leases kept and depart only once its process was reaped. Releasing every session before a stop marks the records departing; a batch of such a scope is held, for any scope variant and at most HOLD_DEPARTING_HOLDER_TIMEOUT, until the record departs, then resumes it. Registering a worker's leased records as departing is shared by release_all and a deliberate retirement of the worker.
+Integrate existing reynholm/buzz main 33f54de2 without retiring fork patches Expose already-known DM metadata for display-only restart activity routing. Kimi recovery: preserve original logical work and delivery identity across bounded retries, permission and checked child retirement. Preserve terminal resource failures through idle-timeout cancellation on ordinary and bootstrap prompts. Exclude failed Codex workers from new requests while allowing their original background collection. Retain the original background session across interruption and capture child PIDs before publishing metrics on a missing-host warning. Keep a provider session live across automatic transitions (stop, steer, stale dispatch, recoverable errors, model switch, token and turn limits): release in-memory state while keeping the durable record, and discard only with an explicit cause. An exited adapter (closed stdout) is not a confirmed stop: its sessions are released from memory with their leases kept and depart only once its process was reaped. Releasing every session before a stop marks the records departing; a batch of such a scope is held, for any scope variant and at most HOLD_DEPARTING_HOLDER_TIMEOUT, until the record departs, then resumes it. Registering a worker's leased records as departing is shared by release_all and a deliberate retirement of the worker. A turn without a session of its own goes to an idle worker that holds no scope's session, else to the one unused for longest, so it does not occupy another thread's worker while others are free; heartbeats prefer the worker of their session.
 
 New module: `false`.
 
@@ -3015,6 +3018,7 @@ New module: `false`.
 - Required symbol: `|| agent.state.deliveries.get(scope).is_some_and(|delivery| delivery.initial_message_pending));`
 - Required symbol: `AwaitDeparture { waited: Duration },`
 - Required symbol: `pub(crate) const HOLD_DEPARTING_HOLDER_TIMEOUT: Duration`
+- Required symbol: `fn latest_scope_generation(&self) -> Option<u64>`
 - Invocation: `crates/buzz-acp/src/pool.rs` → `discard_durable`; exact call `self.discard_durable(scope, cause);`; behavior test `invalidate_scope_writes_tombstone`; verify `cargo test -p buzz-acp -- --test-threads=1`
 - Invocation: `crates/buzz-acp/src/pool.rs` → `release_all`; exact call `tracing::error!(target: "pool::prompt", "agent {} exited during prompt", agent.index);
             agent.state.release_all();`; behavior test `closed_stdout_keeps_the_session_leased_while_the_process_runs`; verify `cargo test --locked -p buzz-acp --lib closed_stdout_keeps_the_session_leased_while_the_process_runs -- --test-threads=1`
@@ -3057,6 +3061,7 @@ New module: `false`.
 - Invocation: `crates/buzz-acp/src/pool.rs` → `departure_started`; exact call `store.departure_started(scope, *lease);`; behavior test `batch_waits_for_the_departing_holder_then_resumes_its_session`; verify `cargo test --locked -p buzz-acp --lib batch_waits_for_the_departing_holder_then_resumes_its_session -- --test-threads=1`
 - Invocation: `crates/buzz-acp/src/pool.rs` → `departing_holder_wait`; exact call `if let Some(waited) = self.departing_holder_wait(scope, now) {`; behavior test `batch_waits_for_the_departing_holder_then_resumes_its_session`; verify `cargo test --locked -p buzz-acp --lib batch_waits_for_the_departing_holder_then_resumes_its_session -- --test-threads=1`
 - Invocation: `crates/buzz-acp/src/pool.rs` → `note_departing`; exact call `self.note_departing(&HashSet::new());`; behavior test `batch_waits_for_the_departing_holder_then_resumes_its_session`; verify `cargo test --locked -p buzz-acp --lib batch_waits_for_the_departing_holder_then_resumes_its_session -- --test-threads=1`
+- Invocation: `crates/buzz-acp/src/pool.rs` → `latest_scope_generation`; exact call `agent.state.latest_scope_generation(),`; behavior test `new_thread_leaves_the_worker_of_an_idle_thread_session_free`; verify `cargo test --locked -p buzz-acp --lib new_thread_leaves_the_worker_of_an_idle_thread_session_free -- --test-threads=1`
 - Verify: `just ci`
 - Verify: `BUZZ_TEST_BIN_DIR="$PWD/target/debug" env -u BUZZ_ACP_ALLOWED_RESPOND_TO -u BUZZ_ACP_LAZY_POOL -u BUZZ_ACP_IDLE_POOL_SLEEP -u BUZZ_ACP_SESSION_POLICY cargo test --locked -p buzz-acp -- --test-threads=4`
 - Verify: `cargo test --locked -p buzz-acp --lib resource_failure_during -- --test-threads=1`
@@ -3070,6 +3075,9 @@ New module: `false`.
 - Verify: `cargo test --locked -p buzz-acp --lib resumed_session_with_pending_setup_gets_it_first -- --test-threads=1`
 - Verify: `cargo test --locked -p buzz-acp --lib batch_waits_for_the_departing_holder_then_resumes_its_session -- --test-threads=1`
 - Verify: `cargo test --locked -p buzz-acp --lib batch_runs_unpersisted_when_the_holder_outlasts_the_wait -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib new_thread_leaves_the_worker_of_an_idle_thread_session_free -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib new_thread_shares_the_worker_unused_for_longest_when_all_hold_sessions -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib heartbeat_and_new_threads_keep_to_separate_workers -- --test-threads=1`
 
 ## `crates/buzz-acp/src/queue.rs`
 
@@ -9728,13 +9736,15 @@ New module: `true`.
 
 ## `crates/buzz-acp/src/mcp_service.rs`
 
-Register initialized service process instances and preserve independent, bounded forwarding in both stdio directions.
+Register initialized service process instances and preserve independent, bounded forwarding in both stdio directions. Register on either MCP handshake, initialize or the server/discover of protocol 2026-07-28.
 
 New module: `true`.
 
+- Required symbol: `const HANDSHAKE_METHODS: [&str; 2] = ["initialize", "server/discover"];`
 - Invocation: `crates/buzz-acp/src/mcp_service.rs` → `register_service_instances`; exact call `tree.register_service_instances(record.root, &record.instances);`; behavior test `registration_matches_worker_and_process_instance_without_hiding_work`; verify `cargo test --locked -p buzz-acp --lib registration_matches_worker_and_process_instance_without_hiding_work -- --test-threads=1`
 - Verify: `cargo test --locked -p buzz-acp --test mcp_service -- --test-threads=1`
 - Verify: `cargo test --locked -p buzz-acp -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --test mcp_service either_mcp_handshake_registers_the_service_before_its_response -- --test-threads=1`
 
 ## `crates/buzz-acp/src/mcp_service/codex.rs`
 
@@ -9792,7 +9802,9 @@ New module: `true`.
 - Required symbol: `newly_registered_service_does_not_invent_collection_or_hide_reused_work_pid`
 - Required symbol: `checked_restart_of_held_scope_releases_slot_and_retains_ordinary_input`
 - Required symbol: `completed_work_survives_a_later_service_only_snapshot`
+- Required symbol: `async fn service_startup_uncertainty_is_bounded_without_hiding_work(`
 - Verify: `cargo test --locked -p buzz-acp -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --lib service_startup_uncertainty_is_bounded_without_hiding_work -- --test-threads=1`
 
 ## `crates/buzz-acp/tests/fixtures/late_service/package.json`
 
@@ -9818,7 +9830,9 @@ New module: `true`.
 
 - Required symbol: `real_npm_service_registers_before_tools_and_excludes_actual_work`
 - Required symbol: `pipelined_large_messages_keep_both_stdio_directions_progressing`
+- Required symbol: `async fn either_mcp_handshake_registers_the_service_before_its_response(`
 - Verify: `cargo test --locked -p buzz-acp -- --test-threads=1`
+- Verify: `cargo test --locked -p buzz-acp --test mcp_service either_mcp_handshake_registers_the_service_before_its_response -- --test-threads=1`
 
 ## `crates/buzz-acp/src/mcp_service/discovery.rs`
 

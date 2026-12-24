@@ -11,6 +11,10 @@ use uuid::Uuid;
 const MAX_REGISTRATIONS: usize = 128;
 const MAX_RECORD_BYTES: u64 = 256 * 1024;
 
+/// Requests that open an MCP session. Clients of protocol 2026-07-28 send
+/// `server/discover` and never `initialize` a server that answers it.
+const HANDSHAKE_METHODS: [&str; 2] = ["initialize", "server/discover"];
+
 pub(crate) struct ServiceRegistry {
     directory: tempfile::TempDir,
     generation: Uuid,
@@ -157,7 +161,7 @@ fn register_failure(directory: &Path, generation: Uuid) -> Result<()> {
 }
 
 /// Relay MCP lines unchanged. Establish service instances before publishing the
-/// successful initialize response, so tool work cannot be adopted as a service.
+/// successful handshake response, so tool work cannot be adopted as a service.
 pub(crate) async fn run(args: Vec<String>) -> Result<()> {
     use futures_util::{SinkExt, StreamExt};
     use std::process::Stdio;
@@ -190,7 +194,7 @@ pub(crate) async fn run(args: Vec<String>) -> Result<()> {
         LinesCodec::new_with_max_length(32 * 1024 * 1024),
     );
     let mut stdout = tokio_util::codec::FramedWrite::new(tokio::io::stdout(), LinesCodec::new());
-    let (initialize_tx, initialize_rx) = tokio::sync::watch::channel(None::<serde_json::Value>);
+    let (handshake_tx, handshake_rx) = tokio::sync::watch::channel(None::<serde_json::Value>);
     let mut initialized = false;
     // Poll both pumps independently: a blocked request write must not prevent
     // draining the server's previous response (and vice versa).
@@ -198,8 +202,11 @@ pub(crate) async fn run(args: Vec<String>) -> Result<()> {
         while let Some(line) = input.next().await {
             let line = line?;
             if let Ok(message) = serde_json::from_str::<serde_json::Value>(&line) {
-                if message["method"] == "initialize" {
-                    initialize_tx.send_replace(message.get("id").cloned());
+                if HANDSHAKE_METHODS
+                    .iter()
+                    .any(|name| message["method"] == *name)
+                {
+                    handshake_tx.send_replace(message.get("id").cloned());
                 }
             }
             child_stdin.write_all(line.as_bytes()).await?;
@@ -215,13 +222,10 @@ pub(crate) async fn run(args: Vec<String>) -> Result<()> {
                 let initialized_response = serde_json::from_str::<serde_json::Value>(&line)
                     .ok()
                     .is_some_and(|message| {
-                        initialize_rx
-                            .borrow()
-                            .as_ref()
-                            .is_some_and(|initialize_id| {
-                                message.get("id") == Some(initialize_id)
-                                    && message.get("result").is_some()
-                            })
+                        handshake_rx.borrow().as_ref().is_some_and(|handshake_id| {
+                            message.get("id") == Some(handshake_id)
+                                && message.get("result").is_some()
+                        })
                     });
                 if initialized_response {
                     let directory = directory.clone();
