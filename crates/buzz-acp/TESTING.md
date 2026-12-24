@@ -189,8 +189,12 @@ not run process enumeration. `background_poll_tests` exercises a blocked
 collector on a single-thread runtime while an incoming control is received.
 
 On Unix, Codex stdio MCP launches use the harness's internal transport wrapper.
-After a successful MCP initialize, before forwarding its response, the wrapper
+After a successful MCP handshake, before forwarding its response, the wrapper
 registers its service process instances in a private worker-generation directory.
+The handshake is `initialize`, or `server/discover` for clients of protocol
+2026-07-28, which never `initialize` a server that answers it. An unregistered
+service counts as still starting for five minutes; after that it no longer holds
+its worker, and work running beneath it is not tracked.
 Registrations compare PID, birth stamp and command and require the original
 wrapper to remain an ancestor. Registered services remain traversal roots;
 subsequent tool children still hold the worker. Resolving an observed process

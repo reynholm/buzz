@@ -4617,7 +4617,7 @@
     },
     {
       "path": "crates/buzz-acp/src/acp.rs",
-      "responsibility": "Integrate existing reynholm/buzz main 33f54de2 without retiring fork patches Route standard usage_update occupancy to the status binding of its own session ID; the harness owns BUZZ_SESSION_STATUS_DIR in adapter spawns. Negotiate structured terminal provider failures and propagate them through the existing queue retry and authentication paths, carrying whether the adapter classified the failure as provider-side. Kimi recovery: preserve original logical work and delivery identity across bounded retries, permission and checked child retirement. Linux worker memory containment: opt-in cgroup v2 scope per ACP worker, terminal OOM/isolation failures without automatic replay, and checked retirement that retains ownership until cleanup is verified. Drain the Codex prompt and retain the missing-host failure for worker replacement. Keep missing-host warnings local to the prompt and release unsent steers without dropping an accepted acknowledgment. Report whether shutdown reaped the adapter process, so its sessions depart only after a confirmed stop.",
+      "responsibility": "Integrate existing reynholm/buzz main 33f54de2 without retiring fork patches Route standard usage_update occupancy to the status binding of its own session ID; the harness owns BUZZ_SESSION_STATUS_DIR in adapter spawns. Negotiate structured terminal provider failures and propagate them through the existing queue retry and authentication paths, carrying whether the adapter classified the failure as provider-side. Kimi recovery: preserve original logical work and delivery identity across bounded retries, permission and checked child retirement. Linux worker memory containment: opt-in cgroup v2 scope per ACP worker, terminal OOM/isolation failures without automatic replay, and checked retirement that retains ownership until cleanup is verified. Drain the Codex prompt and retain the missing-host failure for worker replacement. Keep missing-host warnings local to the prompt and release unsent steers without dropping an accepted acknowledgment. Report whether shutdown reaped the adapter process, so its sessions depart only after a confirmed stop. Count an unregistered MCP service as still starting for at most SERVICE_STARTUP_LIMIT (5 min), so an unrecognized handshake cannot hold a worker forever.",
       "is_new": false,
       "required_symbols": [
         "pub async fn session_resume(",
@@ -4637,7 +4637,8 @@
         "fn prioritize_resource_failure(&self, error: AcpError) -> AcpError",
         "pub async fn shutdown(&mut self) -> bool {",
         "provider_side: bool,",
-        "pub(crate) fn try_reaped(&mut self) -> bool {"
+        "pub(crate) fn try_reaped(&mut self) -> bool {",
+        "pub(crate) const SERVICE_STARTUP_LIMIT: std::time::Duration"
       ],
       "invocation_seams": [
         {
@@ -4749,6 +4750,13 @@
           "invocation": "let _ = req.ack_tx.send(crate::pool::SteerAck::PromptCompletedNeutral);",
           "behavior_test": "codex_host_warning_releases_only_unsent_steer",
           "verification_command": "cargo test --locked -p buzz-acp --lib codex_host_recovery_tests -- --test-threads=1"
+        },
+        {
+          "caller_path": "crates/buzz-acp/src/acp.rs",
+          "callee_symbol": "service_starting",
+          "invocation": "uncertain |= self.service_starting(child.pid);",
+          "behavior_test": "service_startup_uncertainty_is_bounded_without_hiding_work",
+          "verification_command": "cargo test --locked -p buzz-acp --lib service_startup_uncertainty_is_bounded_without_hiding_work -- --test-threads=1"
         }
       ],
       "verification_commands": [
@@ -4758,7 +4766,8 @@
         "cargo test --locked -p buzz-acp --lib resource_limit_dead_letters -- --test-threads=1",
         "cargo test --locked -p buzz-acp -- --test-threads=1",
         "cargo test --locked -p buzz-acp --lib codex_host_loss_does_not_replay_and_replaces_only_after_collection -- --test-threads=1",
-        "cargo test --locked -p buzz-acp --lib codex_host_recovery_tests -- --test-threads=1"
+        "cargo test --locked -p buzz-acp --lib codex_host_recovery_tests -- --test-threads=1",
+        "cargo test --locked -p buzz-acp --lib service_startup_uncertainty_is_bounded_without_hiding_work -- --test-threads=1"
       ]
     },
     {
@@ -14709,9 +14718,11 @@
     },
     {
       "path": "crates/buzz-acp/src/mcp_service.rs",
-      "responsibility": "Register initialized service process instances and preserve independent, bounded forwarding in both stdio directions.",
+      "responsibility": "Register initialized service process instances and preserve independent, bounded forwarding in both stdio directions. Register on either MCP handshake, initialize or the server/discover of protocol 2026-07-28.",
       "is_new": true,
-      "required_symbols": [],
+      "required_symbols": [
+        "const HANDSHAKE_METHODS: [&str; 2] = [\"initialize\", \"server/discover\"];"
+      ],
       "invocation_seams": [
         {
           "caller_path": "crates/buzz-acp/src/mcp_service.rs",
@@ -14723,7 +14734,8 @@
       ],
       "verification_commands": [
         "cargo test --locked -p buzz-acp --test mcp_service -- --test-threads=1",
-        "cargo test --locked -p buzz-acp -- --test-threads=1"
+        "cargo test --locked -p buzz-acp -- --test-threads=1",
+        "cargo test --locked -p buzz-acp --test mcp_service either_mcp_handshake_registers_the_service_before_its_response -- --test-threads=1"
       ]
     },
     {
@@ -14813,11 +14825,13 @@
         "unavailable_oldest_scope_does_not_block_available_held_owner",
         "newly_registered_service_does_not_invent_collection_or_hide_reused_work_pid",
         "checked_restart_of_held_scope_releases_slot_and_retains_ordinary_input",
-        "completed_work_survives_a_later_service_only_snapshot"
+        "completed_work_survives_a_later_service_only_snapshot",
+        "async fn service_startup_uncertainty_is_bounded_without_hiding_work("
       ],
       "invocation_seams": [],
       "verification_commands": [
-        "cargo test --locked -p buzz-acp -- --test-threads=1"
+        "cargo test --locked -p buzz-acp -- --test-threads=1",
+        "cargo test --locked -p buzz-acp --lib service_startup_uncertainty_is_bounded_without_hiding_work -- --test-threads=1"
       ]
     },
     {
@@ -14846,11 +14860,13 @@
       "is_new": true,
       "required_symbols": [
         "real_npm_service_registers_before_tools_and_excludes_actual_work",
-        "pipelined_large_messages_keep_both_stdio_directions_progressing"
+        "pipelined_large_messages_keep_both_stdio_directions_progressing",
+        "async fn either_mcp_handshake_registers_the_service_before_its_response("
       ],
       "invocation_seams": [],
       "verification_commands": [
-        "cargo test --locked -p buzz-acp -- --test-threads=1"
+        "cargo test --locked -p buzz-acp -- --test-threads=1",
+        "cargo test --locked -p buzz-acp --test mcp_service either_mcp_handshake_registers_the_service_before_its_response -- --test-threads=1"
       ]
     },
     {
