@@ -47,8 +47,25 @@ test("resolveFileCard: builds a card for a generic file, preferring imeta filena
     href: PDF_URL,
     filename: "Q3-budget.pdf",
     size: 2048,
+    preview: "PDF",
   });
 });
+
+for (const [filename, mime, preview] of [
+  ["Plan.PdF", "application/octet-stream", "PDF"],
+  ["Plan", "application/pdf", "PDF"],
+  ["Plan.bin", "Application/PDF; version=1.7", "PDF"],
+  ["Plan.pdf.zip", "application/zip", undefined],
+  ["Plan", "application/pdfx", undefined],
+  ["Plan.MD", "application/octet-stream", "Markdown"],
+  ["Plan.markdown", "text/plain", "Markdown"],
+  ["Plan.txt", "text/plain", undefined],
+]) {
+  test(`resolveFileCard: preview for ${filename} (${mime})`, () => {
+    const card = resolveFileCard({ m: mime, filename }, PDF_URL, "other.md");
+    assert.equal(card?.preview, preview);
+  });
+}
 
 test("resolveFileCard: falls back to link child text when imeta has no filename", () => {
   const card = resolveFileCard(

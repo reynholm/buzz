@@ -194,7 +194,7 @@ export default defineConfig({
     {
       name: "markdown-preview-webkit",
       testMatch: ["**/file-attachment.spec.ts"],
-      grep: /Markdown (attachment preview|preview)/,
+      grep: /(?:Markdown|PDF) (attachment preview|preview)/,
       use: {
         ...devices["Desktop Safari"],
       },

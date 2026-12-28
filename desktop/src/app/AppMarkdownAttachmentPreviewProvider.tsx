@@ -54,7 +54,7 @@ export function AppMarkdownAttachmentPreviewProvider({
           {preview?.routeHref === routeHref ? (
             <React.Suspense fallback={null}>
               <MarkdownAttachmentPreview
-                key={preview.attachment.href}
+                key={`${preview.attachment.preview}:${preview.attachment.href}`}
                 attachment={preview.attachment}
                 onClose={close}
               />

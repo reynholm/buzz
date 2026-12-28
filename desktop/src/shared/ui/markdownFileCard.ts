@@ -1,3 +1,4 @@
+import type { AttachmentPreviewKind } from "@/shared/context/MarkdownAttachmentPreviewContext";
 import { rewriteRelayUrl } from "@/shared/lib/mediaUrl";
 
 /** Minimal shape of an imeta entry as consumed by the markdown renderer. */
@@ -15,6 +16,7 @@ export type ResolvedFileCard = {
   href: string;
   filename: string;
   size?: number;
+  preview?: AttachmentPreviewKind;
 };
 
 /**
@@ -118,7 +120,7 @@ export function resolveSnapshotCard(
 }
 
 /**
- * Decide whether a markdown link should render as a generic-file download
+ * Decide whether a markdown link should render as an attachment
  * card. A link qualifies when its href matches an imeta entry whose MIME is
  * neither image nor video (media goes through the `img` renderer instead).
  *
@@ -142,5 +144,19 @@ export function resolveFileCard(
   }
   const filename =
     entry.filename || childText.trim() || href.split("/").pop() || "file";
-  return { href: rewriteRelayUrl(href), filename, size: entry.size };
+  // Relay storage may replace the extension with .bin, or omit the filename.
+  const card: ResolvedFileCard = {
+    href: rewriteRelayUrl(href),
+    filename,
+    size: entry.size,
+  };
+  if (
+    /\.pdf$/i.test(filename) ||
+    /^application\/pdf\s*(?:;|$)/i.test(entry.m)
+  ) {
+    card.preview = "PDF";
+  } else if (/\.(?:md|markdown)$/i.test(filename)) {
+    card.preview = "Markdown";
+  }
+  return card;
 }
