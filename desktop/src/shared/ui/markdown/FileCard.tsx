@@ -4,6 +4,7 @@ import { toast } from "sonner";
 
 import { invokeTauri } from "@/shared/api/tauri";
 import { useOpenMarkdownAttachmentPreview } from "@/shared/context/MarkdownAttachmentPreviewContext";
+import type { ResolvedFileCard } from "@/shared/ui/markdownFileCard";
 import { useSmoothCorners } from "@/shared/ui/smoothCorners";
 
 /** Human-readable byte size: "820 B", "12.4 KB", "3.1 MB". */
@@ -30,21 +31,12 @@ function formatFileSize(bytes: number): string {
  * and gets bounced to a corporate CDN interstitial ("browser not supported").
  * The native command mirrors the image-download path.
  */
-export function FileCard({
-  href,
-  filename,
-  size,
-}: {
-  href: string;
-  filename: string;
-  size?: number;
-}) {
+export function FileCard({ href, filename, size, preview }: ResolvedFileCard) {
   const cardRef = React.useRef<HTMLButtonElement | null>(null);
+  const previewRef = React.useRef<HTMLSpanElement | null>(null);
   const sizeLabel = size != null ? formatFileSize(size) : "";
-  useSmoothCorners(cardRef);
   const openPreview = useOpenMarkdownAttachmentPreview();
-  const canPreview =
-    openPreview != null && /\.(?:md|markdown)$/i.test(filename);
+  useSmoothCorners<HTMLElement>(openPreview && preview ? previewRef : cardRef);
   const download = () => {
     void invokeTauri("download_file", { url: href, filename }).catch(
       (err: unknown) => {
@@ -59,19 +51,19 @@ export function FileCard({
     );
   };
 
-  if (canPreview) {
+  if (openPreview && preview) {
     return (
       <span
+        ref={previewRef}
         data-testid="file-card"
         className="my-1 inline-flex max-w-[min(24rem,100%)] items-center rounded-2xl border border-border/70 bg-muted/40"
         style={{ borderRadius: "1rem" }}
       >
         <button
-          ref={cardRef}
           type="button"
           aria-label={`Preview ${filename}`}
           onClick={(event) =>
-            openPreview({ href, filename, size }, event.currentTarget)
+            openPreview({ href, filename, size, preview }, event.currentTarget)
           }
           className="inline-flex min-w-0 flex-1 items-center gap-3 rounded-l-2xl px-3 py-2 text-left transition-colors hover:bg-muted/70 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
         >

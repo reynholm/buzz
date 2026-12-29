@@ -135,7 +135,7 @@ for (const fixture of [
   });
 }
 
-async function emitMarkdownFile(
+async function emitDocument(
   page: Page,
   filename: string,
   hash: string,
@@ -165,6 +165,206 @@ async function emitMarkdownFile(
   return page.locator(`[data-message-id="${id}"]`).getByTestId("file-card");
 }
 
+// More pages than the viewport and its overscan can hold. Keep the fixture
+// ASCII so offsets in the cross-reference table are byte offsets.
+function reportPdf(oversizedScan = false) {
+  const pages = Array.from(
+    { length: oversizedScan ? 2 : 12 },
+    (_, i) => 4 + 2 * i,
+  );
+  const scanId = 4 + 2 * pages.length;
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    `<< /Type /Pages /Kids [${pages.map((id) => `${id} 0 R`).join(" ")}] /Count ${pages.length} >>`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+  ];
+  for (const index of pages.keys()) {
+    const title = index === 0 ? "Quarterly report" : `Results ${index}`;
+    const width = index === pages.length - 1 ? 792 : 480;
+    const color = index === 0 ? "0.12 0.26 0.59" : "0.05 0.46 0.36";
+    const stream = oversizedScan
+      ? "/Scan Do"
+      : [
+          `${color} rg 0 480 ${width} 160 re f`,
+          `1 1 1 rg BT /F1 32 Tf 32 532 Td (${title}) Tj ET`,
+          "0.15 0.18 0.26 rg BT /F1 16 Tf 32 420 Td (Project overview) Tj ET",
+          `BT /F1 14 Tf 32 28 Td (Sheet ${index + 1}) Tj ET`,
+          ...[220, 310, 260, 380].map(
+            (width, index) =>
+              `${color} rg 32 ${360 - index * 44} ${width} 22 re f`,
+          ),
+        ].join("\n");
+    objects.push(
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${width} 640] /Resources << /Font << /F1 3 0 R >> ${oversizedScan ? `/XObject << /Scan ${scanId} 0 R >>` : ""} >> /Contents ${objects.length + 2} 0 R >>`,
+      `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+    );
+  }
+  if (oversizedScan) {
+    objects.push(
+      "<< /Type /XObject /Subtype /Image /Width 6000 /Height 6000 /ColorSpace /DeviceGray /BitsPerComponent 8 /Length 1 >>\nstream\n0\nendstream",
+    );
+  }
+  let pdf = "%PDF-1.4\n";
+  let xref = `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (const [i, object] of objects.entries()) {
+    xref += `${String(pdf.length).padStart(10, "0")} 00000 n \n`;
+    pdf += `${i + 1} 0 obj\n${object}\nendobj\n`;
+  }
+  return Buffer.from(
+    `${pdf}${xref}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${pdf.length}\n%%EOF\n`,
+  );
+}
+
+test("PDF attachment preview renders pages, scrolls and downloads only on request", async ({
+  page,
+}) => {
+  await page.route("https://mock.relay/media/*.bin", (route) =>
+    route.fulfill({
+      body: reportPdf(),
+      contentType: "application/octet-stream",
+      headers: { "access-control-allow-origin": "*" },
+    }),
+  );
+  await page.goto("/");
+  await openGeneral(page);
+  const card = await emitDocument(page, "Report.PDF", "e", reportPdf().length);
+  const timeline = page.getByTestId("message-timeline");
+  const bounds = await timeline.boundingBox();
+  const trigger = card.getByRole("button", { name: "Preview Report.PDF" });
+  await trigger.press("Enter");
+  const preview = page.getByRole("region", { name: "PDF preview: Report.PDF" });
+  const body = preview.getByRole("document");
+  await expect(body.getByText("Quarterly report")).toBeVisible();
+  await expect
+    .poll(() =>
+      body
+        .locator("canvas")
+        .first()
+        .evaluate((canvas: HTMLCanvasElement) => {
+          const pixel = canvas
+            .getContext("2d")
+            ?.getImageData(10, 10, 1, 1).data;
+          return pixel && pixel[2] > pixel[0] && pixel[3] === 255;
+        }),
+    )
+    .toBe(true);
+  expect(await timeline.boundingBox()).toEqual(bounds);
+  await page.screenshot({ path: "test-results/pdf-preview.png" });
+  const pageWidth = () =>
+    body
+      .locator("canvas")
+      .first()
+      .evaluate((el) => el.width);
+  const initial = await pageWidth();
+  await preview
+    .getByRole("button", { name: "Resize PDF preview" })
+    .press("ArrowRight");
+  await expect.poll(pageWidth).toBeLessThan(initial);
+  await expect(body.getByText("Quarterly report")).toBeVisible();
+  expect(await body.locator("canvas").count()).toBeLessThan(12);
+  await body.press("End");
+  await expect(body.getByText("Sheet 12", { exact: true })).toBeInViewport();
+  const last = body.getByRole("figure", { name: "Page 12 of 12" });
+  const size = await last.locator("canvas").boundingBox();
+  expect(size?.height).toBeCloseTo((size?.width ?? 0) * (640 / 792), 1);
+  await expect
+    .poll(() =>
+      body.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop),
+    )
+    .toBeLessThan(2);
+  await body.press("Home");
+  await expect(body.getByText("Quarterly report")).toBeInViewport();
+  const downloads = () =>
+    page.evaluate(() =>
+      window.__BUZZ_E2E_COMMAND_PAYLOADS__?.filter(
+        (entry) => entry.command === "download_file",
+      ),
+    );
+  expect(await downloads()).toEqual([]);
+  await preview.getByRole("button", { name: "Download Report.PDF" }).click();
+  await expect.poll(downloads).toEqual([
+    {
+      command: "download_file",
+      payload: {
+        url: `https://mock.relay/media/${"e".repeat(64)}.bin`,
+        filename: "Report.PDF",
+      },
+    },
+  ]);
+  await page.keyboard.press("Escape");
+  await expect(preview).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+});
+
+test("PDF preview reports a page that cannot be rendered instead of showing a blank scan", async ({
+  page,
+}) => {
+  await page.route("https://mock.relay/media/*.bin", (route) =>
+    route.fulfill({
+      body: reportPdf(true),
+      headers: { "access-control-allow-origin": "*" },
+    }),
+  );
+  await page.goto("/");
+  await openGeneral(page);
+  const card = await emitDocument(page, "scan.pdf", "d");
+  await card.getByRole("button", { name: "Preview scan.pdf" }).click();
+  const preview = page.getByRole("region", { name: "PDF preview: scan.pdf" });
+  await expect(
+    preview.getByRole("figure", { name: "Page 1 of 2" }),
+  ).toContainText("This page is blank or could not be displayed.");
+  await expect(
+    preview.getByRole("button", { name: "Download scan.pdf" }),
+  ).toBeVisible();
+});
+
+test("PDF preview recovers from invalid data, bounds downloads and cancels on close", async ({
+  page,
+}) => {
+  let attempts = 0;
+  await page.route("https://mock.relay/media/*.bin", (route) =>
+    route.fulfill({
+      body: ++attempts === 1 ? "invalid PDF" : reportPdf(),
+      headers: { "access-control-allow-origin": "*" },
+    }),
+  );
+  await page.goto("/");
+  await openGeneral(page);
+  const card = await emitDocument(page, "draft.pdf", "c");
+  await card.getByRole("button", { name: "Preview draft.pdf" }).click();
+  const preview = page.getByRole("region", { name: /^PDF preview:/ });
+  await expect(preview.getByRole("alert")).toBeVisible();
+  await preview.getByRole("button", { name: "Retry" }).click();
+  await expect(preview.getByText("Quarterly report")).toBeVisible();
+  const limit = 50 * 1024 * 1024;
+  expect(
+    await page.evaluate(
+      () =>
+        window.__BUZZ_E2E_COMMAND_PAYLOADS__?.find(
+          (entry) => entry.command === "fetch_media_bytes",
+        )?.payload,
+    ),
+  ).toMatchObject({ maxBytes: limit });
+  await page.keyboard.press("Escape");
+  const large = await emitDocument(page, "large.pdf", "a", limit + 1);
+  await large.getByRole("button", { name: "Preview large.pdf" }).click();
+  await expect(preview.getByRole("alert")).toContainText("50 MiB");
+  expect(attempts).toBe(2);
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => {
+    window.__BUZZ_E2E_HOLD_MEDIA_FETCHES__ = true;
+  });
+  await card.getByRole("button", { name: "Preview draft.pdf" }).click();
+  const active = () =>
+    page.evaluate(() => window.__BUZZ_E2E_MEDIA_FETCH_STATE__?.active);
+  await expect.poll(active).toBe(1);
+  await preview.getByRole("button", { name: "Close PDF preview" }).click();
+  await expect.poll(active).toBe(0);
+  expect(await page.evaluate(() => window.__BUZZ_E2E_COMMANDS__)).not.toContain(
+    "download_file",
+  );
+});
+
 test("Markdown attachment preview formats, scrolls and closes without moving the timeline", async ({
   page,
 }) => {
@@ -183,7 +383,7 @@ test("Markdown attachment preview formats, scrolls and closes without moving the
       channelName: "general",
     }),
   );
-  const card = await emitMarkdownFile(page, "Document.MD", "e");
+  const card = await emitDocument(page, "Document.MD", "e");
   const timeline = page.getByTestId("message-timeline");
   const before = await timeline.boundingBox();
   await card.click();
@@ -270,7 +470,7 @@ test("Markdown preview width can be dragged, reset and retained across documents
       exactChannel: true,
     }),
   );
-  const card = await emitMarkdownFile(page, "resizable.md", "e");
+  const card = await emitDocument(page, "resizable.md", "e");
   await card.click();
   const preview = page.getByTestId("markdown-preview");
   await expect(
@@ -299,7 +499,7 @@ test("Markdown preview width can be dragged, reset and retained across documents
   await card.click();
   await expect.poll(async () => (await bounds()).width).toBeCloseTo(resized, 0);
   await preview.getByRole("button", { name: "Close Markdown preview" }).click();
-  const next = await emitMarkdownFile(page, "next.md", "f");
+  const next = await emitDocument(page, "next.md", "f");
   await next.click();
   await expect.poll(async () => (await bounds()).width).toBeCloseTo(resized, 0);
   await handle.dblclick();
@@ -367,7 +567,7 @@ test("Markdown preview handles retry, replacement, cancellation and oversized do
       channelName: "general",
     }),
   );
-  const retryCard = await emitMarkdownFile(page, "retry.markdown", "a");
+  const retryCard = await emitDocument(page, "retry.markdown", "a");
   await retryCard.click();
   const preview = page.getByTestId("markdown-preview");
   await expect(preview.getByRole("alert")).toBeVisible();
@@ -376,7 +576,7 @@ test("Markdown preview handles retry, replacement, cancellation and oversized do
     preview.getByRole("heading", { name: "Recovered document" }),
   ).toBeVisible();
   await preview.getByRole("button", { name: "Close Markdown preview" }).click();
-  const largeCard = await emitMarkdownFile(
+  const largeCard = await emitDocument(
     page,
     "large.md",
     "b",
@@ -388,11 +588,11 @@ test("Markdown preview handles retry, replacement, cancellation and oversized do
     preview.getByRole("button", { name: "Download large.md" }),
   ).toBeVisible();
   await preview.getByRole("button", { name: "Close Markdown preview" }).click();
-  const invalidCard = await emitMarkdownFile(page, "invalid.md", "c");
+  const invalidCard = await emitDocument(page, "invalid.md", "c");
   await invalidCard.click();
   await expect(preview.getByRole("alert")).toContainText("UTF-8");
   await preview.getByRole("button", { name: "Close Markdown preview" }).click();
-  const nestedCard = await emitMarkdownFile(page, "nested.md", "f", 6011);
+  const nestedCard = await emitDocument(page, "nested.md", "f", 6011);
   await nestedCard.click();
   await expect(preview.getByRole("alert")).toContainText(
     "Could not render this document",
@@ -428,11 +628,11 @@ test("Markdown preview handles retry, replacement, cancellation and oversized do
     preview.getByRole("heading", { name: "Recovered document" }),
   ).toBeVisible();
   await preview.getByRole("button", { name: "Close Markdown preview" }).click();
-  const understatedCard = await emitMarkdownFile(page, "understated.md", "0");
+  const understatedCard = await emitDocument(page, "understated.md", "0");
   await understatedCard.click();
   await expect(preview.getByRole("alert")).toContainText("2 MiB");
   await preview.getByRole("button", { name: "Close Markdown preview" }).click();
-  const slowCard = await emitMarkdownFile(page, "slow.md", "d");
+  const slowCard = await emitDocument(page, "slow.md", "d");
   await page.evaluate(() => {
     window.__BUZZ_E2E_HOLD_MEDIA_FETCHES__ = true;
   });
@@ -473,7 +673,7 @@ test("Markdown preview owns Escape above a focused thread and cancels on thread 
       channelName: "general",
     }),
   );
-  const card = await emitMarkdownFile(page, "thread.md", "f");
+  const card = await emitDocument(page, "thread.md", "f");
   const root = await card.evaluate((element) =>
     element.closest("[data-message-id]")?.getAttribute("data-message-id"),
   );
@@ -706,17 +906,16 @@ test("upload a file and see a FileCard in the timeline", async ({ page }) => {
   await page.getByTestId("send-message").click();
   await expect(page.getByText("Sending")).toHaveCount(0);
 
-  // A FileCard renders in the timeline: a button carrying the filename. It
-  // downloads via the native `download_file` command (HTTP inside the app's
-  // tunnel + save dialog), NOT a plain `<a download>` link — a bare link
-  // escapes the webview to the OS browser and hits a corporate CDN page.
+  // The download button uses the native tunnel and save dialog.
   const card = page.getByTestId("file-card").last();
   await expect(card).toBeVisible();
   await expectCornerRadiusPx(card, 16);
   await expectSmoothCorners(card);
   await expect(card).toContainText("quarterly-report.pdf");
 
-  await card.click();
+  await card
+    .getByRole("button", { name: "Download quarterly-report.pdf" })
+    .click();
   await expect
     .poll(() =>
       page.evaluate(
@@ -1089,14 +1288,14 @@ test("forum posts emit a FileCard for generic attachments, not a broken image", 
   // Submit the (attachment-only) forum post.
   await page.getByTestId("send-message").click();
 
-  // The post renders through the shared Markdown component as a FileCard —
-  // a button carrying the filename that downloads via the native
-  // `download_file` command — NOT an inline image and NOT a bare link.
+  // The shared FileCard keeps a separate native download action.
   const card = page.getByTestId("file-card");
   await expect(card).toBeVisible();
   await expect(card).toContainText("quarterly-report.pdf");
 
-  await card.click();
+  await card
+    .getByRole("button", { name: "Download quarterly-report.pdf" })
+    .click();
   await expect
     .poll(() =>
       page.evaluate(

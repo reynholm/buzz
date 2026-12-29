@@ -3946,7 +3946,7 @@ New module: `false`.
 
 ## `desktop/playwright.config.ts`
 
-Integrate existing reynholm/buzz main 33f54de2 without retiring fork patches. Register the session-status smoke spec. Register the scoped session-control smoke workflow. Register long-thread and large-channel virtualization coverage in the smoke suite. Register the open-thread highlight smoke spec. Exercise Markdown attachment previews in WebKit, including deeply nested documents and resizing.
+Integrate existing reynholm/buzz main 33f54de2 without retiring fork patches. Register the session-status smoke spec. Register the scoped session-control smoke workflow. Register long-thread and large-channel virtualization coverage in the smoke suite. Register the open-thread highlight smoke spec. Exercise Markdown attachment previews in WebKit, including deeply nested documents and resizing. Run PDF attachment scenarios in WebKit.
 
 New module: `false`.
 
@@ -8229,12 +8229,14 @@ New module: `true`.
 
 ## `desktop/tests/e2e/file-attachment.spec.ts`
 
-Verify Markdown and ZIP picker uploads, file-card labels and sizes, and native download filenames alongside existing attachment flows. Exercise Markdown formatting, independent scrolling, native preview cap forwarding, keyboard close/focus, retry, replacement, cancellation and invalid/oversized files. Cover preview width dragging, limits, reset and session retention; require nested inputs to avoid DOM construction in both browser engines.
+Verify Markdown and ZIP picker uploads, file-card labels and sizes, and native download filenames alongside existing attachment flows. Exercise Markdown formatting, independent scrolling, native preview cap forwarding, keyboard close/focus, retry, replacement, cancellation and invalid/oversized files. Cover preview width dragging, limits, reset and session retention; require nested inputs to avoid DOM construction in both browser engines. Verify multi-page PDF rendering, resizing, native download opt-in, cancellation, retry and oversized inputs.
 
 New module: `false`.
 
+- Required symbol: `PDF attachment preview renders pages, scrolls and downloads only on request`
 - Verify: `cd desktop && pnpm test:e2e:smoke -- file-attachment.spec.ts`
 - Verify: `pnpm --dir desktop build:e2e && pnpm --dir desktop exec playwright test --project=markdown-preview-webkit --workers=1 --retries=0`
+- Verify: `pnpm --dir desktop test:e2e:smoke file-attachment.spec.ts --workers=1 --retries=0`
 
 ## `desktop/src-tauri/src/commands/media_download.rs`
 
@@ -10296,7 +10298,7 @@ New module: `false`.
 
 ## `desktop/src/app/AppMarkdownAttachmentPreviewProvider.tsx`
 
-Own a single route-scoped Markdown attachment overlay and restore focus when it closes.
+Own a single route-scoped Markdown attachment overlay and restore focus when it closes. Reset the document renderer when a media URL is reopened with a different preview type.
 
 New module: `true`.
 
@@ -10307,7 +10309,7 @@ New module: `true`.
 
 ## `desktop/src/shared/context/MarkdownAttachmentPreviewContext.ts`
 
-Expose the conversation-scoped Markdown attachment preview action to file cards.
+Expose the conversation-scoped Markdown attachment preview action to file cards. Carry the document type for Markdown and PDF attachments.
 
 New module: `true`.
 
@@ -10317,7 +10319,7 @@ New module: `true`.
 
 ## `desktop/src/shared/ui/markdown/MarkdownAttachmentPreview.tsx`
 
-Render a scrollable Markdown attachment with bounded UTF-8 fetch, cancellation, retry, download, keyboard close and isolated document render failures. Bound parsed nesting before recursive rendering and expose session-scoped width controls.
+Render a scrollable Markdown attachment with bounded UTF-8 fetch, cancellation, retry, download, keyboard close and isolated document render failures. Bound parsed nesting before recursive rendering and expose session-scoped width controls. Fetch PDF bytes under the native limit and load the PDF viewer only when needed.
 
 New module: `true`.
 
@@ -10327,25 +10329,30 @@ New module: `true`.
 - Required symbol: `MarkdownDocumentErrorBoundary`
 - Required symbol: `maxNestingDepth={128}`
 - Required symbol: `useMarkdownPreviewWidth`
-- Invocation: `desktop/src/shared/ui/markdown/MarkdownAttachmentPreview.tsx` → `fetchMediaBytes`; exact call `const bytes = await fetchMediaBytes(
-          href,
-          controller.signal,
-          MAX_PREVIEW_BYTES,
-        );`; behavior test `Markdown attachment preview formats, scrolls and closes without moving the timeline`; verify `pnpm --dir desktop test:e2e:smoke file-attachment.spec.ts --workers=1 --retries=0 --grep 'Markdown attachment preview formats'`
+- Invocation: `desktop/src/shared/ui/markdown/MarkdownAttachmentPreview.tsx` → `fetchMediaBytes`; exact call `const bytes = await fetchMediaBytes(href, controller.signal, maxBytes);`; behavior test `Markdown attachment preview formats, scrolls and closes without moving the timeline`; verify `pnpm --dir desktop test:e2e:smoke file-attachment.spec.ts --workers=1 --retries=0 --grep 'Markdown attachment preview formats'`
 - Invocation: `desktop/src/shared/ui/markdown/MarkdownAttachmentPreview.tsx` → `MarkdownDocumentErrorBoundary`; exact call `<MarkdownDocumentErrorBoundary key={`${href}:${attempt}`}>`; behavior test `Markdown preview handles retry, replacement, cancellation and oversized documents`; verify `pnpm --dir desktop test:e2e:smoke file-attachment.spec.ts --workers=1 --retries=0 --grep 'Markdown preview handles'`
 - Invocation: `desktop/src/shared/ui/markdown/MarkdownAttachmentPreview.tsx` → `useMarkdownPreviewWidth`; exact call `const width = useMarkdownPreviewWidth();`; behavior test `Markdown preview width can be dragged, reset and retained across documents`; verify `pnpm --dir desktop build:e2e && pnpm --dir desktop exec playwright test --project=markdown-preview-webkit --workers=1 --retries=0`
+- Invocation: `desktop/src/shared/ui/markdown/MarkdownAttachmentPreview.tsx` → `PdfDocument`; exact call `<PdfDocument
+                  bytes={state.bytes}
+                  onError={pdfError}
+                  pagesRef={pdfPages}
+                />`; behavior test `PDF attachment preview renders pages, scrolls and downloads only on request`; verify `pnpm --dir desktop exec vite build --mode e2e && pnpm --dir desktop exec playwright test --project=smoke --workers=1 --retries=0 file-attachment.spec.ts --grep 'PDF attachment preview renders'`
+- Invocation: `desktop/src/shared/ui/markdown/MarkdownAttachmentPreview.tsx` → `scrollToIndex`; exact call `pages.scrollToIndex(end ? pages.findItemIndex(pages.scrollSize) : 0, {
+            align: end ? "end" : "start",
+          });`; behavior test `PDF attachment preview renders pages, scrolls and downloads only on request`; verify `pnpm --dir desktop exec vite build --mode e2e && pnpm --dir desktop exec playwright test --project=markdown-preview-webkit --workers=1 --retries=0 file-attachment.spec.ts --grep 'PDF attachment preview renders'`
 - Verify: `pnpm --dir desktop test`
 - Verify: `pnpm --dir desktop test:e2e:smoke file-attachment.spec.ts --workers=1 --retries=0`
 - Verify: `pnpm --dir desktop build:e2e && pnpm --dir desktop exec playwright test --project=markdown-preview-webkit --workers=1 --retries=0`
 
 ## `desktop/src/shared/ui/markdown/FileCard.tsx`
 
-Preview Markdown attachments by original filename while preserving an independent native download action and generic file downloads.
+Preview Markdown attachments by original filename while preserving an independent native download action and generic file downloads. Open PDF files in the same panel and keep the download button independent.
 
 New module: `false`.
 
 - Required symbol: `useOpenMarkdownAttachmentPreview`
 - Required symbol: `aria-label={`Preview ${filename}`}`
+- Invocation: `desktop/src/shared/ui/markdown/FileCard.tsx` → `openPreview`; exact call `openPreview({ href, filename, size, preview }, event.currentTarget)`; behavior test `PDF attachment preview renders pages, scrolls and downloads only on request`; verify `pnpm --dir desktop exec vite build --mode e2e && pnpm --dir desktop exec playwright test --project=smoke --workers=1 --retries=0 file-attachment.spec.ts --grep 'PDF attachment preview renders'`
 - Verify: `pnpm --dir desktop test`
 - Verify: `pnpm --dir desktop test:e2e:smoke file-attachment.spec.ts --workers=1 --retries=0`
 
@@ -10430,12 +10437,14 @@ New module: `false`.
 
 ## `desktop/src/shared/ui/markdown.tsx`
 
-Forward document-specific nesting bounds through the existing renderer.
+Forward document-specific nesting bounds through the existing renderer. Pass preview metadata to attachment cards.
 
 New module: `false`.
 
 - Required symbol: `maxNestingDepth`
+- Invocation: `desktop/src/shared/ui/markdown.tsx` → `FileCard`; exact call `<FileCard {...card} />`; behavior test `PDF attachment preview renders pages, scrolls and downloads only on request`; verify `pnpm --dir desktop exec vite build --mode e2e && pnpm --dir desktop exec playwright test --project=smoke --workers=1 --retries=0 file-attachment.spec.ts --grep 'PDF attachment preview renders'`
 - Verify: `pnpm --dir desktop test`
+- Verify: `pnpm --dir desktop test:e2e:smoke file-attachment.spec.ts --workers=1 --retries=0`
 
 ## `desktop/src/shared/ui/markdown/types.ts`
 
@@ -11469,7 +11478,7 @@ New module: `false`.
 
 ## `pnpm-lock.yaml`
 
-Pin the retained virtualizer patch including imperative scroll cancellation.
+Pin the retained virtualizer patch including imperative scroll cancellation. Lock the Desktop PDF.js dependency.
 
 New module: `false`.
 
@@ -20471,11 +20480,13 @@ New module: `false`.
 
 ## `desktop/package.json`
 
-Keep legacy Desktop and web browser tests on the upstream Playwright release with the fork’s supported Linux runner.
+Keep legacy Desktop and web browser tests on the upstream Playwright release with the fork’s supported Linux runner. Bundle the PDF.js renderer and its matching worker.
 
 New module: `false`.
 
+- Required symbol: `pdfjs-dist`
 - Verify: `just ci`
+- Verify: `pnpm --dir desktop build`
 
 ## `desktop/tests/e2e/doctor-states.spec.ts`
 
@@ -22471,3 +22482,74 @@ Document virtual-issuer admission and rollback with the fork migration sequence.
 New module: `true`.
 
 - Verify: `cargo nextest run --locked -p buzz-auth -p buzz-relay -p buzz-db`
+
+## `desktop/vite.config.ts`
+
+Ship local PDF character maps, fonts, color profiles and image decoders with both desktop builds.
+
+New module: `false`.
+
+- Required symbol: `bundle-pdf-resources`
+- Verify: `pnpm --dir desktop build`
+- Verify: `pnpm --dir desktop build:e2e && pnpm --dir desktop exec playwright test --project=markdown-preview-webkit --workers=1 --retries=0`
+
+## `desktop/src/shared/ui/markdownFileCard.ts`
+
+Classify document previews by the resolved filename or PDF MIME type, including generic relay blobs.
+
+New module: `false`.
+
+- Required symbol: `card.preview = "PDF"`
+- Verify: `pnpm --dir desktop test`
+
+## `desktop/src/shared/ui/markdownFileCard.test.mjs`
+
+Cover filename and MIME fallbacks for PDF, Markdown and ordinary files.
+
+New module: `false`.
+
+- Verify: `pnpm --dir desktop test`
+
+## `desktop/src/shared/ui/markdown/PdfDocument.tsx`
+
+Render PDF pages from native bytes with a bundled worker, bounded canvases, selectable text and cancellation.
+
+New module: `true`.
+
+- Required symbol: `GlobalWorkerOptions.workerSrc = workerUrl`
+- Required symbol: `stopAtErrors: true`
+- Required symbol: `task.destroy()`
+- Required symbol: `render.cancel()`
+- Invocation: `desktop/src/shared/ui/markdown/PdfDocument.tsx` → `getDocument`; exact call `getDocument({
+      data: bytes,
+      cMapUrl: `${assets}/cmaps/`,
+      standardFontDataUrl: `${assets}/standard_fonts/`,
+      wasmUrl: `${assets}/wasm/`,
+      iccUrl: `${assets}/iccs/`,
+      stopAtErrors: true,
+      maxImageSize: 32 * 1024 * 1024,
+      canvasMaxAreaInBytes: MAX_CANVAS_PIXELS * 4,
+    })`; behavior test `PDF attachment preview renders pages, scrolls and downloads only on request`; verify `pnpm --dir desktop exec vite build --mode e2e && pnpm --dir desktop exec playwright test --project=smoke --workers=1 --retries=0 file-attachment.spec.ts --grep 'PDF attachment preview renders'`
+- Invocation: `desktop/src/shared/ui/markdown/PdfDocument.tsx` → `getPage`; exact call `pdf.getPage(1)`; behavior test `PDF attachment preview renders pages, scrolls and downloads only on request`; verify `pnpm --dir desktop exec vite build --mode e2e && pnpm --dir desktop exec playwright test --project=smoke --workers=1 --retries=0 file-attachment.spec.ts --grep 'PDF attachment preview renders'`
+- Invocation: `desktop/src/shared/ui/markdown/PdfDocument.tsx` → `render`; exact call `page.render({
+          canvas,
+          viewport,
+          transform: [density, 0, 0, density, 0, 0],
+          operationsFilter: () => {
+            drewContent = true;
+            return true;
+          },
+        })`; behavior test `PDF attachment preview renders pages, scrolls and downloads only on request`; verify `pnpm --dir desktop exec vite build --mode e2e && pnpm --dir desktop exec playwright test --project=smoke --workers=1 --retries=0 file-attachment.spec.ts --grep 'PDF attachment preview renders'`
+- Invocation: `desktop/src/shared/ui/markdown/PdfDocument.tsx` → `render`; exact call `layer.render()`; behavior test `PDF attachment preview renders pages, scrolls and downloads only on request`; verify `pnpm --dir desktop exec vite build --mode e2e && pnpm --dir desktop exec playwright test --project=smoke --workers=1 --retries=0 file-attachment.spec.ts --grep 'PDF attachment preview renders'`
+- Verify: `pnpm --dir desktop test:e2e:smoke file-attachment.spec.ts --workers=1 --retries=0`
+- Verify: `pnpm --dir desktop build:e2e && pnpm --dir desktop exec playwright test --project=markdown-preview-webkit --workers=1 --retries=0`
+
+## `desktop/src/shared/ui/markdown/PdfDocument.module.css`
+
+Position selectable PDF text over rendered pages without affecting chat styles.
+
+New module: `true`.
+
+- Required symbol: `--total-scale-factor`
+- Verify: `pnpm --dir desktop test:e2e:smoke file-attachment.spec.ts --workers=1 --retries=0`
+- Verify: `pnpm --dir desktop build:e2e && pnpm --dir desktop exec playwright test --project=markdown-preview-webkit --workers=1 --retries=0`

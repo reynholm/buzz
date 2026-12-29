@@ -1,6 +1,7 @@
 import * as React from "react";
 import { Download, X } from "lucide-react";
 import { toast } from "sonner";
+import type { VirtualizerHandle } from "virtua";
 
 import { invokeTauri } from "@/shared/api/tauri";
 import { fetchMediaBytes } from "@/shared/api/tauriMedia";
@@ -9,13 +10,13 @@ import { Button } from "@/shared/ui/button";
 import { Markdown } from "@/shared/ui/markdown";
 import { useMarkdownPreviewWidth } from "./useMarkdownPreviewWidth";
 
-const MAX_PREVIEW_BYTES = 2 * 1024 * 1024;
-const TOO_LARGE =
-  "This document exceeds the 2 MiB preview limit. Download it to read the complete file.";
+const PdfDocument = React.lazy(() => import("./PdfDocument"));
+const MAX_PREVIEW_BYTES = { Markdown: 2 * 1024 * 1024, PDF: 50 * 1024 * 1024 };
 
 type PreviewState =
   | { phase: "loading" }
   | { phase: "ready"; content: string }
+  | { phase: "pdf"; bytes: Uint8Array<ArrayBuffer> }
   | { phase: "error"; message: string; retry: boolean };
 
 // Parser/render failures belong to this document, preserving the header and chat.
@@ -41,7 +42,7 @@ class MarkdownDocumentErrorBoundary extends React.Component<
   }
 }
 
-/** Scroll a Markdown document above the conversation without resizing it. */
+/** Scroll a document above the conversation without resizing it. */
 export function MarkdownAttachmentPreview({
   attachment,
   onClose,
@@ -49,11 +50,15 @@ export function MarkdownAttachmentPreview({
   attachment: MarkdownPreviewAttachment;
   onClose: () => void;
 }) {
-  const { href, filename, size } = attachment;
+  const { href, filename, size, preview } = attachment;
   const [state, setState] = React.useState<PreviewState>({ phase: "loading" });
   const [attempt, setAttempt] = React.useState(0);
   const closeRef = React.useRef<HTMLButtonElement>(null);
+  const pdfPages = React.useRef<VirtualizerHandle>(null);
   const width = useMarkdownPreviewWidth();
+  const pdfError = React.useCallback((message: string) => {
+    setState({ phase: "error", message, retry: true });
+  }, []);
 
   React.useEffect(() => {
     closeRef.current?.focus({ preventScroll: true });
@@ -71,20 +76,22 @@ export function MarkdownAttachmentPreview({
   React.useEffect(() => {
     const controller = new AbortController();
     setState({ phase: "loading" });
-    if (size != null && size > MAX_PREVIEW_BYTES) {
-      setState({ phase: "error", message: TOO_LARGE, retry: false });
+    const maxBytes = MAX_PREVIEW_BYTES[preview];
+    const tooLarge = `This document exceeds the ${maxBytes / 1024 / 1024} MiB preview limit. Download it to read the complete file.`;
+    if (size != null && size > maxBytes) {
+      setState({ phase: "error", message: tooLarge, retry: false });
       return () => controller.abort();
     }
     async function load() {
       try {
-        const bytes = await fetchMediaBytes(
-          href,
-          controller.signal,
-          MAX_PREVIEW_BYTES,
-        );
+        const bytes = await fetchMediaBytes(href, controller.signal, maxBytes);
         if (controller.signal.aborted) return;
-        if (bytes.byteLength > MAX_PREVIEW_BYTES) {
-          setState({ phase: "error", message: TOO_LARGE, retry: false });
+        if (bytes.byteLength > maxBytes) {
+          setState({ phase: "error", message: tooLarge, retry: false });
+          return;
+        }
+        if (preview === "PDF") {
+          setState({ phase: "pdf", bytes });
           return;
         }
         let content: string;
@@ -113,18 +120,24 @@ export function MarkdownAttachmentPreview({
     }
     void load();
     return () => controller.abort();
-  }, [href, size, attempt]);
+  }, [href, size, attempt, preview]);
+
+  const loading = (
+    <p role="status" className="text-sm text-muted-foreground">
+      Loading document…
+    </p>
+  );
 
   return (
     <section
       ref={width.panelRef}
-      aria-label={`Markdown preview: ${filename}`}
+      aria-label={`${preview} preview: ${filename}`}
       className="absolute inset-y-0 right-0 z-50 flex w-full min-w-0 flex-col border-l border-border bg-background shadow-xl sm:w-[var(--markdown-preview-width)]"
       data-testid="markdown-preview"
       style={width.style}
     >
       <button
-        aria-label="Resize Markdown preview"
+        aria-label={`Resize ${preview} preview`}
         className="group absolute inset-y-0 left-0 z-10 hidden w-3 -translate-x-1/2 cursor-col-resize touch-none sm:block"
         onDoubleClick={width.onReset}
         onKeyDown={width.onKeyDown}
@@ -163,7 +176,7 @@ export function MarkdownAttachmentPreview({
         </Button>
         <Button
           ref={closeRef}
-          aria-label="Close Markdown preview"
+          aria-label={`Close ${preview} preview`}
           onClick={onClose}
           size="icon"
           variant="ghost"
@@ -173,17 +186,24 @@ export function MarkdownAttachmentPreview({
       </header>
       <div
         aria-label="Document content"
-        className="min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain p-6"
+        className={`min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain ${state.phase === "pdf" ? "bg-muted px-3" : "p-6"}`}
         data-testid="markdown-preview-body"
+        onKeyDown={(event) => {
+          // Measuring virtual pages can interrupt WebKit's animated jumps.
+          const pages = pdfPages.current;
+          if (!pages || event.shiftKey || event.defaultPrevented) return;
+          if (event.key !== "Home" && event.key !== "End") return;
+          event.preventDefault();
+          const end = event.key === "End";
+          pages.scrollToIndex(end ? pages.findItemIndex(pages.scrollSize) : 0, {
+            align: end ? "end" : "start",
+          });
+        }}
         role="document"
         // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard focus lets WebKit users scroll the document body.
         tabIndex={0}
       >
-        {state.phase === "loading" ? (
-          <p role="status" className="text-sm text-muted-foreground">
-            Loading document…
-          </p>
-        ) : null}
+        {state.phase === "loading" ? loading : null}
         {state.phase === "error" ? (
           <div className="space-y-3">
             <p role="alert" className="text-sm text-muted-foreground">
@@ -200,9 +220,17 @@ export function MarkdownAttachmentPreview({
             ) : null}
           </div>
         ) : null}
-        {state.phase === "ready" ? (
+        {state.phase === "ready" || state.phase === "pdf" ? (
           <MarkdownDocumentErrorBoundary key={`${href}:${attempt}`}>
-            {state.content.trim() ? (
+            {state.phase === "pdf" ? (
+              <React.Suspense fallback={loading}>
+                <PdfDocument
+                  bytes={state.bytes}
+                  onError={pdfError}
+                  pagesRef={pdfPages}
+                />
+              </React.Suspense>
+            ) : state.content.trim() ? (
               <Markdown
                 blockCode
                 content={state.content}

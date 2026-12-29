@@ -6585,7 +6585,7 @@
     },
     {
       "path": "desktop/playwright.config.ts",
-      "responsibility": "Integrate existing reynholm/buzz main 33f54de2 without retiring fork patches. Register the session-status smoke spec. Register the scoped session-control smoke workflow. Register long-thread and large-channel virtualization coverage in the smoke suite. Register the open-thread highlight smoke spec. Exercise Markdown attachment previews in WebKit, including deeply nested documents and resizing.",
+      "responsibility": "Integrate existing reynholm/buzz main 33f54de2 without retiring fork patches. Register the session-status smoke spec. Register the scoped session-control smoke workflow. Register long-thread and large-channel virtualization coverage in the smoke suite. Register the open-thread highlight smoke spec. Exercise Markdown attachment previews in WebKit, including deeply nested documents and resizing. Run PDF attachment scenarios in WebKit.",
       "is_new": false,
       "required_symbols": [
         "\"**/session-status.spec.ts\",",
@@ -12687,13 +12687,16 @@
     },
     {
       "path": "desktop/tests/e2e/file-attachment.spec.ts",
-      "responsibility": "Verify Markdown and ZIP picker uploads, file-card labels and sizes, and native download filenames alongside existing attachment flows. Exercise Markdown formatting, independent scrolling, native preview cap forwarding, keyboard close/focus, retry, replacement, cancellation and invalid/oversized files. Cover preview width dragging, limits, reset and session retention; require nested inputs to avoid DOM construction in both browser engines.",
+      "responsibility": "Verify Markdown and ZIP picker uploads, file-card labels and sizes, and native download filenames alongside existing attachment flows. Exercise Markdown formatting, independent scrolling, native preview cap forwarding, keyboard close/focus, retry, replacement, cancellation and invalid/oversized files. Cover preview width dragging, limits, reset and session retention; require nested inputs to avoid DOM construction in both browser engines. Verify multi-page PDF rendering, resizing, native download opt-in, cancellation, retry and oversized inputs.",
       "is_new": false,
-      "required_symbols": [],
+      "required_symbols": [
+        "PDF attachment preview renders pages, scrolls and downloads only on request"
+      ],
       "invocation_seams": [],
       "verification_commands": [
         "cd desktop && pnpm test:e2e:smoke -- file-attachment.spec.ts",
-        "pnpm --dir desktop build:e2e && pnpm --dir desktop exec playwright test --project=markdown-preview-webkit --workers=1 --retries=0"
+        "pnpm --dir desktop build:e2e && pnpm --dir desktop exec playwright test --project=markdown-preview-webkit --workers=1 --retries=0",
+        "pnpm --dir desktop test:e2e:smoke file-attachment.spec.ts --workers=1 --retries=0"
       ]
     },
     {
@@ -15500,7 +15503,7 @@
     },
     {
       "path": "desktop/src/app/AppMarkdownAttachmentPreviewProvider.tsx",
-      "responsibility": "Own a single route-scoped Markdown attachment overlay and restore focus when it closes.",
+      "responsibility": "Own a single route-scoped Markdown attachment overlay and restore focus when it closes. Reset the document renderer when a media URL is reopened with a different preview type.",
       "is_new": true,
       "required_symbols": [
         "AppMarkdownAttachmentPreviewProvider",
@@ -15514,7 +15517,7 @@
     },
     {
       "path": "desktop/src/shared/context/MarkdownAttachmentPreviewContext.ts",
-      "responsibility": "Expose the conversation-scoped Markdown attachment preview action to file cards.",
+      "responsibility": "Expose the conversation-scoped Markdown attachment preview action to file cards. Carry the document type for Markdown and PDF attachments.",
       "is_new": true,
       "required_symbols": [
         "useOpenMarkdownAttachmentPreview"
@@ -15527,7 +15530,7 @@
     },
     {
       "path": "desktop/src/shared/ui/markdown/MarkdownAttachmentPreview.tsx",
-      "responsibility": "Render a scrollable Markdown attachment with bounded UTF-8 fetch, cancellation, retry, download, keyboard close and isolated document render failures. Bound parsed nesting before recursive rendering and expose session-scoped width controls.",
+      "responsibility": "Render a scrollable Markdown attachment with bounded UTF-8 fetch, cancellation, retry, download, keyboard close and isolated document render failures. Bound parsed nesting before recursive rendering and expose session-scoped width controls. Fetch PDF bytes under the native limit and load the PDF viewer only when needed.",
       "is_new": true,
       "required_symbols": [
         "MAX_PREVIEW_BYTES",
@@ -15541,7 +15544,7 @@
         {
           "caller_path": "desktop/src/shared/ui/markdown/MarkdownAttachmentPreview.tsx",
           "callee_symbol": "fetchMediaBytes",
-          "invocation": "const bytes = await fetchMediaBytes(\n          href,\n          controller.signal,\n          MAX_PREVIEW_BYTES,\n        );",
+          "invocation": "const bytes = await fetchMediaBytes(href, controller.signal, maxBytes);",
           "behavior_test": "Markdown attachment preview formats, scrolls and closes without moving the timeline",
           "verification_command": "pnpm --dir desktop test:e2e:smoke file-attachment.spec.ts --workers=1 --retries=0 --grep 'Markdown attachment preview formats'"
         },
@@ -15558,6 +15561,20 @@
           "invocation": "const width = useMarkdownPreviewWidth();",
           "behavior_test": "Markdown preview width can be dragged, reset and retained across documents",
           "verification_command": "pnpm --dir desktop build:e2e && pnpm --dir desktop exec playwright test --project=markdown-preview-webkit --workers=1 --retries=0"
+        },
+        {
+          "caller_path": "desktop/src/shared/ui/markdown/MarkdownAttachmentPreview.tsx",
+          "callee_symbol": "PdfDocument",
+          "invocation": "<PdfDocument\n                  bytes={state.bytes}\n                  onError={pdfError}\n                  pagesRef={pdfPages}\n                />",
+          "behavior_test": "PDF attachment preview renders pages, scrolls and downloads only on request",
+          "verification_command": "pnpm --dir desktop exec vite build --mode e2e && pnpm --dir desktop exec playwright test --project=smoke --workers=1 --retries=0 file-attachment.spec.ts --grep 'PDF attachment preview renders'"
+        },
+        {
+          "caller_path": "desktop/src/shared/ui/markdown/MarkdownAttachmentPreview.tsx",
+          "callee_symbol": "scrollToIndex",
+          "invocation": "pages.scrollToIndex(end ? pages.findItemIndex(pages.scrollSize) : 0, {\n            align: end ? \"end\" : \"start\",\n          });",
+          "behavior_test": "PDF attachment preview renders pages, scrolls and downloads only on request",
+          "verification_command": "pnpm --dir desktop exec vite build --mode e2e && pnpm --dir desktop exec playwright test --project=markdown-preview-webkit --workers=1 --retries=0 file-attachment.spec.ts --grep 'PDF attachment preview renders'"
         }
       ],
       "verification_commands": [
@@ -15568,13 +15585,21 @@
     },
     {
       "path": "desktop/src/shared/ui/markdown/FileCard.tsx",
-      "responsibility": "Preview Markdown attachments by original filename while preserving an independent native download action and generic file downloads.",
+      "responsibility": "Preview Markdown attachments by original filename while preserving an independent native download action and generic file downloads. Open PDF files in the same panel and keep the download button independent.",
       "is_new": false,
       "required_symbols": [
         "useOpenMarkdownAttachmentPreview",
         "aria-label={`Preview ${filename}`}"
       ],
-      "invocation_seams": [],
+      "invocation_seams": [
+        {
+          "caller_path": "desktop/src/shared/ui/markdown/FileCard.tsx",
+          "callee_symbol": "openPreview",
+          "invocation": "openPreview({ href, filename, size, preview }, event.currentTarget)",
+          "behavior_test": "PDF attachment preview renders pages, scrolls and downloads only on request",
+          "verification_command": "pnpm --dir desktop exec vite build --mode e2e && pnpm --dir desktop exec playwright test --project=smoke --workers=1 --retries=0 file-attachment.spec.ts --grep 'PDF attachment preview renders'"
+        }
+      ],
       "verification_commands": [
         "pnpm --dir desktop test",
         "pnpm --dir desktop test:e2e:smoke file-attachment.spec.ts --workers=1 --retries=0"
@@ -15692,14 +15717,23 @@
     },
     {
       "path": "desktop/src/shared/ui/markdown.tsx",
-      "responsibility": "Forward document-specific nesting bounds through the existing renderer.",
+      "responsibility": "Forward document-specific nesting bounds through the existing renderer. Pass preview metadata to attachment cards.",
       "is_new": false,
       "required_symbols": [
         "maxNestingDepth"
       ],
-      "invocation_seams": [],
+      "invocation_seams": [
+        {
+          "caller_path": "desktop/src/shared/ui/markdown.tsx",
+          "callee_symbol": "FileCard",
+          "invocation": "<FileCard {...card} />",
+          "behavior_test": "PDF attachment preview renders pages, scrolls and downloads only on request",
+          "verification_command": "pnpm --dir desktop exec vite build --mode e2e && pnpm --dir desktop exec playwright test --project=smoke --workers=1 --retries=0 file-attachment.spec.ts --grep 'PDF attachment preview renders'"
+        }
+      ],
       "verification_commands": [
-        "pnpm --dir desktop test"
+        "pnpm --dir desktop test",
+        "pnpm --dir desktop test:e2e:smoke file-attachment.spec.ts --workers=1 --retries=0"
       ]
     },
     {
@@ -17003,7 +17037,7 @@
     },
     {
       "path": "pnpm-lock.yaml",
-      "responsibility": "Pin the retained virtualizer patch including imperative scroll cancellation.",
+      "responsibility": "Pin the retained virtualizer patch including imperative scroll cancellation. Lock the Desktop PDF.js dependency.",
       "is_new": false,
       "required_symbols": [
         "virtua@0.49.3"
@@ -28365,12 +28399,15 @@
     },
     {
       "path": "desktop/package.json",
-      "responsibility": "Keep legacy Desktop and web browser tests on the upstream Playwright release with the fork’s supported Linux runner.",
+      "responsibility": "Keep legacy Desktop and web browser tests on the upstream Playwright release with the fork’s supported Linux runner. Bundle the PDF.js renderer and its matching worker.",
       "is_new": false,
-      "required_symbols": [],
+      "required_symbols": [
+        "pdfjs-dist"
+      ],
       "invocation_seams": [],
       "verification_commands": [
-        "just ci"
+        "just ci",
+        "pnpm --dir desktop build"
       ]
     },
     {
@@ -30865,6 +30902,99 @@
       "invocation_seams": [],
       "verification_commands": [
         "cargo nextest run --locked -p buzz-auth -p buzz-relay -p buzz-db"
+      ]
+    },
+    {
+      "path": "desktop/vite.config.ts",
+      "responsibility": "Ship local PDF character maps, fonts, color profiles and image decoders with both desktop builds.",
+      "is_new": false,
+      "required_symbols": [
+        "bundle-pdf-resources"
+      ],
+      "invocation_seams": [],
+      "verification_commands": [
+        "pnpm --dir desktop build",
+        "pnpm --dir desktop build:e2e && pnpm --dir desktop exec playwright test --project=markdown-preview-webkit --workers=1 --retries=0"
+      ]
+    },
+    {
+      "path": "desktop/src/shared/ui/markdownFileCard.ts",
+      "responsibility": "Classify document previews by the resolved filename or PDF MIME type, including generic relay blobs.",
+      "is_new": false,
+      "required_symbols": [
+        "card.preview = \"PDF\""
+      ],
+      "invocation_seams": [],
+      "verification_commands": [
+        "pnpm --dir desktop test"
+      ]
+    },
+    {
+      "path": "desktop/src/shared/ui/markdownFileCard.test.mjs",
+      "responsibility": "Cover filename and MIME fallbacks for PDF, Markdown and ordinary files.",
+      "is_new": false,
+      "required_symbols": [],
+      "invocation_seams": [],
+      "verification_commands": [
+        "pnpm --dir desktop test"
+      ]
+    },
+    {
+      "path": "desktop/src/shared/ui/markdown/PdfDocument.tsx",
+      "responsibility": "Render PDF pages from native bytes with a bundled worker, bounded canvases, selectable text and cancellation.",
+      "is_new": true,
+      "required_symbols": [
+        "GlobalWorkerOptions.workerSrc = workerUrl",
+        "stopAtErrors: true",
+        "task.destroy()",
+        "render.cancel()"
+      ],
+      "invocation_seams": [
+        {
+          "caller_path": "desktop/src/shared/ui/markdown/PdfDocument.tsx",
+          "callee_symbol": "getDocument",
+          "invocation": "getDocument({\n      data: bytes,\n      cMapUrl: `${assets}/cmaps/`,\n      standardFontDataUrl: `${assets}/standard_fonts/`,\n      wasmUrl: `${assets}/wasm/`,\n      iccUrl: `${assets}/iccs/`,\n      stopAtErrors: true,\n      maxImageSize: 32 * 1024 * 1024,\n      canvasMaxAreaInBytes: MAX_CANVAS_PIXELS * 4,\n    })",
+          "behavior_test": "PDF attachment preview renders pages, scrolls and downloads only on request",
+          "verification_command": "pnpm --dir desktop exec vite build --mode e2e && pnpm --dir desktop exec playwright test --project=smoke --workers=1 --retries=0 file-attachment.spec.ts --grep 'PDF attachment preview renders'"
+        },
+        {
+          "caller_path": "desktop/src/shared/ui/markdown/PdfDocument.tsx",
+          "callee_symbol": "getPage",
+          "invocation": "pdf.getPage(1)",
+          "behavior_test": "PDF attachment preview renders pages, scrolls and downloads only on request",
+          "verification_command": "pnpm --dir desktop exec vite build --mode e2e && pnpm --dir desktop exec playwright test --project=smoke --workers=1 --retries=0 file-attachment.spec.ts --grep 'PDF attachment preview renders'"
+        },
+        {
+          "caller_path": "desktop/src/shared/ui/markdown/PdfDocument.tsx",
+          "callee_symbol": "render",
+          "invocation": "page.render({\n          canvas,\n          viewport,\n          transform: [density, 0, 0, density, 0, 0],\n          operationsFilter: () => {\n            drewContent = true;\n            return true;\n          },\n        })",
+          "behavior_test": "PDF attachment preview renders pages, scrolls and downloads only on request",
+          "verification_command": "pnpm --dir desktop exec vite build --mode e2e && pnpm --dir desktop exec playwright test --project=smoke --workers=1 --retries=0 file-attachment.spec.ts --grep 'PDF attachment preview renders'"
+        },
+        {
+          "caller_path": "desktop/src/shared/ui/markdown/PdfDocument.tsx",
+          "callee_symbol": "render",
+          "invocation": "layer.render()",
+          "behavior_test": "PDF attachment preview renders pages, scrolls and downloads only on request",
+          "verification_command": "pnpm --dir desktop exec vite build --mode e2e && pnpm --dir desktop exec playwright test --project=smoke --workers=1 --retries=0 file-attachment.spec.ts --grep 'PDF attachment preview renders'"
+        }
+      ],
+      "verification_commands": [
+        "pnpm --dir desktop test:e2e:smoke file-attachment.spec.ts --workers=1 --retries=0",
+        "pnpm --dir desktop build:e2e && pnpm --dir desktop exec playwright test --project=markdown-preview-webkit --workers=1 --retries=0"
+      ]
+    },
+    {
+      "path": "desktop/src/shared/ui/markdown/PdfDocument.module.css",
+      "responsibility": "Position selectable PDF text over rendered pages without affecting chat styles.",
+      "is_new": true,
+      "required_symbols": [
+        "--total-scale-factor"
+      ],
+      "invocation_seams": [],
+      "verification_commands": [
+        "pnpm --dir desktop test:e2e:smoke file-attachment.spec.ts --workers=1 --retries=0",
+        "pnpm --dir desktop build:e2e && pnpm --dir desktop exec playwright test --project=markdown-preview-webkit --workers=1 --retries=0"
       ]
     }
   ],
